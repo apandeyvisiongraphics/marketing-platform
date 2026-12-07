@@ -16,24 +16,37 @@ export async function listMembers(db: Db, includeInactive: boolean): Promise<Mem
 }
 
 // Changes a member's email and active flag in one transaction, writing each real change to history.
-// Returns null when no member has this id.
+// Answers "not found" when no member has this id, and "last admin" when the change would leave
+// the team without an admin who can sign in.
 export async function updateMember(
   db: DbWithTransactions,
   id: number,
   changes: MemberUpdate,
   changedBy: number,
-): Promise<Member | null> {
+): Promise<Member | "not found" | "last admin"> {
   return runInTransaction(db, async (transaction) => {
+    if ((await countUsableAdminsAfterChange(transaction, id, changes)) === 0) return "last admin";
     const before = await lockMemberById(transaction, id);
-    if (!before) return null;
+    if (!before) return "not found";
     if (changes.email !== undefined && changes.email !== before.email) {
       await changeEmail(transaction, before, changes.email, changedBy);
     }
     if (changes.active !== undefined && changes.active !== before.active) {
       await changeActive(transaction, before, changes.active, changedBy);
     }
-    return lockMemberById(transaction, id);
+    return (await lockMemberById(transaction, id)) ?? "not found";
   });
+}
+
+// Counts the admins who could still sign in (active, with an email) once the change is made to the member.
+// It locks those admins' rows first, so two admins cannot remove each other at the same moment.
+// Role changes (slice 8) are the third way to lose an admin and belong in this same count.
+async function countUsableAdminsAfterChange(db: Db, memberId: number, changes: MemberUpdate): Promise<number> {
+  const result = await db.query(
+    "SELECT id FROM team_members WHERE role = 'admin' AND active AND email IS NOT NULL ORDER BY id FOR UPDATE",
+  );
+  const changeRemovesAdmin = changes.active === false || changes.email === null;
+  return result.rows.filter((row) => !(row.id === memberId && changeRemovesAdmin)).length;
 }
 
 // Reads one member and locks its row until the transaction ends, so two admins cannot change it at once.
@@ -42,14 +55,24 @@ async function lockMemberById(db: Db, id: number): Promise<Member | null> {
   return result.rows.length > 0 ? toMember(result.rows[0]) : null;
 }
 
-// Sets or clears the email and unlinks the login, so the old account no longer reaches this member
-// and the account with the new email links at its next sign-in (spec Q52).
+// Sets or clears the email and writes the change to history. Emails are compared without regard to
+// capital letters, so a change of capitals only keeps the login; any other change unlinks it (spec Q52).
 async function changeEmail(db: Db, member: Member, email: string | null, changedBy: number) {
-  await db.query(
-    "UPDATE team_members SET email = $2, user_id = NULL, linked_at = NULL, linked_by = NULL, updated_at = now(), updated_by = $3 WHERE id = $1",
-    [member.id, email, changedBy],
-  );
+  await db.query("UPDATE team_members SET email = $2, updated_at = now(), updated_by = $3 WHERE id = $1", [
+    member.id,
+    email,
+    changedBy,
+  ]);
   await writeMemberHistory(db, member.id, changedBy, "email", member.email, email);
+  if (email?.toLowerCase() !== member.email?.toLowerCase()) {
+    await unlinkLogin(db, member.id);
+  }
+}
+
+// Clears a member's login link, so the old account no longer reaches this member
+// and the account with the new email links at its next sign-in.
+async function unlinkLogin(db: Db, memberId: number) {
+  await db.query("UPDATE team_members SET user_id = NULL, linked_at = NULL, linked_by = NULL WHERE id = $1", [memberId]);
 }
 
 // Removes the member from the team (false) or reactivates them (true), as the artifact's `ACT.mactive` does.

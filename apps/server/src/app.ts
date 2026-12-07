@@ -45,14 +45,15 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean }) 
   });
 
   // Admin only: changes or clears a member's email, or removes them from the team or reactivates them.
-  // An admin may not remove themselves, so the team always keeps the admin who is signed in.
+  // An admin may not remove themselves or change their own email, and no change may leave the team
+  // without an active admin who has an email, so the team cannot lock itself out.
   app.patch<{ Params: { id: string } }>(
     "/api/members/:id",
     { preHandler: requireAdmin(options.db, options.devAuth, "Only Amit can change team members.") },
     async (request, reply) => {
       const id = readRecordId(request.params.id);
       if (id === null) {
-        return reply.code(404).send({ error: "Team member not found." });
+        return reply.code(400).send({ error: "The member id must be a whole number." });
       }
       const changes = MemberUpdateSchema.safeParse(request.body);
       if (!changes.success) {
@@ -62,12 +63,18 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean }) 
       if (changes.data.active === false && id === me.memberId) {
         return reply.code(400).send({ error: "You cannot remove yourself from the team. Ask another admin." });
       }
+      if (changes.data.email !== undefined && id === me.memberId) {
+        return reply.code(400).send({ error: "You cannot change your own email. Ask another admin." });
+      }
       try {
-        const member = await updateMember(options.db, id, changes.data, me.memberId!);
-        if (!member) {
+        const result = await updateMember(options.db, id, changes.data, me.memberId!);
+        if (result === "not found") {
           return reply.code(404).send({ error: "Team member not found." });
         }
-        return member;
+        if (result === "last admin") {
+          return reply.code(400).send({ error: "The team must keep at least one active admin with an email." });
+        }
+        return result;
       } catch (error) {
         if (isDuplicateEmailError(error)) {
           return reply.code(409).send({ error: "Another team member already has this email." });
@@ -80,7 +87,7 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean }) 
   return app;
 }
 
-// Reads a record id from the URL. Returns null unless it is a whole number PostgreSQL can store.
+// Reads a record id from the URL. Returns null unless it is a positive whole number PostgreSQL can store.
 function readRecordId(text: string): number | null {
   return /^[1-9]\d{0,8}$/.test(text) ? Number(text) : null;
 }
