@@ -57,41 +57,53 @@ export function TeamPage({ userId, ownMemberId }: { userId: number; ownMemberId:
 
   return (
     <section>
-      <h2>Team & permissions</h2>
-      {loadError && <p role="alert">{loadError}</p>}
-      {!members && !loadError && <p>Loading team…</p>}
-      {members && (
-        <table>
-          <tbody>
-            {members.map((member) => (
-              <tr key={member.id}>
-                <td>{member.fullName}</td>
-                <td>
-                  <input
-                    key={member.email ?? ""}
-                    aria-label="Email"
-                    aria-describedby={`email-error-${member.id}`}
-                    type="email"
-                    defaultValue={member.email ?? ""}
-                    onBlur={(event) => saveEmail(member, event.target)}
-                  />
-                  <span id={`email-error-${member.id}`} role="alert">
-                    {emailErrors[member.id]}
-                  </span>
-                </td>
-                <td>
-                  {member.id !== ownMemberId && (
-                    <button type="button" onClick={() => toggleActive(member)}>
-                      {member.active ? "Remove from team" : "Reactivate"}
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <header className="page-header">
+        <p className="kicker">Admin</p>
+        <h2 className="page-title">Team & permissions</h2>
+      </header>
+      {loadError && (
+        <p className="banner" role="alert">
+          {loadError}
+        </p>
       )}
-      <p role="status">{toast}</p>
+      {!members && !loadError && <p className="muted">Loading team…</p>}
+      {members && (
+        <section className="panel">
+          <h3 className="panel-heading">Team members</h3>
+          <table className="team-list">
+            <tbody>
+              {members.map((member) => (
+                <tr key={member.id} className={member.active ? undefined : "removed-member"}>
+                  <td className="team-member-name">{member.fullName}</td>
+                  <td>
+                    <input
+                      key={member.email ?? ""}
+                      aria-label="Email"
+                      aria-describedby={`email-error-${member.id}`}
+                      type="email"
+                      defaultValue={member.email ?? ""}
+                      onBlur={(event) => saveEmail(member, event.target)}
+                    />
+                    <span id={`email-error-${member.id}`} className="field-error" role="alert">
+                      {emailErrors[member.id]}
+                    </span>
+                  </td>
+                  <td className="team-member-actions">
+                    {member.id !== ownMemberId && (
+                      <button type="button" className={member.active ? "link-button danger" : "link-button"} onClick={() => toggleActive(member)}>
+                        {member.active ? "Remove from team" : "Reactivate"}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+      <p className="toast" role="status">
+        {toast}
+      </p>
     </section>
   );
 }
