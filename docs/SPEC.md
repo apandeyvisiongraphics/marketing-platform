@@ -16,7 +16,7 @@ Marketing Desk is the work tracker of an in-house marketing team (one company wi
 - A **review/approval** flow (members submit, Operations or Admin approve).
 - **Measures**: KPIs, content targets, SEO by site, website health, leads and engagement, an Output dashboard, reports with Excel and PDF download.
 
-Users: team members (role `member`), one Operations person (role `ops`), the Admin (role `admin`), and a Manager (an `admin` with the manager flag, who owns no work). In the artifact the Claude account that owns the artifact is treated as admin. On our platform this becomes a first admin seeded from `FIRST_ADMIN_EMAIL` in `.env` at deploy time (Q4, OPEN: working decision).
+Users: team members (role `member`), one Operations person (role `ops`), the Admin (role `admin`), and a Manager (an `admin` with the manager flag, who owns no work). In the artifact the Claude account that owns the artifact is treated as admin. On our platform this becomes a first admin seeded from `FIRST_ADMIN_NAME` and `FIRST_ADMIN_EMAIL` in `.env` at deploy time (Q4: mechanism decided; the real person is OPEN).
 
 The "team day" is the calendar day in `Asia/Kolkata` (`TZ_TEAM`). All `YYYY-MM-DD` dates and "today" are computed in that time zone. A second clock shows `America/Detroit`.
 
@@ -28,7 +28,7 @@ Wave values: **Launch**, **Wave 2**, **Wave 3**, **Dropped from UI**, **Unassign
 
 | ID | Screen | User action (how it is triggered in the legacy page) | Expected result | Core or nice-to-have | Wave |
 |----|--------|-------------|-----------------|----------------------|------|
-| F1 | Home, Daily check-in | Link your account to a team member: click "I am <name>" on Home ("Which team member are you?"), or a name chip in "Link your name once" on Daily check-in, or "Change". Also automatic: an unlinked member whose name matches the signed-in account name is linked; the artifact owner is auto-linked to the first unlinked admin. | The person's account is tied to one member record; all their changes, check-ins, @mentions and "Mine" filters use that member id. Until linked, writes are refused ("Pick your name first"). On our platform: accounts are linked to team members by email (Q41); whether "pick your name" survives at launch, see Q50. | Core | Launch |
+| F1 | Home, Daily check-in | Link your account to a team member: click "I am <name>" on Home ("Which team member are you?"), or a name chip in "Link your name once" on Daily check-in, or "Change". Also automatic: an unlinked member whose name matches the signed-in account name is linked; the artifact owner is auto-linked to the first unlinked admin. | The person's account is tied to one member record; all their changes, check-ins, @mentions and "Mine" filters use that member id. Until linked, writes are refused ("Pick your name first"). On our platform: "pick your name" is gone; accounts link only by email (Q41, Q50). A signed-in user with no matching team member sees "No team member is linked to this email" and cannot write. | Core | Launch |
 | F2 | Home, Work plan, Projects, Goal drawer, Plan, Calendar, board "+ Task" column buttons | Create a work item: "+ Task", "+ Project", "+ Routine", "+ One-off task", "+ Content piece", column "+" buttons. A modal asks kind (switchable), title, owner, goal (required, or "Ad hoc / business as usual"), work type, brand, activity type (required) and quantity; plus cadence and "when" (routine), due, content type, publish date (task), template, start, due (project). "Create and open". | Item is saved with `status: 'todo'`, `priority: 'medium'`, `source: 'manual'`; a project with a template gets its milestones (dated from start) and a due date from the last milestone offset; owner is notified if not you; the drawer opens. | Core | Launch |
 | F3 | Item drawer (right side) | Click any card or row to open the drawer; edit title, owner, priority, due, start/when, work type, brand, goal, initiative, estimate (hours), active/paused (routine), details, deliverables, helpers, content fields, published link, published on. Each field saves on change. | Field saved with `updatedAt/updatedBy` and a history entry (field, old value, new value; shown as e.g. "Owner: A → B"); owner/assignee/new helper is notified; new @mentions in details notify. "Saves as you go" shows "Saved". | Core | Launch (initiative is a plain code, Q37) |
 | F4 | Drawer status row, Kanban by Status, card tick, My work "✓ Done / ↑ Submit", drawer footer "Mark done" | Change status: Assigned, In progress, Waiting / blocked, Submitted for review, Revision required, Approved & closed, Dropped. | Members can move only between non-closing statuses; trying to close sends the item for review instead. Done sets `doneAt`, `approvedAt`, `approvedBy`. Waiting sets `blocked`, `blockedSince`; leaving Waiting clears them and `escalatedAt`. | Core | Launch |
@@ -43,12 +43,12 @@ Wave values: **Launch**, **Wave 2**, **Wave 3**, **Dropped from UI**, **Unassign
 | F13 | Pipeline | "+ New request" (title, request type, brand, requested by, customer, needed by, priority, assign to, goal, purpose, details). View as Kanban (by Stage, Request type, Brand, Assigned to, Priority, Needed by) or List; drag between columns; open a request to edit fields, stage, salesperson, deliverable link, completed on. | Saved with `stage: 'new'`, `source: 'manual'`, `num` (shown `REQ-0001`, allocated by the server, Q29); admins and the assignee are notified. Stages: New, Reviewing, Accepted, On hold, In work, Delivered, Declined. Old declined/converted requests (over 30 days) hidden unless "Show old declined and converted". | Core | Launch |
 | F14 | Request drawer | "Convert to work…": choose Project (template, start) or One-off task, owner, goal (required), due, content type, activity type, quantity; "Create and link". Dragging a request to "In work" opens this. | Creates an item with `source: 'pipeline'`, `requestId`, title, brand, priority, description built from purpose, details, brief and requester, a work type mapped from the request type, the request's links and files; then sets the request `stage: 'converted'`, `convertedTo: 'items:<id>'`, goal and assignee. One transaction. | Core | Launch |
 | F15 | Goals | Board of goals by quarter (or group by Owner / Status); "+ Goal" (title, quarter, owner); drag a goal to another quarter; column menu: hide, archive quarter, move left/right; "+ Add <next quarter>"; filters; "Show hidden and archived quarters". | Goal saved `{title, quarter, owner, gstatus: 'not', brand: '', desc: '', metric: {}, order}`. Quarter list lives in settings. | Core | Launch |
-| F16 | Goal drawer | Set status (Not started, On track, At risk, Off track, Achieved), quarter, owner, brand, strategy, "what success looks like", metric (name, unit, better when, starting value, target, current), link KPIs, see linked work, "+ Project / + Routine / + One-off task" for this goal, "Link existing work…". | Goal progress = metric progress (base → target, direction aware) when target and current are set, else the average progress of linked non-routine work. | Core | Launch (strategy field: see Q49) |
+| F16 | Goal drawer | Set status (Not started, On track, At risk, Off track, Achieved), quarter, owner, brand, strategy, "what success looks like", metric (name, unit, better when, starting value, target, current), link KPIs, see linked work, "+ Project / + Routine / + One-off task" for this goal, "Link existing work…". | Goal progress = metric progress (base → target, direction aware) when target and current are set, else the average progress of linked non-routine work. | Core | Launch (strategy is a plain code, Q49) |
 | F17 | Drawer "Discussion" (items, goals, requests) | Write a comment, type `@` to pick a person, "Post comment" or Ctrl/Cmd+Enter; delete own comment (admins may delete any, Q24). | Comment saved; mentioned people get a `mention` notification; the record's owner/assignee get a `comment` notification. Newest first. | Core | Launch |
 | F18 | Inbox | Tabs All / Mentions / Assigned / Reviews / Requests / Comments, "Unread only", click a notification, "Mark all read". | Opening marks it read and opens the record (or Home for team updates). Mark all read also deletes my read notifications older than 30 days (kept, Q33). A "Due today or overdue" panel is on top. | Core | Launch |
 | F19 | Drawer due field, quick dates, timeline drag, calendar drag, Kanban by Due date | Change a due date, publish date or milestone date that already has a value. | With the `dates` permission: a modal asks for a reason; saves the new date, `dueOrig` (first due), a `dueHist` entry; marks the date green (earlier) or red (later) until closed; owner notified. Without it: a "Request a new date" modal stores `dueReq` and notifies reviewers; approvers see "Approve new date" / "Decline" (with note) on the card. | Core | Launch |
 | F20 | Every save | Role and permission check before every write (see section 6). | Refused writes show a toast explaining who may do it. Other people's items open view-only with a banner; you can still comment. Checks run on the server. | Core | Launch |
-| F21 | Team & permissions (Admin) | Add member (first name, full name, email), edit name, full name, email, role (Member / Operations / Admin), colour; unlink account; move up/down; remove from team / reactivate; tick permissions per role; tick "Manager". | Members are never hard deleted; removed members keep history and drop out of lists. Managers are left out of workload, team tabs and per-person counts. The email links a signed-in account to the member (Q41). | Core | Launch |
+| F21 | Team & permissions (Admin) | Add member (first name, full name, email), edit name, full name, role (Member / Operations / Admin), colour; change or clear email; move up/down; remove from team / reactivate (`ACT.mactive`, line 3100); tick permissions per role; tick "Manager". | Members are never hard deleted; removed members keep history and drop out of lists. Managers are left out of workload, team tabs and per-person counts. The email links a signed-in account to the member (Q41, Q50). Only admins change or clear an email; emails are unique without regard to case, and each change is written to history (Q52). A removed (inactive) member cannot sign in or write (fixed, Q52). | Core | Launch (email change and remove / reactivate in slice 1, Q52) |
 | F22 | Home | Header stats (active projects, open tasks, due in 7 days, overdue, routines done %, new requests, needs review, checked in today), each clickable; panels: Today's reminders, Key updates, Needs attention, Milestones in the next 14 days, Marketing brief (AI), Goals this quarter, Team workload, Recent activity. | Read-only summaries computed from the data; clicking jumps to the filtered page. | Core | Launch (Marketing brief panel: Wave 3; Today's reminders panel: see F45) |
 | F23 | Home "Key updates this week" | Post an update (with @mentions); admin ticks "Pin to the top" or clicks Pin/Unpin; author or admin deletes. | Shows pinned plus updates since the previous Monday, up to 12. Mentions notify. | Core | Launch |
 | F24 | My work | Scope Me / Everyone / a person; groups Overdue, Due today, Next 7 days, Later, No due date; routines this period with tick; done in the last 7 days; "✓ Done" or "↑ Submit" per row; "Weekly sheet". | Weekly sheet downloads a printable HTML page for that person (tiles, open work by goal, routines, done, check-in notes, blank discussion boxes). Kept as HTML (Q13), built on the server like the reports (Q43). | Core | Launch |
@@ -93,18 +93,18 @@ Count: 60 features. Core: 39 (F1–F31, F33, F34, F36, F44, F46, F48, F49, F52).
 
 ### 2.1 Launch build order (slices)
 
-Build the Launch features in this order. Each slice ends with passing `pnpm typecheck`, `pnpm test` and its end-to-end tests.
+Build the Launch features in this order. Each slice ends with passing `pnpm typecheck`, `pnpm test` and its end-to-end tests. CI runs the server tests against a `postgres:16` service, migrating first.
 
 | # | Slice | Feature IDs | Notes |
 |---|---|---|---|
-| 1 | Identity and roles | F1, F20 | New migration that drops the placeholder `users.role` (`001_users.sql` is never edited); role and manager flag live only on `team_members` (Q41); `app_settings.perms`; `GET /api/me` with `can`; linking accounts to team members by email (Q41; "pick your name", see Q50); the seed of the first admin from `FIRST_ADMIN_EMAIL` in `.env` (Q4). Every later route uses the permission check from this slice. |
+| 1 | Identity and roles | F1, F20 | New migration that drops the placeholder `users.role` (`001_users.sql` is never edited); role and manager flag live only on `team_members` (Q41); `app_settings.perms`; `GET /api/me` with `can`; linking accounts to team members by email only (Q41, Q50); Team admin (part of F21): change or clear a member's email (trimmed, case-insensitive unique, written to history; migration 004) and Remove from team / Reactivate (Q52); `Me.status`, the 403 for unlinked and inactive accounts and the check in `requireUser` on every request now come with the foundation, not this slice (Q52); the dev seed, only when `DEV_AUTH=true`, creates the dev users and gives each a team member with the same email: Asha → admin, Manu → ops, Mira → member (Q52); a fourth dev user (admin with the manager flag) is added only when a test needs one; the seed of the first admin from `FIRST_ADMIN_NAME` and `FIRST_ADMIN_EMAIL` in `.env` (Q4). Every later route uses the permission check from this slice. |
 | 2 | Items and drawer | F2, F3, F4, F5, F11, F12, F19, F25, F26, F27, F28, F33, F48, F49, F52 | Includes structured history, the storage interface for files, soft delete and undo. |
 | 3 | Check-ins | F6, F7 | Computed `lastCheck` and `streak`. |
 | 4 | Work plan and projects | F8, F9, F10, F24, F29, F30 | Routine log, Kanban order in prefs, weekly sheet (HTML, built on the server, Q43), bulk edit. |
 | 5 | Pipeline | F13, F14 | Request number sequence; convert in one transaction. |
 | 6 | Goals | F15, F16 | Quarters, goal metric, goal–KPI links. Builds a minimal `kpis` table and `goal_kpis` so goals can link KPIs by id (Q39). |
 | 7 | Discussion and inbox | F17, F18, F23 | Comments, notifications, team updates. |
-| 8 | Admin | F21, F44, F46, F50 | Team & permissions, settings lists, templates, check-in settings, job run times, export, trash, DEMO, view preferences. |
+| 8 | Admin | F21, F44, F46, F50 | Team & permissions (the rest of F21 after slice 1), settings lists, templates, check-in settings, job run times, export, trash, DEMO, view preferences. |
 | 9 | Dashboards and reports | F22, F31, F34, F36 | Server-side computation of Home, Output, automatic KPIs and reports; Excel and PDF built on the server. Adds automatic KPIs and targets to the minimal `kpis` table from slice 6, and `kpi_values` (Q39). |
 
 Server jobs (blocker escalation for F26, trash purge for F28/F46, notification cleanup for F18) are built with the slice that owns the feature. Their run times are read from settings (`app_settings` key `jobs`, section 4.2), not from code. The defaults are placeholders until confirmed (Q16).
@@ -129,7 +129,7 @@ No `batch`, `transaction` or `serverTimestamp` is used anywhere. All timestamps 
 | `S.db.collection('backups').doc(id + '~' + j).set({part: j, of: chunks.length, data: chunks[j]})` and `config/backups` | Daily JSON snapshot split into 180,000-character parts, last 14 kept | Dropped. PostgreSQL backups outside the app (Q15). |
 | `db.doc("ckx/" + id).get()` / `.set(o)` (CKX exporter) | Feeding another app's check-in page | Wave 3: an API route (Q17). Not built at launch. |
 | `S.db.collection('config').doc('settings' \| 'content' \| 'plan' \| 'aibrief' \| 'aikpi' \| 'backups')` | Settings, content targets, plan, AI outputs, backup list | Tables in section 4 and settings routes. `aibrief`/`aikpi` Wave 3; `backups` dropped. |
-| `S.user = await T(cl.use('user'), 8000);` then `S.user.me()` → `{id, name, isOwner, avatarUrl}` | Who is signed in; artifact owner counts as admin | `requireUser` in `auth.ts` (dev user switcher now, Microsoft Entra later); `GET /api/me`. The owner becomes a first admin seeded from `FIRST_ADMIN_EMAIL` in `.env` (Q4, OPEN: working decision). |
+| `S.user = await T(cl.use('user'), 8000);` then `S.user.me()` → `{id, name, isOwner, avatarUrl}` | Who is signed in; artifact owner counts as admin | `requireUser` in `auth.ts` (dev user switcher now, Microsoft Entra later); `GET /api/me`. The owner becomes a first admin seeded from `FIRST_ADMIN_NAME` and `FIRST_ADMIN_EMAIL` in `.env` (Q4). |
 | `var cw = await T(S.user.can('data.write'), 6000); S.canWrite = cw !== false;` | Read-only viewers (whole UI disabled, body class `ro`) | Dropped: no read-only viewer (Q2). |
 | `S.user.profiles(need)` → `{name, avatarUrl}` per uid | Avatars and Claude account names in Team list | Name from `users`; initials only, no photos (Q26). |
 | `cl.use('assets')` and `var r = await S.assets.upload(f);` → `{id, url, sizeBytes, contentType}` | File upload up to 20 MB | A storage interface in the server; local folder in development; cloud storage later (Q14). `POST /api/{items\|requests}/:id/files`, download through `GET /api/files/:id`. |
@@ -244,11 +244,11 @@ This is the source for the import. Every record in `members`, `items`, `goals`, 
 ### 4.2 PostgreSQL tables
 
 Principles (decided unless marked):
-- **Ids (Q22).** Every record table gets `id SERIAL PRIMARY KEY` (same style as `users` in `001_users.sql`) and `legacy_id TEXT UNIQUE NULL` holding the artifact id (`it-…`, `gl-…`, `rq-…`, `mb-…`, `kpi-…`, `c-…`, `n-…`, `up-…`, and the map keys of sub-tasks, milestones, links, files, history and due changes). New records have `legacy_id` NULL. References between tables use the new integer ids. Settings list values (brands, work types, activity types and so on), quarters and templates keep their text codes as keys, plus a separate label column for display (Q40; whether the label replaces `name`, see Q48). The item's initiative is a plain nullable code without a foreign key (Q37); for the goal's strategy see Q49.
+- **Ids (Q22).** Every record table gets `id SERIAL PRIMARY KEY` (same style as `users` in `001_users.sql`) and `legacy_id TEXT UNIQUE NULL` holding the artifact id (`it-…`, `gl-…`, `rq-…`, `mb-…`, `kpi-…`, `c-…`, `n-…`, `up-…`, and the map keys of sub-tasks, milestones, links, files, history and due changes). New records have `legacy_id` NULL. References between tables use the new integer ids. Settings list values (brands, work types, activity types and so on), quarters and templates keep their text codes as keys; the existing `name` column is the display label, and quarters show their code as it is, for example `2026-Q1` (Q40, Q48). The item's initiative and the goal's strategy are plain nullable codes without a foreign key (Q37, Q49).
 - `''` becomes `NULL`. Epoch ms become `TIMESTAMPTZ`. `YYYY-MM-DD` become `DATE`. Months stay `TEXT` `YYYY-MM`, quarters `TEXT` `YYYY-Qn`, routine period keys stay `TEXT` as written.
 - Nested maps (sub-tasks, milestones, links, files, history, routine log, due history, check-in entries, KPI values) become their own tables. Every write changes only the fields sent (Fixed by design, section 7).
 - Main entities people report on get real columns. `items`, `goals`, `requests` each get one `extra JSONB NOT NULL DEFAULT '{}'` for rarely used fields: on `items` it holds `template`, `when`, `estHours`; on all three it also holds any field found on import that is not listed here. Why: these are never filtered, grouped or counted in any report, and the import must not drop fields the dictionary did not mention.
-- Audit columns on `team_members`, `items`, `goals`, `requests`, `kpis`: `created_at TIMESTAMPTZ`, `created_by INTEGER` (team member id), `updated_at TIMESTAMPTZ`, `updated_by INTEGER`. Soft delete: `deleted_at TIMESTAMPTZ`, `deleted_by INTEGER` (replaces `trash`).
+- Audit columns on `team_members`, `items`, `goals`, `requests`, `kpis`: `created_at TIMESTAMPTZ`, `created_by INTEGER` (team member id), `updated_at TIMESTAMPTZ`, `updated_by INTEGER`. Soft delete on `items`, `goals`, `requests`, `kpis`: `deleted_at TIMESTAMPTZ`, `deleted_by INTEGER` (replaces `trash`). `team_members` has no `deleted_at` or `deleted_by`: members are never deleted, only made inactive (`active = false`, Q52).
 - **Undo check (Q44).** Every table whose rows can be undone has `updated_at TIMESTAMPTZ NOT NULL`, set by the server on every write: the tables with audit columns above, and the child tables `subtasks`, `milestones`, `attachments`, `routine_log` and `checkin_entries`. Helpers and dependencies are checked through the parent item's `updated_at`.
 - All timestamps are set by the server.
 
@@ -259,35 +259,34 @@ Wave column: tables marked Launch are in the first migrations. Wave 2 and Wave 3
 | `users` (exists) | `role` | dropped by a new migration (`001_users.sql` is never edited) | `users` holds only login identity; role and manager flag live on `team_members` (Q41) | Launch |
 | `team_members` | `id` SERIAL PK, `legacy_id` TEXT UNIQUE | | doc id | Launch |
 | | `user_id` | INTEGER NULL UNIQUE REFERENCES users(id) | replaces `uid` | |
-| | `email` | TEXT NULL UNIQUE | new (Q3); links users to team members (Q41), and finds the first admin (`FIRST_ADMIN_EMAIL`, Q4); filled for imported members from the mapping file (Q47) | |
+| | `email` | TEXT NULL; the server trims it; a CHECK that the email is trimmed and a unique index on `lower(email)` (migration 004); compared case-insensitively when linking (Q52) | new (Q3); links users to team members (Q41), and finds the first admin (`FIRST_ADMIN_EMAIL`, Q4); filled for imported members from `legacy/data/member-emails.csv` (Q47, Q51); changed or cleared only by an admin, and every change is written to `record_history` with who, old value and new value (Q52) | |
 | | `name` | TEXT NOT NULL | `name` | |
 | | `full_name` | TEXT | `fullName` | |
 | | `role` | TEXT NOT NULL CHECK IN ('admin','ops','member') | `role` (Q1) | |
 | | `color` | TEXT | `color` | |
-| | `active` | BOOLEAN NOT NULL DEFAULT true | `active` | |
+| | `active` | BOOLEAN NOT NULL DEFAULT true | `active` (`false` = removed from team; the member cannot sign in or write, Q52) | |
 | | `is_manager` | BOOLEAN NOT NULL DEFAULT false | `mgr` | |
 | | `sort_order` | INTEGER | `order` | |
 | | `linked_at` | TIMESTAMPTZ | `linkedAt` | |
-| | `linked_by` | TEXT | `linkedBy` (`'name'` on imported rows; `'email'` for links made on our platform; see Q50) | |
+| | `linked_by` | TEXT | `linkedBy` (`'name'` on imported rows; `'email'` for every link made on our platform, Q50) | |
 | `list_values` | `list` | TEXT CHECK IN ('brands','workTypes','requestTypes','contentTypes','channels','salespeople','activityTypes') | settings list name | Launch |
 | | `code` | TEXT | value id from the artifact (e.g. `'qow'`, `'tseo'`, `'c_blog'`); PK (`list`, `code`) | |
 | | `name` | TEXT NOT NULL | `name` | |
-| | `label` | TEXT | display label (Q40; relation to `name`, see Q48) | |
 | | `color` | TEXT | `color` (brands, work types) | |
 | | `domain` | TEXT | `domain` (brands) | |
 | | `area` | TEXT CHECK IN ('content','creative','website','crm','seo','ads','other') | `area` (activity types) | |
 | | `hidden` | BOOLEAN NOT NULL DEFAULT false | `hidden` | |
 | | `sort_order` | INTEGER | array position | |
-| `project_templates` | `code` TEXT PK, `name` TEXT, `label` TEXT, `kind` TEXT, `work_type` TEXT, `sort_order` INTEGER | | `templates[]` (`id` → `code`, `type` → `work_type`); `label` for display (Q40, see Q48) | Launch |
+| `project_templates` | `code` TEXT PK, `name` TEXT, `kind` TEXT, `work_type` TEXT, `sort_order` INTEGER | | `templates[]` (`id` → `code`, `type` → `work_type`) | Launch |
 | `project_template_milestones` | `template_code` TEXT, `position` INTEGER, `name` TEXT, `days_after_start` INTEGER; PK (`template_code`, `position`) | | `ms: [[name, days]]` | Launch |
-| `quarters` | `id` TEXT PK (`YYYY-Qn`), `label` TEXT, `hidden` BOOLEAN, `archived` BOOLEAN, `sort_order` INTEGER | | `quarters[]`; `label` for display (Q40, see Q48) | Launch |
+| `quarters` | `id` TEXT PK (`YYYY-Qn`), `hidden` BOOLEAN, `archived` BOOLEAN, `sort_order` INTEGER | | `quarters[]` | Launch |
 | `app_settings` | `key` TEXT PK, `value` JSONB | | keys `checkin`, `reminders`, `perms`, `jobs` (new, see below). Writes change one key at a time (and one permission cell at a time for `perms`). | Launch |
-| `strategies` | `id` SERIAL PK, `legacy_id` TEXT UNIQUE, `title` TEXT, `description` TEXT, `sort_order` INTEGER | | `plan.strategies[]` | Wave 2 (goal strategy reference, see Q49) |
+| `strategies` | `id` SERIAL PK, `legacy_id` TEXT UNIQUE, `title` TEXT, `description` TEXT, `sort_order` INTEGER | | `plan.strategies[]` | Wave 2 (links the goals' strategy codes, Q49) |
 | `initiatives` | `id` SERIAL PK, `legacy_id` TEXT UNIQUE, `strategy_id` INTEGER REFERENCES strategies, `title` TEXT, `owner_id` INTEGER REFERENCES team_members, `description` TEXT, `sort_order` INTEGER | | `plan.initiatives[]` | Wave 2 (links the items' initiative codes, Q37) |
 | `initiative_milestones` | `id` SERIAL PK, `legacy_id` TEXT, `initiative_id` INTEGER, `name` TEXT, `date` DATE, `done` BOOLEAN, `done_at` TIMESTAMPTZ, `sort_order` INTEGER | | `initiatives[].milestones[]` | Wave 2 |
 | `plan_vision` | single row: `vision` TEXT, `why` TEXT | | `config/plan.vision`, `.why` | Wave 2 |
 | `goals` | `id` SERIAL PK, `legacy_id` TEXT UNIQUE | | | Launch |
-| | `title` TEXT NOT NULL, `quarter` TEXT REFERENCES quarters, `owner_id` INTEGER, `gstatus` TEXT CHECK IN ('not','on','risk','off','done'), `brand` TEXT, `strategy` (type see Q49), `description` TEXT, `sort_order` BIGINT, `archived` BOOLEAN, `demo` BOOLEAN | | `title, quarter, owner, gstatus, brand, stratId, desc, order, archived, demo` | |
+| | `title` TEXT NOT NULL, `quarter` TEXT REFERENCES quarters, `owner_id` INTEGER, `gstatus` TEXT CHECK IN ('not','on','risk','off','done'), `brand` TEXT, `strategy` TEXT NULL (plain code, no foreign key, Q49), `description` TEXT, `sort_order` BIGINT, `archived` BOOLEAN, `demo` BOOLEAN | | `title, quarter, owner, gstatus, brand, stratId, desc, order, archived, demo` | |
 | | `metric_name` TEXT, `metric_unit` TEXT CHECK IN ('#','$','%','dec'), `metric_dir` TEXT CHECK IN ('up','down'), `metric_base` NUMERIC, `metric_target` NUMERIC, `metric_current` NUMERIC | | `metric.name/unit/dir/base/target/current` (each updated on its own) | |
 | | `extra` JSONB | | unknown fields | |
 | `goal_kpis` | `goal_id` INTEGER, `kpi_id` INTEGER, PK both | | `kpiIds` | Launch (slice 6, Q39) |
@@ -345,12 +344,13 @@ Wave column: tables marked Launch are in the first migrations. Wave 2 and Wave 3
 | `perms` | `Record<Permission, { ops: 0 \| 1, member: 0 \| 1 }>` | the defaults in section 6 | artifact |
 | `jobs` | `{ escalation: JobSchedule, trashPurge: JobSchedule, notificationCleanup: JobSchedule }` where `JobSchedule = { time: "HH:MM", days: number[] }` in `Asia/Kolkata` (days: 0 = Sunday … 6 = Saturday) | `{ escalation: { time: "18:30", days: [1, 2, 3, 4, 5] }, trashPurge: { time: "02:00", days: [0, 1, 2, 3, 4, 5, 6] }, notificationCleanup: { time: "02:00", days: [0, 1, 2, 3, 4, 5, 6] } }`. Placeholders until confirmed (Q16, OPEN). | new on our platform |
 
-**Seed of the first admin (Q4, OPEN: working decision).** The seed reads `FIRST_ADMIN_EMAIL` from `.env` at deploy time; the value never goes into git. `FIRST_ADMIN_EMAIL` gives role `admin` to the team member with that email (Q47), and the seed makes sure a `users` row with that email exists for the dev user switcher. When the email is not set, the seed stops with one status line.
+**Seed of the first admin (Q4, Q47: mechanism decided).** `.env` holds `FIRST_ADMIN_NAME` and `FIRST_ADMIN_EMAIL`; `.env.example` lists both without values; the values never go into git. The seed creates the admin team member (role `admin`) with that name and email, and makes sure a `users` row with that email exists for the dev user switcher. If either value is missing, the seed fails with a clear message. The dev seed runs only when `DEV_AUTH=true`: it creates the dev users and gives each a team member with the same email, Asha → `admin`, Manu → `ops`, Mira → `member`, so every role can be tested (Q50, Q52).
 
 **Import rules for the data-migrator** (from the decisions; the import does not start until Q18 is answered):
-- Map every artifact id to the new id through `legacy_id`. Rewrite references: `owner`, `helpers`, `goalId`, `requestId`, `dependsOn`, `convertedTo`, comment and notification `ref`, check-in doc ids and entry keys, `by` fields. `initId` is copied as a plain code (Q37); for `stratId` see Q49.
+- Map every artifact id to the new id through `legacy_id`. Rewrite references: `owner`, `helpers`, `goalId`, `requestId`, `dependsOn`, `convertedTo`, comment and notification `ref`, check-in doc ids and entry keys, `by` fields. `initId` and `stratId` are copied as plain codes (Q37, Q49).
 - Rewrite mentions inside text (`desc`, comments, updates, notes): `@{<old member id>}` → `@{<new member id>}`.
-- Team members get their email from the name-to-email mapping file in `legacy/data/` (not in git; format see Q51). Members with no match stay without an account until an admin adds their email in Team & permissions (Q47).
+- Team members get their email from `legacy/data/member-emails.csv` (not in git) with the columns `legacy_id,name,email`. Match on `legacy_id` only; the `name` column is only for a human to check (Q51). If two rows share an email, the import stops with a clear list. Members with no match are reported and stay without an account until an admin adds their email in Team & permissions (Q47).
+- When an imported member's email matches the seeded admin, the import merges into the existing admin: it keeps the imported `legacy_id`, keeps role `admin`, and never creates a duplicate (Q47).
 - Normalise `health` `off` → `blocked`, `done` → `on` on items and check-in entries; `''` → NULL. Write a log of every changed value (Q20).
 - `goalId: '_adhoc'` → `is_ad_hoc = true`, `goal_id` NULL (Q19).
 - Keep request numbers as they are; list every duplicate `num` in the import log for the person to decide (Q29). Requests without `num` get the next sequence number, and the log lists them.
@@ -377,8 +377,9 @@ type RecordRef = { type: "items" | "goals" | "requests" | "updates"; id: Id };
 type Member = { id: Id; name: string; fullName: string; email: string | null; role: Role; color: string;
   active: boolean; mgr: boolean; order: number; userId: number | null; linkedAt: Timestamp | null; linkedBy: "name" | "email" | null };
 
-type Me = { user: User; memberId: MemberId | null; role: Role | null; mgr: boolean; can: Record<Permission, boolean> };
-// User has no role (Q41); role and mgr come from the linked team member.
+type Me = { user: User; status: "linked" | "unlinked" | "inactive"; memberId: MemberId | null; role: Role | null; mgr: boolean; can: Record<Permission, boolean> };
+// User has no role (Q41); role and mgr come from the linked team member. memberId null means the account is unlinked (Q50).
+// status "inactive": the linked team member was removed from the team; the account is not usable and every can is false (Q52).
 
 type Subtask = { id: Id; text: string; done: boolean; doneAt: Timestamp | null; owner: MemberId | null; due: Day | null; order: number };
 type Milestone = { id: Id; name: string; date: Day | null; off: number | null; done: boolean; doneAt: Timestamp | null; order: number };
@@ -417,7 +418,7 @@ type ItemDetail = Item & { attachments: Attachment[]; history: HistoryEntry[] };
 
 type GoalMetric = { name: string | null; unit: "#" | "$" | "%" | "dec"; dir: "up" | "down"; base: number | null; target: number | null; current: number | null };
 type Goal = { id: Id; title: string; quarter: Quarter | null; owner: MemberId | null;
-  gstatus: "not" | "on" | "risk" | "off" | "done"; brand: string | null; stratId: Id | string | null /* type see Q49 */; desc: string;
+  gstatus: "not" | "on" | "risk" | "off" | "done"; brand: string | null; stratId: string | null /* plain strategy code, Q49 */; desc: string;
   metric: GoalMetric; kpiIds: Id[]; order: number; archived: boolean; demo: boolean; commentCount: number;
   createdAt: Timestamp; createdBy: MemberId | null; updatedAt: Timestamp; updatedBy: MemberId | null };
 
@@ -441,7 +442,7 @@ type Kpi = { id: Id; name: string; group: string; unit: "#" | "$" | "%" | "dec" 
   archived: boolean; demo: boolean; order: number };
 type KpiValue = { kpiId: Id; month: Month; v: number | null; auto: boolean; by: MemberId | null; at: Timestamp | null };
 type ListName = "brands" | "workTypes" | "requestTypes" | "contentTypes" | "channels" | "salespeople" | "activityTypes";
-type ListValue = { id: string; name: string; label: string | null /* relation to name: see Q48 */; color?: string; domain?: string; area?: string; hidden: boolean };
+type ListValue = { id: string; name: string; color?: string; domain?: string; area?: string; hidden: boolean };
 type Template = { id: string; name: string; kind: "project"; type: string | null; ms: [string, number][] };
 type JobSchedule = { time: string /* "HH:MM", Asia/Kolkata */; days: number[] /* 0 = Sunday … 6 = Saturday */ };
 type Settings = { brands: ListValue[]; workTypes: ListValue[]; requestTypes: ListValue[]; contentTypes: ListValue[];
@@ -455,7 +456,7 @@ type Settings = { brands: ListValue[]; workTypes: ListValue[]; requestTypes: Lis
   jobs: { escalation: JobSchedule; trashPurge: JobSchedule; notificationCleanup: JobSchedule } };
 ```
 
-Permission names in "Who may call" refer to section 6. "Owner rule" = the caller owns the item (or it has no owner and the caller created it), or has `editOthers`. Every write route requires a signed-in user linked to an active team member (`Me.memberId` not null); otherwise 403 "Pick your name first". Every write records a structured history entry, `updatedAt` and `updatedBy`, and creates the notifications listed in section 2, all in one transaction. Every PATCH/PUT changes only the fields in the body.
+Permission names in "Who may call" refer to section 6. "Owner rule" = the caller owns the item (or it has no owner and the caller created it), or has `editOthers`. Every route except `GET /api/me` requires a signed-in user linked to an active team member (`Me.status` is `"linked"`). An unlinked account gets 403 "No team member is linked to this email." (Q50); a member who was removed from the team (`active = false`) gets 403 "Your access is turned off. Please contact an admin." (Q52). `requireUser` checks this on every request, so a valid session does not help; this check, the 403 rule and `Me.status` are built in the foundation, not in slice 1 (Q52). Tests cover all three states (linked, unlinked, inactive) against `GET /api/me` and against one data route. Every write records a structured history entry, `updatedAt` and `updatedBy`, and creates the notifications listed in section 2, all in one transaction. Every PATCH/PUT changes only the fields in the body.
 
 Undo (Q44): an undo is a normal PATCH/PUT/restore that also sends `expectedUpdatedAt: Timestamp`, the `updatedAt` the web app received from the change it is undoing. The server compares it with the stored `updated_at` of the row (the record, or the child row for sub-tasks, milestones, attachments, routine log and check-in entries) inside the transaction. If they differ, it changes nothing and returns 409 `{ error: "This was changed by someone else after your change, so it cannot be undone." }`; the web app shows that message. A later change is never overwritten. Bulk undo is all or nothing.
 
@@ -463,12 +464,10 @@ Launch routes:
 
 | Method | Path | Request body | Response | Who may call |
 |---|---|---|---|---|
-| GET | `/api/me` | | `Me` | Signed in |
+| GET | `/api/me` | | `Me` (for an unlinked account: `status: "unlinked"`, `memberId: null`, `role: null`, every `can` false; for a removed member: `status: "inactive"`, `role: null`, every `can` false; built in the foundation, Q52) | Signed in (the only route open to unlinked and inactive accounts) |
 | GET | `/api/members` | `?all=true` includes inactive | `Member[]` | Signed in |
 | POST | `/api/members` | `{ name: string, fullName?: string, email?: string }` | `Member` (role `member`, next colour, `active: true`) | Admin |
-| PATCH | `/api/members/:id` | `Partial<{ name, fullName, email, role, color, active, mgr, order }>` | `Member` | Admin |
-| POST | `/api/members/:id/link` | `{}` (links the caller) | `Member` | Signed in; member must be unlinked; re-link unlinks the caller's old member. Whether this route exists at launch: see Q50 (accounts are linked by email, Q41). |
-| DELETE | `/api/members/:id/link` | | `Member` | Admin |
+| PATCH | `/api/members/:id` | `Partial<{ name, fullName, email: string \| null, role, color, active, mgr, order }>` (`email` is trimmed; `email: null` clears it; an email already used by another member, compared without regard to case, is refused with 409; every email change is written to history; `active: false` = Remove from team, `active: true` = Reactivate, Q52) | `Member` | Admin |
 | GET | `/api/settings` | | `Settings` | Signed in |
 | PUT | `/api/settings/lists/:list/:code` | `{ name: string, color?: string, domain?: string, area?: string, hidden?: boolean }` (creates or updates one value) | `ListValue` | Admin; `activityTypes` also role `ops` |
 | PUT | `/api/settings/lists/:list/order` | `{ codes: string[] }` | `ListValue[]` | as above |
@@ -558,11 +557,12 @@ CSV columns (artifact): items `id, kind, title, status, health, priority, owner,
 The page checks these in the browser before each save (functions `denied`, `deniedNew`, `deniedDel`, `bulkDenied`, `can`, `canEditItem`, `numOk`, `saveSettings`, `savePlan`). **On our platform every check runs on the server** (Fixed by design). The web app only hides or disables buttons using `GET /api/me` (`role`, `mgr`, `can`).
 
 Roles (decided, Q1/Q2):
-- **Admin**: `team_members.role = 'admin'`. Can do everything. The first admin is the team member with the email in `FIRST_ADMIN_EMAIL` (from `.env` at deploy time, never in git), set by the seed (Q4, OPEN: working decision).
+- **Admin**: `team_members.role = 'admin'`. Can do everything. The first admin is created by the seed from `FIRST_ADMIN_NAME` and `FIRST_ADMIN_EMAIL` (from `.env` at deploy time, never in git) (Q4).
 - **Operations**: `team_members.role = 'ops'`.
 - **Member**: `team_members.role = 'member'`.
 - **Manager flag** (`is_manager = true`, used with role admin): same rights as their role; hidden from member pickers, workload, team tabs and per-person counts; "My work" opens on Everyone; new work they create starts with no owner.
-- **Not linked**: signed in but no team member linked (no team member with the user's email; see Q50); every write refused (403 "Pick your name first").
+- **Unlinked** (`status: "unlinked"`, Q50, Q52): signed in but no team member has the user's email; every route except `GET /api/me` returns 403 "No team member is linked to this email."; `GET /api/me` answers with `status: "unlinked"`, `memberId: null`, `role: null` and every `can` false. The check runs on every request in `requireUser`, built in the foundation.
+- **Inactive** (removed from team, `active = false`, Q52): cannot sign in or write; every route except `GET /api/me` returns 403 "Your access is turned off. Please contact an admin."; `GET /api/me` answers with `status: "inactive"`, `role: null` and every `can` false. The check runs on every request in `requireUser` (built in the foundation), so an inactive member is refused even with a valid session. The member's history stays. Fixed: in the legacy page a removed member who is already linked can still write.
 - No read-only viewer role (Q2).
 
 Foundation change (Q41): a new migration drops the placeholder `users.role` (`001_users.sql` is never edited). `users` holds only login identity; the role and the manager flag live only on `team_members`, with `RoleSchema = z.enum(["admin", "ops", "member"])`. A signed-in user is linked to a team member by email.
@@ -583,7 +583,7 @@ Permission matrix (stored in `app_settings.perms`; Admin edits it in Team & perm
 
 | Role | Can | Cannot |
 |---|---|---|
-| Admin | Everything: team members (including email), roles, manager flag, permission matrix, all settings lists, templates, check-in and reminder settings, job run times, KPI definitions, plan (Wave 2), pin updates, delete anyone's update or comment, DEMO labels and "Move all DEMO records to the trash". | Nothing is blocked. |
+| Admin | Everything: team members (including changing or clearing email, Remove from team / Reactivate), roles, manager flag, permission matrix, all settings lists, templates, check-in and reminder settings, job run times, KPI definitions, plan (Wave 2), pin updates, delete anyone's update or comment, DEMO labels and "Move all DEMO records to the trash". | Nothing is blocked. |
 | Operations | Defaults above (all nine permissions). Edit the activity-types list. Receives review, date-request and escalation notifications. | Change team, roles, settings lists other than activity types, templates, check-in/reminder settings, job run times, KPI definitions, plan. |
 | Member | Edit own items (owner, or creator of unowned work); create work for themselves; submit for review; request date changes; check in on own items; tick own routines; comment and @mention anywhere; add pipeline requests and (by default) edit them; enter numbers (by default); post updates; delete own comments and updates. | Approve/close/send back/reopen/drop; set status to done, dropped or revise; move a closed item; change owner or helpers; change an existing date; archive or delete work; edit goals; edit other people's items (view only with comment); change type or quantity of approved work; set content stage Approved; set Published unless the stage is Approved; move approved or published content back; open the Executive dashboard. |
 
@@ -594,7 +594,8 @@ Additional rules found in the code (copied unless marked):
 - When approved work closes its linked request, or the daily escalation runs, the page sets a bypass flag (`S.permBypass`). On the server these are system actions inside the approve transaction or the server job; no bypass flag exists.
 - The Review queue shows approve buttons by role (`isOps()`: admin or ops) while the save checks `can('approve')`. Fixed: buttons use `Me.can.approve`, the same rule the server enforces.
 - Pinning updates, deleting updates and deleting comments: the server enforces admin for pinning and author-or-admin for deleting (Q24).
-- Linking: the server links a signed-in user to the team member with the same email (Q41). Whether "pick your name" remains at launch: see Q50.
+- Linking: the server links a signed-in user to the team member with the same email (Q41). "Pick your name" is gone at launch (Q50); an admin sets a member's email in Team & permissions (F21). There is no separate unlink: an admin changes or clears the email instead, and only admins may change an email; each change is written to history (Q52).
+- Remove from team / Reactivate (`ACT.mactive`, line 3100) is copied: it sets `active` and never deletes the member (Q52).
 
 ## 7. Risks
 
@@ -650,9 +651,15 @@ Fix: every write is a row-level `INSERT … ON CONFLICT DO UPDATE` of only the s
 
 **Client-only permissions. Fixed by design.** The page warns: "Someone with edit access to the artifact and technical skills could still get around them". All checks run on the server. Existing data may still contain changes the rules forbid; the import keeps them as they are.
 
-**Secrets. Fixed by design.** The first admin's email is read from `FIRST_ADMIN_EMAIL` in `.env` and never written into code, migrations, seed files or git (Q4).
+**Removed members can still write. Fixed by design.** In the artifact "Remove from team" (`ACT.mactive`, line 3100) only sets `active: false`; a removed member who is already linked can still write. On our platform an inactive member cannot sign in or write: `requireUser` checks `active` on every request, so a valid session does not help, and `GET /api/me` reports the account as not usable (Q52).
 
-**Deferred features with Launch dependencies.** Items store the initiative as a plain code until Wave 2 links it to the Plan tables (Q37); for the goal's strategy see Q49. Monthly reports show "not available yet" for leads and website health until Wave 2 (Q38). `reminders.escDays` is in Settings at launch for the blocker escalation; the rest of the reminders feature (F45) is Wave 2 (Q46). Goals link KPIs through a minimal `kpis` table built in slice 6 (Q39).
+**Email takeover. Fixed by design.** With email-only linking, whoever controls a member's email gets that member's rights. Only admins may change or clear an email, emails are trimmed and unique without regard to case (CHECK and unique index on `lower(email)`, migration 004), and every change is written to history with who, old value and new value (Q52).
+
+**Dev login in production. Fixed by design.** The dev user switcher would let anyone act as any user. The server refuses to start when `NODE_ENV=production` and `DEV_AUTH=true`, and the seed creates dev users only when `DEV_AUTH=true` (Q52).
+
+**Secrets. Fixed by design.** The first admin's name and email are read from `FIRST_ADMIN_NAME` and `FIRST_ADMIN_EMAIL` in `.env` (listed without values in `.env.example`) and never written into code, migrations, seed files or git (Q4). The name-to-email mapping file `legacy/data/member-emails.csv` is not in git (Q51).
+
+**Deferred features with Launch dependencies.** Items store the initiative and goals store the strategy as plain codes until Wave 2 links them to the Plan tables (Q37, Q49). Monthly reports show "not available yet" for leads and website health until Wave 2 (Q38). `reminders.escDays` is in Settings at launch for the blocker escalation; the rest of the reminders feature (F45) is Wave 2 (Q46). Goals link KPIs through a minimal `kpis` table built in slice 6 (Q39).
 
 ## 8. Open questions
 
@@ -662,9 +669,9 @@ Fix: every write is a row-level `INSERT … ON CONFLICT DO UPDATE` of only the s
 - Q2. Do we keep the editable permission matrix (Team & permissions → per-role ticks for 9 permissions), or fix the defaults in code? Do we need a read-only viewer role (the artifact has one via Claude's `data.write`)?
   - Decision: Keep the editable per-role permission matrix with its 9 permissions. No read-only viewer.
 - Q3. Team members vs platform users: members exist without accounts and without email. Do we keep a separate `team_members` table linked to `users` (as proposed), or make every member a `users` row with an email? Is the "pick your name once" linking still wanted once login is Microsoft Entra, or do we link by email?
-  - Decision: Keep a `team_members` table and add an `email` column now. When Entra login exists, link users to team members by email instead of "pick your name". Superseded in part by Q41: accounts are linked to team members by email; for "pick your name" at launch see Q50.
+  - Decision: Keep a `team_members` table and add an `email` column now. When Entra login exists, link users to team members by email instead of "pick your name". Superseded in part by Q41 and Q50: accounts are linked to team members by email only, and "pick your name" is gone at launch.
 - Q4. The artifact owner is treated as admin. Who is that on our platform (a seeded admin)?
-  - Decision: OPEN: awaiting final confirmation. Working decision: the first admin comes from `FIRST_ADMIN_EMAIL` in `.env` at deploy time; the seed reads it and it never goes into git (see section 4.2 "Seed of the first admin", section 6, and Q47).
+  - Decision: OPEN only for the real person (name and email). The mechanism is decided: `.env` holds `FIRST_ADMIN_NAME` and `FIRST_ADMIN_EMAIL`, `.env.example` lists both, the seed creates the admin team member and fails with a clear message if either is missing, and the values never go into git (see section 4.2 "Seed of the first admin", section 6, and Q47).
 - Q5. Helpers see items in their check-in list and "Mine" but cannot edit or check in on them (final rule). Is that intended, or should helpers be able to check in?
   - Decision: Copy as is: helpers see items but cannot check in on them. The person will confirm with the team later.
 
@@ -740,13 +747,13 @@ Fix: every write is a row-level `INSERT … ON CONFLICT DO UPDATE` of only the s
 
 **New questions raised by the decisions**
 - Q37. Initiatives and strategies belong to the Plan page (Wave 2), but Launch features use them: the item "initiative" field (F3), group by Initiative (F9), the Initiative filter (F29) and the goal "strategy" field (F16). Proposal: create `strategies` and `initiatives` at launch and import their data only, keep these fields read-only (or hidden) until Wave 2. Or hide these fields at launch and keep `initId` / `stratId` in `extra` until Wave 2?
-  - Decision: Store the initiative on items as a plain nullable code, with no foreign key. Wave 2 links it to the Plan tables. Show the Initiative filter only when initiative values exist. (The goal's strategy: see Q49.)
+  - Decision: Store the initiative on items as a plain nullable code, with no foreign key. Wave 2 links it to the Plan tables. Show the Initiative filter only when initiative values exist. (The goal's strategy works the same way, Q49.)
 - Q38. Monthly reports (F36, Launch) include "leads and engagement" and "website health", whose tables arrive in Wave 2 (F41, F42). Leave those sections out of launch reports, or move the two tables (data import only) to Launch?
   - Decision: At launch the monthly report leaves out leads and website health and says "not available yet". Wave 2 adds them.
 - Q39. Goals (slice 6) link KPIs (`kpiIds`), but KPIs are built in slice 9. Create `kpis` and `goal_kpis` in slice 6, or hide "link KPIs" until slice 9?
   - Decision: Slice 6 builds a minimal `kpis` table so goals can link by id, plus `goal_kpis`. Slice 9 adds automatic KPIs and targets.
 - Q40. Should settings list values (brands, work types, activity types, channels and so on), quarters and project templates also get new integer ids, or keep their text codes (proposed, because records store the codes and the page promises they never change)?
-  - Decision: Keep text codes as keys, plus a separate label column for display. (Whether the label replaces `name`: see Q48.)
+  - Decision: Keep text codes as keys, plus a separate label column for display. (The label is the existing `name` column, Q48.)
 - Q41. Where does the role live? The artifact sets roles on team members (members can exist without an account). Proposal: role and manager flag only on `team_members`; the new migration changes `users.role` to `admin`/`ops`/`member` for the dev user switcher, or removes it. Which one?
   - Decision: The role and the manager flag live only on `team_members`. `users` holds only login identity. A new migration drops the placeholder `users.role`; `001_users.sql` is never edited. Users are linked to team members by email.
 - Q42. Imported history stays as text, but the approval rate, request turnaround and "reviewed in the last 14 days" will read structured actions. Without help, these numbers drop to zero for every period before the move. Should the import also turn the known lines ("Approved…", "→ Approved & closed", "Status: Done", "Revision required…", "Converted…") into structured actions, keeping the original text in `legacy_text`?
@@ -760,12 +767,14 @@ Fix: every write is a row-level `INSERT … ON CONFLICT DO UPDATE` of only the s
 - Q46. F45 (reminders) is unassigned, but the Reminders settings tab also holds `escDays`, which the Launch blocker escalation (F26) uses. Keep the `escDays` setting at launch even if F45 is not built?
   - Decision: `escDays` goes in Settings (F44) at launch. F45 reminders move to Wave 2.
 - Q47. The seed sets the admin by `FIRST_ADMIN_EMAIL`, but imported team members have no email. When the import runs, which imported admin member gets that email (match by name, or does the person name the member), so the seeded admin and the imported admin are one record and not two? And which name does the seed give the admin when there is no import yet (dev and first deploy)?
-  - Decision: For imported members without an email, the import reads a name-to-email mapping file in `legacy/data/` (not in git; format see Q51). Members with no match stay without an account until an admin adds their email in Team & permissions. `FIRST_ADMIN_EMAIL` gives admin to the matching team member.
+  - Decision: For imported members without an email, the import reads a name-to-email mapping file in `legacy/data/` (`legacy/data/member-emails.csv`, Q51). Members with no match stay without an account until an admin adds their email in Team & permissions. `FIRST_ADMIN_EMAIL` gives admin to the matching team member. The seed creates the admin team member with `FIRST_ADMIN_NAME` and `FIRST_ADMIN_EMAIL` (both in `.env`, listed in `.env.example`) and fails with a clear message if either is missing. When the import later finds a member whose email matches, it merges into the existing admin: it keeps the imported `legacy_id`, keeps role `admin`, and never creates a duplicate.
 - Q48. Q40 adds a label column for display. Does the label replace `name`, or is it a separate column next to `name`? Quarters have no display name today: what should their label show?
-  - Decision: OPEN.
+  - Decision: The label is the existing `name` column; no separate label column. Quarters show their code as it is (for example `2026-Q1`). A label column is added only if the codes turn out not to be readable.
 - Q49. Does the goal's `stratId` also become a plain nullable code (like the item's initiative, Q37) until Wave 2 links it to the Plan tables?
-  - Decision: OPEN.
+  - Decision: Yes. The goal's strategy is a plain nullable code (`strategy TEXT NULL`, API `stratId: string | null`) with no foreign key, like the initiative (Q37). Wave 2 links it to the Plan tables.
 - Q50. Does "pick your name" (F1) survive at launch with the dev user switcher, or is linking by email only? What happens to a dev user whose email matches no team member?
-  - Decision: OPEN.
+  - Decision: "Pick your name" is gone at launch; accounts link only by email. `POST /api/members/:id/link` is removed. The dev seed gives each dev user a team member with the same email. A signed-in user with no matching team member gets the message "No team member is linked to this email" and cannot write; `GET /api/me` still answers and says the account is unlinked. An admin can set a member's email in Team & permissions (F21).
 - Q51. What is the format of the name-to-email mapping file in `legacy/data/` (file name, columns, how names are matched: first name, full name or artifact member id)?
-  - Decision: OPEN.
+  - Decision: The file is `legacy/data/member-emails.csv` with the columns `legacy_id,name,email`. Match on `legacy_id` only; the `name` column is only for a human to check. The import stops with a clear list if two rows share an email, and reports unmatched members.
+- Q52. How does an admin unlink or remove a member with email-only linking?
+  - Decision: There is no unlink: `DELETE /api/members/:id/link` and "unlink account" are removed, because an unlink would just link again at the next sign-in. Instead an admin changes or clears the member's email (`PATCH /api/members/:id` with `email: string | null`). Emails are trimmed and compared case-insensitively, with a unique index on `lower(email)` and a CHECK that the email is trimmed (migration 004). Only admins may change an email, and every change is written to `record_history` (who, old value, new value). Removing a member copies the legacy "Remove from team" / "Reactivate" (`ACT.mactive`, line 3100): it sets `active: false`, members are never hard deleted, and `team_members` has no `deleted_at`/`deleted_by`. Security fix: an inactive member cannot sign in or write; history stays. `Me.status` (`"linked" | "unlinked" | "inactive"`) is confirmed. Unlinked and inactive accounts get the same treatment: 403 on every route except `GET /api/me`, checked on every request in `requireUser`, so a valid session does not help; `GET /api/me` returns `role: null` and every `can` false. Messages, exactly: inactive → "Your access is turned off. Please contact an admin."; unlinked → "No team member is linked to this email." Tests cover all three states against `GET /api/me` and against one data route. The server refuses to start when `NODE_ENV=production` and `DEV_AUTH=true`. The dev seed runs only when `DEV_AUTH=true` and gives the dev users team members with roles Asha → admin, Manu → ops, Mira → member; a fourth dev user (admin with the manager flag) is added only when a test needs one. `Me.status`, the 403 rule and the check in `requireUser` are built in the foundation; the rest is built in slice 1.

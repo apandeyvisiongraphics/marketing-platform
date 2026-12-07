@@ -1,18 +1,14 @@
 import { createPool } from "./db";
+import { seedDatabase } from "./seed-database";
 
-// Fills the local database with three test users, one for each role.
-// Safe to run again: users that already exist are left alone.
-async function seedUsers() {
+// Fills the database with the default settings, the first admin and, with DEV_AUTH=true, the dev users.
+// The first admin's name and email come from FIRST_ADMIN_NAME and FIRST_ADMIN_EMAIL.
+async function runSeed() {
   const pool = createPool(process.env.DATABASE_URL ?? "postgres://app:app@localhost:5432/marketing");
-  await pool.query(`
-    INSERT INTO users (name, email, role) VALUES
-      ('Asha Admin', 'asha@example.com', 'admin'),
-      ('Manu Manager', 'manu@example.com', 'manager'),
-      ('Mira Member', 'mira@example.com', 'member')
-    ON CONFLICT (email) DO NOTHING
-  `);
+  await seedDatabase(pool, process.env);
   await pool.end();
-  console.log("seeded users");
+  const devUsersNote = process.env.DEV_AUTH === "true" ? " and dev users" : "";
+  console.log(`seeded settings, first admin${devUsersNote}`);
 }
 
-await seedUsers();
+await runSeed();

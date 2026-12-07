@@ -6,6 +6,23 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: marketing
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d marketing"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Test-only database, thrown away after the run.
+      DATABASE_URL: postgres://app:app@localhost:5432/marketing
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -15,5 +32,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      # The server scripts load ../../.env; an empty file is enough because DATABASE_URL comes from the job.
+      - run: touch .env
+      - run: pnpm migrate
       - run: pnpm test
       - run: pnpm --filter @platform/web build

@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import type { User } from "@platform/shared";
+import type { Me, User } from "@platform/shared";
 import { fetchDevUsers, fetchMe } from "./api";
 
 // The first screen: choose a test user and see who the server says you are.
 // Real screens replace this one as artifacts are moved over.
 export function App() {
   const [users, setUsers] = useState<User[]>([]);
-  const [me, setMe] = useState<User | null>(null);
+  const [me, setMe] = useState<Me | null>(null);
 
   // Loads the test users once when the page opens.
   useEffect(() => {
@@ -31,11 +31,7 @@ export function App() {
           </option>
         ))}
       </select>
-      {me && (
-        <p>
-          Signed in as {me.name} ({me.role})
-        </p>
-      )}
+      {me && <p>Signed in as {me.user.name}</p>}
     </main>
   );
 }
