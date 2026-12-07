@@ -65,6 +65,8 @@ const messages = {
   inactive: "Your access is turned off. Please contact an admin.",
   onlyAdminChangesTeam: "Only Amit can change team members.",
   duplicateEmail: "Another team member already has this email.",
+  invalidEmail: "email: Enter a valid email address.",
+  ownEmail: "You cannot change your own email. Ask another admin.",
 };
 
 // The dev users and the team members the seed gives them (Q52).
@@ -90,12 +92,12 @@ function memberRow(page: Page, fullName: string): Locator {
 }
 
 // Types a new email (empty clears it) and leaves the field, which saves it like the legacy page does.
-// Waits for the server to answer so the next step sees the saved value.
-async function saveEmail(page: Page, row: Locator, email: string) {
+// Waits for the server to answer with the expected status, so the next step sees the result.
+async function saveEmail(page: Page, row: Locator, email: string, expectedStatus = 200) {
   const saved = page.waitForResponse((response) => response.request().method() === "PATCH" && response.url().includes("/api/members/"));
   await row.getByLabel(labels.emailField).fill(email);
   await row.getByLabel(labels.emailField).press("Tab");
-  expect((await saved).status()).toBe(200);
+  expect((await saved).status()).toBe(expectedStatus);
 }
 
 // Finds the dev user id the server uses for a seeded user, to call the API as that user.
@@ -113,6 +115,8 @@ async function listAllMembers(request: APIRequestContext) {
 
 // Puts Mira's and Manu's email and active flag back to the seeded values through the API as Asha,
 // so each test starts and ends with the seeded data whatever happened in the browser.
+// It does not undo everything: each run leaves new record_history rows for the changes, and a member
+// who is linked again gets a fresh linked_at. No test reads either of them.
 async function restoreSeededMembers(request: APIRequestContext) {
   const ashaId = await findDevUserId(request, asha.userName);
   const members = await listAllMembers(request);
@@ -152,15 +156,39 @@ test("an admin can change a member's email", async ({ page }) => {
 test("an admin cannot give a member an email another member already has", async ({ page }) => {
   await signInAs(page, asha.userName);
   await openTeamPage(page);
-  const refused = page.waitForResponse((response) => response.request().method() === "PATCH" && response.url().includes("/api/members/"));
-  await memberRow(page, mira.fullName).getByLabel(labels.emailField).fill(manu.email);
-  await memberRow(page, mira.fullName).getByLabel(labels.emailField).press("Tab");
-  expect((await refused).status()).toBe(409);
-  await expect(page.getByRole("status")).toHaveText(messages.duplicateEmail);
+  const miraRow = memberRow(page, mira.fullName);
+  await saveEmail(page, miraRow, manu.email, 409);
 
+  await expect(miraRow.getByRole("alert")).toHaveText(messages.duplicateEmail);
+  await expect(miraRow.getByLabel(labels.emailField)).toHaveValue(mira.email);
+});
+
+test("an admin cannot give a member an email that is not valid", async ({ page }) => {
   await signInAs(page, asha.userName);
   await openTeamPage(page);
-  await expect(memberRow(page, mira.fullName).getByLabel(labels.emailField)).toHaveValue(mira.email);
+  const miraRow = memberRow(page, mira.fullName);
+  await saveEmail(page, miraRow, "abc", 400);
+
+  await expect(miraRow.getByRole("alert")).toHaveText(messages.invalidEmail);
+  await expect(miraRow.getByLabel(labels.emailField)).toHaveValue(mira.email);
+});
+
+test("an admin cannot change their own email", async ({ page }) => {
+  await signInAs(page, asha.userName);
+  await openTeamPage(page);
+  const ashaRow = memberRow(page, asha.fullName);
+  await saveEmail(page, ashaRow, "asha.new@example.com", 400);
+
+  await expect(ashaRow.getByRole("alert")).toHaveText(messages.ownEmail);
+  await expect(ashaRow.getByLabel(labels.emailField)).toHaveValue(asha.email);
+});
+
+test("an admin has no Remove from team button on their own row", async ({ page }) => {
+  await signInAs(page, asha.userName);
+  await openTeamPage(page);
+  await expect(memberRow(page, manu.fullName).getByRole("button", { name: labels.removeButton })).toBeVisible();
+
+  await expect(memberRow(page, asha.fullName).getByRole("button", { name: labels.removeButton })).toHaveCount(0);
 });
 
 test("a member whose email an admin cleared sees that no team member is linked", async ({ page }) => {
