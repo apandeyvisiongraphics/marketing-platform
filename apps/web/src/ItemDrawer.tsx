@@ -1,4 +1,4 @@
-import { useEffect, useState, type FocusEvent } from "react";
+import { useEffect, useRef, useState, type FocusEvent } from "react";
 import type { Item, ItemDetail, ItemUpdate, Me, Member, Settings } from "@platform/shared";
 import { fetchItem, updateItem } from "./api";
 import { formatMoment } from "./dates";
@@ -69,6 +69,11 @@ export function ItemDrawer({
   const [resetCount, setResetCount] = useState(0);
   const [savedFlash, setSavedFlash] = useState<object | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
+  // The saves wait in line: the newest one in the queue, how many are still on their way, and whether one was refused.
+  const saveQueue = useRef(Promise.resolve());
+  const savesOnTheirWay = useRef(0);
+  const refusedSinceRedraw = useRef(false);
 
   // Loads the item and its history whenever another item is opened. An answer that comes back after
   // another item was opened is ignored, so the drawer never shows one item while saving to another.
@@ -88,6 +93,19 @@ export function ItemDrawer({
     };
   }, [userId, itemId]);
 
+  // Saves the field being edited before the drawer closes or moves to another item, like legacy closeDrawer
+  // (line 1748), which blurs the focused field first. Close, Escape, the scrim, ‹ › and Back all change the
+  // address, and this runs on that change before the drawer is redrawn, so the field's leave-field save still runs.
+  useEffect(() => {
+    // Blurs the focused field when it is inside the drawer.
+    function leaveFocusedField() {
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && drawerRef.current?.contains(focused)) focused.blur();
+    }
+    addEventListener("hashchange", leaveFocusedField);
+    return () => removeEventListener("hashchange", leaveFocusedField);
+  }, []);
+
   // Closes the drawer with Escape, like the legacy page.
   useEffect(() => {
     // Closes on Escape.
@@ -105,9 +123,17 @@ export function ItemDrawer({
     return () => clearTimeout(timer);
   }, [savedFlash]);
 
-  // Sends one change. On success the drawer and the list show what the server saved;
-  // on refusal the server's message is a toast and every field goes back to the saved value.
-  async function save(changes: ItemUpdate) {
+  // Queues one change behind the saves already on their way, so the server gets them in order
+  // and every answer is newer than the one before it.
+  function save(changes: ItemUpdate) {
+    savesOnTheirWay.current++;
+    saveQueue.current = saveQueue.current.then(() => sendChange(changes));
+  }
+
+  // Sends one change. On success the drawer and the list show what the server saved; on refusal the server's
+  // message is a toast. Once no save is on its way any more, a refusal redraws the fields from the newest
+  // answer, so no field ever shows a value older than the server's.
+  async function sendChange(changes: ItemUpdate) {
     try {
       const saved = await updateItem(userId, itemId, changes);
       setItem(saved);
@@ -115,6 +141,11 @@ export function ItemDrawer({
       setSavedFlash({});
     } catch (error) {
       showToast((error as Error).message);
+      refusedSinceRedraw.current = true;
+    }
+    savesOnTheirWay.current--;
+    if (savesOnTheirWay.current === 0 && refusedSinceRedraw.current) {
+      refusedSinceRedraw.current = false;
       setResetCount((count) => count + 1);
     }
   }
@@ -140,7 +171,7 @@ export function ItemDrawer({
   return (
     <>
       <div className="scrim" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label="Edit">
+      <aside ref={drawerRef} className="drawer" role="dialog" aria-modal="true" aria-label="Edit">
         {!item && (
           <div className="drawer-head">
             <div className="drawer-bar">
