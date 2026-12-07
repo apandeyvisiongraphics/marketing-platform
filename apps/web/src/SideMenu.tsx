@@ -180,7 +180,7 @@ export function SideMenu({ me, currentPageId, onOpenPage }: { me: Me | null; cur
           <polygon points="12,12 28,12 20,26" fill="#8ac202" />
         </svg>
         <div className="side-menu-wordmark">
-          <h1>Marketing Platform</h1>
+          <h1>Marketing Desk</h1>
           <span>Vision Graphics</span>
         </div>
       </div>

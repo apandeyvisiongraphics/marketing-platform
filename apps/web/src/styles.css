@@ -30,6 +30,9 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 
+/* Michroma for the brand text, served with the app instead of from Google Fonts. Its licence (SIL OFL 1.1) is fonts/OFL.txt. */
+@font-face { font-family: "Michroma"; src: url("./fonts/Michroma-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font-body); -webkit-font-smoothing: antialiased; }
 button, input, select { font: inherit; color: inherit; }
@@ -48,8 +51,8 @@ select, input[type="email"] { border: 1px solid var(--line); background: var(--s
 .side-menu-brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; }
 .side-menu-brand svg { width: 28px; height: 28px; flex: none; }
 .side-menu-wordmark { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
-/* One line like the legacy wordmark; 10px instead of 15px so the longer "Marketing Platform" fits the 268px menu. */
-.side-menu-wordmark h1 { margin: 0; font: 400 10px/1.1 var(--font-brand); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+/* The legacy page clips the "K" by 2px at 0.08em; 0.05em keeps the whole word inside the 268px menu with a few pixels to spare. */
+.side-menu-wordmark h1 { margin: 0; font: 400 15px/1.1 var(--font-brand); letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap; }
 .side-menu-wordmark span { font-size: 13px; color: #c9c9cd; margin-top: 3px; }
 .side-menu-pages { display: flex; flex-direction: column; gap: 2px; }
 .side-menu-heading { margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--nav-mute); padding: 10px 12px 2px; }
