@@ -1,6 +1,8 @@
 import Fastify from "fastify";
 import type { Db } from "./db";
-import { requireUser } from "./auth";
+import { requireSignedIn, requireUser } from "./auth";
+import { resolveMe } from "./me";
+import { readSettings } from "./settings";
 import { listUsers } from "./users";
 
 // Builds the web server with all its routes. It does not start listening,
@@ -16,11 +18,19 @@ export function buildApp(options: { db: Db; devAuth: boolean }) {
     app.get("/api/dev/users", async () => listUsers(options.db));
   }
 
-  // Returns the person who is signed in.
+  // Returns who is signed in, their team status and what they may do.
+  // It answers unlinked and inactive accounts too, so the web app can tell them why.
   app.get(
     "/api/me",
+    { preHandler: requireSignedIn(options.db, options.devAuth) },
+    async (request) => resolveMe(options.db, request.user!),
+  );
+
+  // Returns every setting: lists, templates, quarters, check-in, reminders, permissions and job times.
+  app.get(
+    "/api/settings",
     { preHandler: requireUser(options.db, options.devAuth) },
-    async (request) => request.user,
+    async () => readSettings(options.db),
   );
 
   return app;
