@@ -113,9 +113,10 @@ async function seedAppSettings(db: Db) {
   }
 }
 
-// Adds a login user with this email (trimmed) unless one already exists, so the dev login can pick them.
+// Adds a login user with this email (trimmed) unless one already exists, ignoring capital letters,
+// so the dev login can pick them.
 async function addUserIfMissing(db: Db, name: string, email: string) {
-  await db.query("INSERT INTO users (name, email) VALUES ($1, $2) ON CONFLICT (email) DO NOTHING", [
+  await db.query("INSERT INTO users (name, email) VALUES ($1, $2) ON CONFLICT ((lower(email))) DO NOTHING", [
     name,
     email.trim(),
   ]);
