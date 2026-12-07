@@ -187,6 +187,9 @@ const PrioritySchema = z.enum(["urgent", "high", "medium", "low"]);
 // How often a routine repeats.
 const CadenceSchema = z.enum(["daily", "weekly", "monthly", "quarterly"]);
 
+// A settings list code or other short text. "Not set" is null, never "" (spec section 5).
+const CodeSchema = z.string().min(1, "Send null instead of an empty value.");
+
 // A whole-number quantity of 1 or more, with the artifact's message when it is not.
 const QuantitySchema = z
   .number({ error: "Quantity is a whole number, 1 or more." })
@@ -276,6 +279,7 @@ export const ItemListQuerySchema = z.object({
   archived: z.enum(["true", "false"]).optional(),
   brand: z.string().optional(),
 });
+export type ItemListQuery = z.infer<typeof ItemListQuerySchema>;
 
 // The body of POST /api/items in slice 2a. The goal must be chosen, and until goals exist (slice 6)
 // the only goal is "_adhoc". The activity type is required (F31). Messages are the artifact's toasts.
@@ -284,19 +288,19 @@ export const ItemCreateSchema = z.strictObject({
   title: z.string({ error: "Give it a title first." }).trim().min(1, "Give it a title first."),
   owner: z.number().int().nullish(),
   goalId: z.literal("_adhoc", { error: "Pick a goal, or Ad hoc / business as usual." }),
-  type: z.string().nullish(),
-  brand: z.string().nullish(),
+  type: CodeSchema.nullish(),
+  brand: CodeSchema.nullish(),
   actType: z
     .string({ error: "Pick an activity type. It is what the Output dashboard counts." })
     .min(1, "Pick an activity type. It is what the Output dashboard counts."),
   qty: QuantitySchema.optional(),
   cadence: CadenceSchema.nullish(),
-  when: z.string().nullish(),
+  when: CodeSchema.nullish(),
   due: DaySchema.nullish(),
-  contentType: z.string().nullish(),
+  contentType: CodeSchema.nullish(),
   publishDate: DaySchema.nullish(),
   start: DaySchema.nullish(),
-  initId: z.string().nullish(),
+  initId: CodeSchema.nullish(),
   priority: PrioritySchema.optional(),
 });
 export type ItemCreate = z.infer<typeof ItemCreateSchema>;
@@ -308,19 +312,19 @@ export const ItemUpdateSchema = z.strictObject({
   owner: z.number().int().nullable().optional(),
   helpers: z.array(z.number().int()).optional(),
   priority: PrioritySchema.optional(),
-  type: z.string().nullable().optional(),
-  brand: z.string().nullable().optional(),
+  type: CodeSchema.nullable().optional(),
+  brand: CodeSchema.nullable().optional(),
   goalId: z.literal("_adhoc").nullable().optional(),
-  initId: z.string().nullable().optional(),
+  initId: CodeSchema.nullable().optional(),
   cadence: CadenceSchema.nullable().optional(),
-  when: z.string().nullable().optional(),
+  when: CodeSchema.nullable().optional(),
   active: z.boolean().optional(),
   start: DaySchema.nullable().optional(),
   due: DaySchema.nullable().optional(),
   estHours: z.number().min(0).nullable().optional(),
   desc: z.string().optional(),
   deliverables: z.string().optional(),
-  actType: z.string().nullable().optional(),
+  actType: CodeSchema.nullable().optional(),
   qty: QuantitySchema.optional(),
   status: StatusSchema.optional(),
 });
