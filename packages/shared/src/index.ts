@@ -172,6 +172,169 @@ export const SettingsSchema = z.object({
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
+// A calendar day, written "YYYY-MM-DD" (India dates, spec section 1).
+const DaySchema = z.iso.date();
+
+// The three kinds of work item. A one-off task and a content piece are both "task".
+const ItemKindSchema = z.enum(["routine", "task", "project"]);
+
+// Where an item is in its life, from Assigned (todo) to Approved & closed (done) or Dropped.
+const StatusSchema = z.enum(["todo", "doing", "waiting", "review", "revise", "done", "dropped"]);
+
+// How urgent an item is.
+const PrioritySchema = z.enum(["urgent", "high", "medium", "low"]);
+
+// How often a routine repeats.
+const CadenceSchema = z.enum(["daily", "weekly", "monthly", "quarterly"]);
+
+// A whole-number quantity of 1 or more, with the artifact's message when it is not.
+const QuantitySchema = z
+  .number({ error: "Quantity is a whole number, 1 or more." })
+  .int("Quantity is a whole number, 1 or more.")
+  .min(1, "Quantity is a whole number, 1 or more.");
+
+// One line of a record's history. `t` is the display text the server makes,
+// for example "Owner: Asha → Mira" (imported rows show their old text).
+export const HistoryEntrySchema = z.object({
+  id: z.number().int(),
+  at: TimestampSchema,
+  by: z.number().int().nullable(),
+  action: z.string().nullable(),
+  field: z.string().nullable(),
+  old: z.unknown(),
+  new: z.unknown(),
+  t: z.string(),
+});
+export type HistoryEntry = z.infer<typeof HistoryEntrySchema>;
+
+// A work item as the API returns it (spec section 5), with the fields slice 2a has tables for.
+// goalId is "_adhoc" for Ad hoc / business as usual. Not set is null; text fields are "" when empty.
+export const ItemSchema = z.object({
+  id: z.number().int(),
+  kind: ItemKindSchema,
+  title: z.string(),
+  status: StatusSchema,
+  health: z.enum(["on", "risk", "blocked", "late"]).nullable(),
+  priority: PrioritySchema,
+  owner: z.number().int().nullable(),
+  helpers: z.array(z.number().int()),
+  type: z.string().nullable(),
+  brand: z.string().nullable(),
+  goalId: z.union([z.number().int(), z.literal("_adhoc")]).nullable(),
+  initId: z.string().nullable(),
+  cadence: CadenceSchema.nullable(),
+  when: z.string().nullable(),
+  active: z.boolean(),
+  start: DaySchema.nullable(),
+  due: DaySchema.nullable(),
+  dueOrig: DaySchema.nullable(),
+  estHours: z.number().nullable(),
+  desc: z.string(),
+  deliverables: z.string(),
+  contentType: z.string().nullable(),
+  channel: z.string().nullable(),
+  publishDate: DaySchema.nullable(),
+  cstage: z.enum(["planned", "inprogress", "submitted", "revise", "approved", "published"]).nullable(),
+  publishedUrl: z.string().nullable(),
+  publishedOn: DaySchema.nullable(),
+  requestId: z.number().int().nullable(),
+  template: z.string().nullable(),
+  actType: z.string().nullable(),
+  qty: z.number().int(),
+  reviewAsk: z.string(),
+  reviewNote: z.string(),
+  reviewAt: TimestampSchema.nullable(),
+  reviewBy: z.number().int().nullable(),
+  approvedAt: TimestampSchema.nullable(),
+  approvedBy: z.number().int().nullable(),
+  doneAt: TimestampSchema.nullable(),
+  blocked: z.boolean(),
+  blockedSince: TimestampSchema.nullable(),
+  blockNote: z.string(),
+  blockWho: z.number().int().nullable(),
+  blockDept: z.string().nullable(),
+  blockEta: DaySchema.nullable(),
+  escalatedAt: TimestampSchema.nullable(),
+  archived: z.boolean(),
+  demo: z.boolean(),
+  source: z.enum(["manual", "pipeline", "starter", "email", "teams", "vector"]),
+  order: z.number(),
+  createdAt: TimestampSchema,
+  createdBy: z.number().int().nullable(),
+  updatedAt: TimestampSchema,
+  updatedBy: z.number().int().nullable(),
+});
+export type Item = z.infer<typeof ItemSchema>;
+
+// One item with its history, newest first: what the drawer shows.
+export const ItemDetailSchema = ItemSchema.extend({ history: z.array(HistoryEntrySchema) });
+export type ItemDetail = z.infer<typeof ItemDetailSchema>;
+
+// The query of GET /api/items. Each filter applies only when it is given.
+export const ItemListQuerySchema = z.object({
+  kind: ItemKindSchema.optional(),
+  archived: z.enum(["true", "false"]).optional(),
+  brand: z.string().optional(),
+});
+
+// The body of POST /api/items in slice 2a. The goal must be chosen, and until goals exist (slice 6)
+// the only goal is "_adhoc". The activity type is required (F31). Messages are the artifact's toasts.
+export const ItemCreateSchema = z.strictObject({
+  kind: ItemKindSchema,
+  title: z.string({ error: "Give it a title first." }).trim().min(1, "Give it a title first."),
+  owner: z.number().int().nullish(),
+  goalId: z.literal("_adhoc", { error: "Pick a goal, or Ad hoc / business as usual." }),
+  type: z.string().nullish(),
+  brand: z.string().nullish(),
+  actType: z
+    .string({ error: "Pick an activity type. It is what the Output dashboard counts." })
+    .min(1, "Pick an activity type. It is what the Output dashboard counts."),
+  qty: QuantitySchema.optional(),
+  cadence: CadenceSchema.nullish(),
+  when: z.string().nullish(),
+  due: DaySchema.nullish(),
+  contentType: z.string().nullish(),
+  publishDate: DaySchema.nullish(),
+  start: DaySchema.nullish(),
+  initId: z.string().nullish(),
+  priority: PrioritySchema.optional(),
+});
+export type ItemCreate = z.infer<typeof ItemCreateSchema>;
+
+// The body of PATCH /api/items/:id in slice 2a: only the sent fields change.
+// Fields of later slices (content, blockers, dependencies, kind, archive, DEMO) are refused until built.
+export const ItemUpdateSchema = z.strictObject({
+  title: z.string().trim().min(1, "Give it a title first.").optional(),
+  owner: z.number().int().nullable().optional(),
+  helpers: z.array(z.number().int()).optional(),
+  priority: PrioritySchema.optional(),
+  type: z.string().nullable().optional(),
+  brand: z.string().nullable().optional(),
+  goalId: z.literal("_adhoc").nullable().optional(),
+  initId: z.string().nullable().optional(),
+  cadence: CadenceSchema.nullable().optional(),
+  when: z.string().nullable().optional(),
+  active: z.boolean().optional(),
+  start: DaySchema.nullable().optional(),
+  due: DaySchema.nullable().optional(),
+  estHours: z.number().min(0).nullable().optional(),
+  desc: z.string().optional(),
+  deliverables: z.string().optional(),
+  actType: z.string().nullable().optional(),
+  qty: QuantitySchema.optional(),
+  status: StatusSchema.optional(),
+});
+export type ItemUpdate = z.infer<typeof ItemUpdateSchema>;
+
+// The path of GET /api/legacy/:type/:legacyId, which finds a record by its old artifact id (F49, Q45).
+export const LegacyLookupParamsSchema = z.object({
+  type: z.enum(["items", "goals", "requests"]),
+  legacyId: z.string(),
+});
+
+// The answer of GET /api/legacy/:type/:legacyId: the record's new id.
+export type LegacyLookup = { type: z.infer<typeof LegacyLookupParamsSchema>["type"]; id: number };
+
 // Every error answer: 400 bad input, 401 not signed in, 403 not allowed,
 // 404 not found, 409 conflict (for example an undo after someone else changed the record).
 export const ErrorSchema = z.object({ error: z.string() });
