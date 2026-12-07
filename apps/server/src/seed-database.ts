@@ -3,6 +3,7 @@ import type { Db } from "./db";
 import { defaultAppSettings, defaultLists, defaultTemplates } from "./defaults";
 
 // The dev login users and the team role each one gets (the dev seed, spec Q50).
+// They are created only when the dev login is switched on (DEV_AUTH=true).
 const devUsers: { name: string; email: string; role: Role }[] = [
   { name: "Asha Admin", email: "asha@example.com", role: "admin" },
   { name: "Manu Manager", email: "manu@example.com", role: "ops" },
@@ -13,7 +14,7 @@ const devUsers: { name: string; email: string; role: Role }[] = [
 const memberColors = ["#3f6b00", "#2f6f9f", "#8f5600", "#7b3fa0", "#b42318", "#0f766e", "#c2185b", "#475569"];
 
 // Fills the database with the default lists, templates, quarters and settings,
-// the first admin from the environment, and a team member for each dev user.
+// the first admin from the environment and, with DEV_AUTH=true, a team member for each dev user.
 // Safe to run again: rows that already exist are left as they are.
 export async function seedDatabase(db: Db, environment: Record<string, string | undefined>) {
   const firstAdmin = readFirstAdmin(environment);
@@ -23,6 +24,7 @@ export async function seedDatabase(db: Db, environment: Record<string, string | 
   await seedAppSettings(db);
   await addUserIfMissing(db, firstAdmin.name, firstAdmin.email);
   await addTeamMemberIfMissing(db, firstAdmin.name, firstAdmin.email, "admin");
+  if (environment.DEV_AUTH !== "true") return;
   for (const devUser of devUsers) {
     await addUserIfMissing(db, devUser.name, devUser.email);
     await addTeamMemberIfMissing(db, devUser.name, devUser.email, devUser.role);
@@ -111,20 +113,24 @@ async function seedAppSettings(db: Db) {
   }
 }
 
-// Adds a login user with this email unless one already exists, so the dev login can pick them.
+// Adds a login user with this email (trimmed) unless one already exists, so the dev login can pick them.
 async function addUserIfMissing(db: Db, name: string, email: string) {
-  await db.query("INSERT INTO users (name, email) VALUES ($1, $2) ON CONFLICT (email) DO NOTHING", [name, email]);
+  await db.query("INSERT INTO users (name, email) VALUES ($1, $2) ON CONFLICT (email) DO NOTHING", [
+    name,
+    email.trim(),
+  ]);
 }
 
-// Adds a team member with this email unless one already exists. As in the artifact, the
-// short name is the first word of the full name, and colour and order follow the team size.
+// Adds a team member with this email (trimmed) unless one already exists, ignoring capital letters.
+// As in the artifact, the short name is the first word of the full name,
+// and colour and order follow the team size.
 async function addTeamMemberIfMissing(db: Db, fullName: string, email: string, role: Role) {
   const count = await db.query("SELECT count(*) AS total FROM team_members");
   const teamSize = Number(count.rows[0].total);
   await db.query(
     `INSERT INTO team_members (name, full_name, email, role, color, sort_order)
      VALUES ($1, $2, $3, $4, $5, $6)
-     ON CONFLICT (email) DO NOTHING`,
-    [fullName.split(/\s+/)[0], fullName, email, role, memberColors[teamSize % memberColors.length], teamSize + 1],
+     ON CONFLICT ((lower(email))) DO NOTHING`,
+    [fullName.split(/\s+/)[0], fullName, email.trim(), role, memberColors[teamSize % memberColors.length], teamSize + 1],
   );
 }
