@@ -63,11 +63,15 @@ export const MemberListQuerySchema = z.object({
   all: z.literal("true").optional(),
 });
 
+// An email address: spaces around it are removed first, then the format is checked.
+// The server compares emails without regard to capital letters.
+export const EmailSchema = z.string().trim().pipe(z.email("Enter a valid email address."));
+
 // The body of PATCH /api/members/:id in slice 1: only email and active (spec section 5, Q52).
 // email is trimmed and null clears it; active false = Remove from team, true = Reactivate.
 // Any other field is refused until it is built (slice 8).
 export const MemberUpdateSchema = z.strictObject({
-  email: z.string().trim().min(1, "Enter an email, or send null to clear it.").nullable().optional(),
+  email: EmailSchema.nullable().optional(),
   active: z.boolean().optional(),
 });
 export type MemberUpdate = z.infer<typeof MemberUpdateSchema>;
