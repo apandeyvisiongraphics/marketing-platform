@@ -31,11 +31,7 @@ export function App() {
           </option>
         ))}
       </select>
-      {me && (
-        <p>
-          Signed in as {me.name} ({me.role})
-        </p>
-      )}
+      {me && <p>Signed in as {me.name}</p>}
     </main>
   );
 }
