@@ -180,6 +180,16 @@ describe("seed and constraints on the real database", () => {
     ).rejects.toMatchObject({ code: "23505" });
   });
 
+  // Imported history keys repeat across records, so two history rows may share a legacy_id.
+  it("lets two history rows share a legacy_id", async () => {
+    const insertHistory =
+      "INSERT INTO record_history (legacy_id, record_type, record_id, at) VALUES ('h1', 'items', $1, now())";
+    await client.query(insertHistory, [1]);
+    await client.query(insertHistory, [2]);
+    const rows = await client.query("SELECT count(*) AS total FROM record_history WHERE legacy_id = 'h1'");
+    expect(Number(rows.rows[0].total)).toBe(2);
+  });
+
   // The database must refuse an email stored with spaces around it.
   it("rejects an email that is not trimmed", async () => {
     await expect(

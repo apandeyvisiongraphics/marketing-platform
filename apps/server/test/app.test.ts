@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
-import type { Db } from "../src/db";
+import type { Db, DbWithTransactions } from "../src/db";
 import { defaultAppSettings } from "../src/defaults";
 
 // One fake user the fake database knows about.
@@ -41,31 +41,31 @@ const noCan = {
 
 // A fake database: it knows user 1, answers the team member lookup with the given row,
 // holds the default settings and one brand, and records every SQL statement it runs.
+// A transaction runs on the same fake.
 function createFakeDb(memberRow: Record<string, unknown> | null) {
   const statements: string[] = [];
-  const db: Db = {
-    query: async (sql, values) => {
-      statements.push(sql);
-      if (sql.includes("FROM users WHERE id")) return { rows: values?.[0] === 1 ? [asha] : [] };
-      if (sql.includes("FROM users")) return { rows: [asha] };
-      if (sql.includes("FROM team_members")) return { rows: memberRow ? [memberRow] : [] };
-      if (sql.includes("WHERE key = 'perms'")) return { rows: [{ value: defaultAppSettings.perms }] };
-      if (sql.includes("FROM app_settings")) {
-        return { rows: Object.entries(defaultAppSettings).map(([key, value]) => ({ key, value })) };
-      }
-      if (sql.includes("FROM list_values")) {
-        return {
-          rows: [{ list: "brands", code: "vg", name: "Vision Graphics", color: "#8ac202", domain: null, area: null, hidden: false }],
-        };
-      }
-      return { rows: [] };
-    },
+  const query: Db["query"] = async (sql, values) => {
+    statements.push(sql);
+    if (sql.includes("FROM users WHERE id")) return { rows: values?.[0] === 1 ? [asha] : [] };
+    if (sql.includes("FROM users")) return { rows: [asha] };
+    if (sql.includes("FROM team_members")) return { rows: memberRow ? [memberRow] : [] };
+    if (sql.includes("WHERE key = 'perms'")) return { rows: [{ value: defaultAppSettings.perms }] };
+    if (sql.includes("FROM app_settings")) {
+      return { rows: Object.entries(defaultAppSettings).map(([key, value]) => ({ key, value })) };
+    }
+    if (sql.includes("FROM list_values")) {
+      return {
+        rows: [{ list: "brands", code: "vg", name: "Vision Graphics", color: "#8ac202", domain: null, area: null, hidden: false }],
+      };
+    }
+    return { rows: [] };
   };
+  const db: DbWithTransactions = { query, connect: async () => ({ query, release: () => {} }) };
   return { db, statements };
 }
 
 // Sends one request as user 1 to a fresh app built on the given fake database.
-function requestAsAsha(db: Db, url: string) {
+function requestAsAsha(db: DbWithTransactions, url: string) {
   return buildApp({ db, devAuth: true }).inject({ url, headers: { "x-dev-user-id": "1" } });
 }
 

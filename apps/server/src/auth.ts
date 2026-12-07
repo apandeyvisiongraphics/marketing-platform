@@ -1,13 +1,15 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { ApiError, Me, User } from "@platform/shared";
+import type { ApiError, Me, Permission, User } from "@platform/shared";
 import type { Db } from "./db";
 import { resolveMe } from "./me";
 import { findUserById } from "./users";
 
-// Lets routes read `request.user` after the login check has run.
+// Lets routes read `request.user` after the login check has run,
+// and `request.me` after requireUser has found an active team member.
 declare module "fastify" {
   interface FastifyRequest {
     user?: User;
+    me?: Me;
   }
 }
 
@@ -44,6 +46,34 @@ export function requireUser(db: Db, devAuth: boolean) {
     const me = await resolveMe(db, request.user);
     if (me.status !== "linked") {
       return reply.code(403).send(refusals[me.status]);
+    }
+    request.me = me;
+  };
+}
+
+// Builds the check for a route that needs one permission from the matrix (spec section 6, F20).
+// The refusal is the artifact's toast for that action, which says who may do it (spec Q30).
+export function requirePermission(db: Db, devAuth: boolean, permission: Permission, refusal: string) {
+  const checkUser = requireUser(db, devAuth);
+  // Runs requireUser, then answers 403 with the refusal when the caller's role lacks the permission.
+  return async function checkPermission(request: FastifyRequest, reply: FastifyReply) {
+    await checkUser(request, reply);
+    if (!request.me) return reply;
+    if (!request.me.can[permission]) {
+      return reply.code(403).send({ error: refusal });
+    }
+  };
+}
+
+// Builds the check for a route only an admin may call (spec section 6), with the artifact's refusal toast.
+export function requireAdmin(db: Db, devAuth: boolean, refusal: string) {
+  const checkUser = requireUser(db, devAuth);
+  // Runs requireUser, then answers 403 with the refusal when the caller is not an admin.
+  return async function checkAdmin(request: FastifyRequest, reply: FastifyReply) {
+    await checkUser(request, reply);
+    if (!request.me) return reply;
+    if (request.me.role !== "admin") {
+      return reply.code(403).send({ error: refusal });
     }
   };
 }
