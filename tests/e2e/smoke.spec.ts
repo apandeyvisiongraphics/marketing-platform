@@ -6,5 +6,5 @@ test("a seeded user can sign in with the dev login", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Marketing Platform" })).toBeVisible();
 
   await page.getByLabel("Dev user").selectOption({ label: "Asha Admin" });
-  await expect(page.getByText("Signed in as Asha Admin (admin)")).toBeVisible();
+  await expect(page.getByText("Signed in as Asha Admin", { exact: true })).toBeVisible();
 });
