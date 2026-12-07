@@ -470,7 +470,7 @@ describe("PATCH /api/items/:id status (F4)", () => {
     expect(doing.json().history[0].t).toBe("Status: Waiting / blocked → In progress");
   });
 
-  // A member who tries to close open work sends it for review instead (legacy `submitReview`):
+  // A member who tries to close open work submits it for review instead (legacy `submitReview`):
   // it records when and by whom, and the reviewers (admins and ops) are told.
   it.each(["done", "dropped"])("sends a member's %s to review and tells the reviewers", async (status) => {
     const id = await createItemAs(team.member.user);
@@ -485,13 +485,12 @@ describe("PATCH /api/items/:id status (F4)", () => {
     ]);
   });
 
-  // Setting the status to Review also records when and by whom and tells the reviewers,
-  // except the person who set it (legacy `moveField`).
+  // Setting the status to Review tells the reviewers, except the person who set it (legacy `moveField`).
+  // It records no review time or reviewer, as in the artifact.
   it("tells the other reviewers when the status is set to review", async () => {
     const id = await createItemAs(team.member.user, { ...taskBody, owner: team.member.member });
     const response = await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { status: "review" });
-    expect(response.json()).toMatchObject({ status: "review", reviewBy: team.ops.member });
-    expect(response.json().reviewAt).not.toBeNull();
+    expect(response.json()).toMatchObject({ status: "review", reviewAt: null, reviewBy: null });
     expect(await readNotificationsToTeam(id)).toEqual([
       { to_member: team.admin.member, from_member: team.ops.member, kind: "review", text: "sent for review: Write the case study" },
     ]);

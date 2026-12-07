@@ -179,8 +179,10 @@ export async function updateItem(
     const changed = listChangedFields(before, wanted);
     const fieldRefusal = findFieldRefusal(before, wanted, changed, actor);
     if (fieldRefusal) return fieldRefusal;
+    // A member's close turned into a review is the artifact's Submit for review (legacy `submitReview`).
+    const submittedForReview = changed.includes("status") && wanted.status !== changes.status;
     if (changed.length > 0) {
-      await updateItemRow(transaction, before, wanted, changed, actor.memberId);
+      await updateItemRow(transaction, before, wanted, changed, actor.memberId, submittedForReview);
       if (changed.includes("helpers")) await replaceHelpers(transaction, id, wanted.helpers ?? []);
       for (const field of changed) {
         await writeHistory(transaction, id, actor.memberId, "updated", field, comparable(field, before[field]), comparable(field, wanted[field]));
@@ -188,7 +190,7 @@ export async function updateItem(
       await notifyAboutChanges(transaction, before, wanted, changed, actor.memberId);
       if (changed.includes("status") && wanted.status === "review") {
         const title = wanted.title ?? before.title;
-        await notifyReviewers(transaction, id, title, changes.status === "review", actor.memberId);
+        await notifyReviewers(transaction, id, title, submittedForReview, actor.memberId);
       }
     }
     return (await findItemDetail(transaction, id)) as ItemDetail;
@@ -319,12 +321,15 @@ function findFieldRefusal(
 }
 
 // Saves the changed fields, updatedAt and updatedBy, and the effects of a status change.
+// Work submitted for review records when and by whom, as legacy `submitReview` does; a plain move
+// to Review does not (legacy `moveField`).
 async function updateItemRow(
   db: Db,
   before: Item,
   wanted: ItemUpdate,
   changed: (keyof ItemUpdate)[],
   changedBy: number,
+  submittedForReview: boolean,
 ) {
   const values: unknown[] = [before.id, changedBy];
   const assignments = ["updated_at = now()", "updated_by = $2"];
@@ -341,15 +346,14 @@ async function updateItemRow(
     assignments.push(`extra = extra || $${values.length}::jsonb`);
   }
   if (changed.includes("status")) assignments.push(...statusEffects(before.status, wanted.status));
+  if (submittedForReview) assignments.push("review_at = now()", "review_by = $2");
   await db.query(`UPDATE items SET ${assignments.join(", ")} WHERE id = $1`, values);
 }
 
-// The columns a status change also sets (F4): Review records when and by whom ($2) it was sent (legacy
-// `submitReview`); Done records when and by whom it was approved; Waiting marks the item blocked;
-// leaving Waiting clears blocked, blockedSince and escalatedAt.
+// The columns a status change also sets (F4): Done records when and by whom ($2) it was approved;
+// Waiting marks the item blocked; leaving Waiting clears blocked, blockedSince and escalatedAt.
 function statusEffects(oldStatus: Item["status"], newStatus: ItemUpdate["status"]): string[] {
   const effects: string[] = [];
-  if (newStatus === "review") effects.push("review_at = now()", "review_by = $2");
   if (newStatus === "done") effects.push("done_at = now()", "approved_at = now()", "approved_by = $2");
   if (newStatus === "waiting") effects.push("blocked = true", "blocked_since = COALESCE(blocked_since, now())");
   if (oldStatus === "waiting") effects.push("blocked = false", "blocked_since = NULL", "escalated_at = NULL");
@@ -407,11 +411,11 @@ async function notifyAboutChanges(
 }
 
 // Tells the reviewers (active admins and ops, legacy `reviewers`) that work went to review (F4).
-// The artifact's text says "sent for review" when the status was set to Review, and
-// "submitted for review" when a member's close was turned into a review (legacy `moveField`, `submitReview`).
-async function notifyReviewers(db: Db, itemId: number, title: string, statusSetToReview: boolean, from: number) {
+// The artifact's text says "submitted for review" when a member's close was turned into a review,
+// and "sent for review" when the status was set to Review (legacy `submitReview`, `moveField`).
+async function notifyReviewers(db: Db, itemId: number, title: string, submittedForReview: boolean, from: number) {
   const reviewers = await db.query("SELECT id FROM team_members WHERE role IN ('admin', 'ops') AND active");
-  const verb = statusSetToReview ? "sent for review" : "submitted for review";
+  const verb = submittedForReview ? "submitted for review" : "sent for review";
   await notify(db, reviewers.rows.map((row) => Number(row.id)), from, "review", itemId, `${verb}: ${title}`);
 }
 
