@@ -39,6 +39,7 @@ export function activityTypeOptions(activityTypes: ListValue[], current: string 
 }
 
 // Lists the active members as options, plus the current one if they were removed from the team (legacy memOpts).
+// Managers stay in, as legacy memOpts uses members(true); the helper picker leaves them out before calling this.
 export function memberOptions(members: Member[], current: number | null) {
   return members
     .filter((member) => member.active || member.id === current)

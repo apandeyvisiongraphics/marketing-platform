@@ -1,4 +1,4 @@
-import { Fragment, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { Member } from "@platform/shared";
 
 // The colours of the legacy formatting bar (vg-kit, legacy line 35). The CSS gives each its light and dark shade.
@@ -155,6 +155,12 @@ export function RichTextField({
     event.stopPropagation();
   }
 
+  // Picks a member with the mouse. Pressing the mouse would otherwise move the focus away and save the half-typed "@".
+  function pickMemberWithMouse(event: MouseEvent, member: Member) {
+    event.preventDefault();
+    pickMember(member);
+  }
+
   // Saves when the field is left, and closes the picker.
   function leaveField() {
     setPicker(null);
@@ -211,10 +217,7 @@ export function RichTextField({
                 key={member.id}
                 role="option"
                 aria-selected={index === picker.highlighted}
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  pickMember(member);
-                }}
+                onMouseDown={(event) => pickMemberWithMouse(event, member)}
               >
                 {member.name}
               </li>

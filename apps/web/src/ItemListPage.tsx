@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Item, ItemDetail, Me, Member, Settings } from "@platform/shared";
 import { fetchItems, fetchMembers, fetchSettings } from "./api";
 import { CreateItemModal } from "./CreateItemModal";
@@ -50,35 +50,56 @@ export function ItemListPage({
   const [loadError, setLoadError] = useState("");
   const [newItemKind, setNewItemKind] = useState<Item["kind"] | null>(null);
   const [toast, setToast] = useState<ToastMessage>(null);
+  const newestLoad = useRef(0);
 
-  // Loads the team and the settings lists once, for names and pickers.
+  // Loads the team and the settings lists once, for names and pickers. A late answer for another user is ignored.
   useEffect(() => {
+    let cancelled = false;
     Promise.all([fetchMembers(userId), fetchSettings(userId)])
       .then(([loadedMembers, loadedSettings]) => {
+        if (cancelled) return;
         setMembers(loadedMembers);
         setSettings(loadedSettings);
       })
-      .catch((error: Error) => setLoadError(error.message));
+      .catch((error: Error) => {
+        if (!cancelled) setLoadError(error.message);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [userId]);
 
   // Loads the items now and again every 15 seconds. A failed load shows its error until the next one works.
+  // Only the newest load is used, so a slow older answer never replaces a newer list or a newer save,
+  // and none is used after leaving the page.
   useEffect(() => {
-    // Fetches the items and clears or shows the error.
+    let stopped = false;
+
+    // Fetches the items and clears or shows the error, if this is still the newest load.
     function loadItems() {
+      const thisLoad = ++newestLoad.current;
       fetchItems(userId)
         .then((loadedItems) => {
+          if (stopped || thisLoad !== newestLoad.current) return;
           setItems(loadedItems);
           setLoadError("");
         })
-        .catch((error: Error) => setLoadError(error.message));
+        .catch((error: Error) => {
+          if (!stopped && thisLoad === newestLoad.current) setLoadError(error.message);
+        });
     }
     loadItems();
     const refreshTimer = setInterval(loadItems, refreshMilliseconds);
-    return () => clearInterval(refreshTimer);
+    return () => {
+      stopped = true;
+      clearInterval(refreshTimer);
+    };
   }, [userId]);
 
   // Puts an item the drawer saved or the modal created into the list, so the row shows it at once.
+  // A list load already on its way was asked for before this save, so its answer is ignored.
   function showSavedItem(saved: Item) {
+    newestLoad.current++;
     setItems((current) => {
       const list = current ?? [];
       return list.some((item) => item.id === saved.id) ? list.map((item) => (item.id === saved.id ? saved : item)) : [...list, saved];
@@ -210,8 +231,10 @@ export function ItemListPage({
           showToast={showToast}
         />
       )}
+      {/* One drawer per item: a save that answers after ‹ › lands on the old drawer, never on the next item. */}
       {isReady && openItemId !== null && (
         <ItemDrawer
+          key={openItemId}
           userId={userId}
           me={me}
           members={members}

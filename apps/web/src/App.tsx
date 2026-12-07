@@ -12,8 +12,13 @@ const itemListPageIds = ["work-plan", "projects"];
 const workPlanPage = findOpenPage("work-plan")!;
 
 // Reads the address after "#", for example "work-plan", "item-12" or "item-it-abc".
+// A malformed address such as "#%E0" cannot be decoded, so it is read as empty: an unknown address.
 function readAddress(): string {
-  return decodeURIComponent(location.hash.slice(1));
+  try {
+    return decodeURIComponent(location.hash.slice(1));
+  } catch {
+    return "";
+  }
 }
 
 // Chooses the page for an address (F49): #<page> is that page; #item-… stays on the open page when it lists items,
@@ -55,8 +60,10 @@ export function App() {
   }, []);
 
   // Opens the item an #item-… address names once a linked account is signed in. A number is the item's id;
-  // other text is an old artifact id, found through the lookup route (F49, Q45).
+  // other text is an old artifact id, found through the lookup route, and the address is then rewritten
+  // to #item-<id> (F49, Q45). An answer that comes back after the address or the user changed is ignored.
   useEffect(() => {
+    let cancelled = false;
     setItemLinkError("");
     const reference = /^item-(.+)$/.exec(address)?.[1];
     if (!reference || me?.status !== "linked") {
@@ -64,10 +71,18 @@ export function App() {
     } else if (/^\d+$/.test(reference)) {
       setOpenItemId(Number(reference));
     } else {
+      setOpenItemId(null);
       findItemIdByLegacyId(me.user.id, reference)
-        .then(setOpenItemId)
-        .catch((error: Error) => setItemLinkError(error.message));
+        .then((itemId) => {
+          if (!cancelled) location.replace(`#item-${itemId}`);
+        })
+        .catch((error: Error) => {
+          if (!cancelled) setItemLinkError(error.message);
+        });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [address, me]);
 
   // Signs in as the chosen user by asking the server for their details. The address stays, so a link opened first still works.

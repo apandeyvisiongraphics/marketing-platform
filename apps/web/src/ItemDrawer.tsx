@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FocusEvent } from "react";
 import type { Item, ItemDetail, ItemUpdate, Me, Member, Settings } from "@platform/shared";
 import { fetchItem, updateItem } from "./api";
 import { formatMoment } from "./dates";
@@ -68,13 +68,22 @@ export function ItemDrawer({
   const [savedFlash, setSavedFlash] = useState<object | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // Loads the item and its history whenever another item is opened.
+  // Loads the item and its history whenever another item is opened. An answer that comes back after
+  // another item was opened is ignored, so the drawer never shows one item while saving to another.
   useEffect(() => {
+    let cancelled = false;
     setItem(null);
     setLoadError("");
     fetchItem(userId, itemId)
-      .then(setItem)
-      .catch((error: Error) => setLoadError(error.message));
+      .then((loaded) => {
+        if (!cancelled) setItem(loaded);
+      })
+      .catch((error: Error) => {
+        if (!cancelled) setLoadError(error.message);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [userId, itemId]);
 
   // Closes the drawer with Escape, like the legacy page.
@@ -163,7 +172,33 @@ export function ItemDrawer({
     const isRoutine = item.kind === "routine";
     const outputLocked = item.status === "done" && !me.can.approve;
     const kicker = kindLabels[item.kind] + (item.archived ? " · Archived" : "");
-    const helperChoices = members.filter((member) => member.active && !item.helpers.includes(member.id) && member.id !== item.owner);
+    // Helpers offered: active members who are not managers, not helpers already and not the owner (legacy helpersF, line 1833,
+    // with members() leaving managers out, line 4559).
+    const helperChoices = members.filter((member) => member.active && !member.mgr && !item.helpers.includes(member.id) && member.id !== item.owner);
+
+    // Saves the title when it is left changed; an empty title goes back to the saved one.
+    function saveTitle(event: FocusEvent<HTMLInputElement>) {
+      const title = event.target.value.trim();
+      if (!title) event.target.value = item.title;
+      else if (title !== item.title) save({ title });
+    }
+
+    // Saves the estimate in hours when it is left changed; an empty field clears it.
+    function saveEstimate(event: FocusEvent<HTMLInputElement>) {
+      const hours = event.target.value === "" ? null : Number(event.target.value);
+      if (hours !== item.estHours) save({ estHours: hours });
+    }
+
+    // Saves the quantity when it is left changed; empty counts as 1. Anything below 1 goes back to the saved
+    // quantity with the legacy message.
+    function saveQuantity(event: FocusEvent<HTMLInputElement>) {
+      const quantity = event.target.value === "" ? 1 : Math.floor(Number(event.target.value));
+      if (!(quantity >= 1)) {
+        event.target.value = String(item.qty);
+        showToast("Quantity is a whole number, 1 or more.");
+      } else if (quantity !== item.qty) save({ qty: quantity });
+    }
+
     return (
       <>
         <div className="drawer-head">
@@ -214,11 +249,7 @@ export function ItemDrawer({
             aria-label="Title"
             defaultValue={item.title}
             readOnly={!canEdit}
-            onBlur={(event) => {
-              const title = event.target.value.trim();
-              if (!title) event.target.value = item.title;
-              else if (title !== item.title) save({ title });
-            }}
+            onBlur={saveTitle}
           />
         </div>
         <div className="drawer-body">
@@ -313,13 +344,17 @@ export function ItemDrawer({
                   {listOptions(settings.brands, item.brand)}
                 </select>
               </label>
+              {/* Copies legacy goalSel (line 3756): no choice clears the goal once one is set. Until slice 6 the only
+                  choice is Ad hoc; an imported item's real goal is never sent and shows as "Goal <id>", a placeholder
+                  that matches the History text until slice 6 brings goal titles. */}
               <label className="field">
                 <span>
                   Goal {item.goalId === null && <span className="hint required">required</span>}
                 </span>
-                <select key={fieldKey(item.goalId)} defaultValue={item.goalId === null ? "" : "_adhoc"} disabled={!canEdit} onChange={(event) => save({ goalId: event.target.value === "_adhoc" ? "_adhoc" : null })}>
+                <select key={fieldKey(item.goalId)} defaultValue={item.goalId ?? ""} disabled={!canEdit} onChange={(event) => event.target.value === "_adhoc" && save({ goalId: "_adhoc" })}>
                   {item.goalId === null && <option value="">Not linked yet (required)</option>}
                   <option value="_adhoc">{adHocGoalLabel}</option>
+                  {typeof item.goalId === "number" && <option value={item.goalId}>Goal {item.goalId}</option>}
                 </select>
               </label>
               {isRoutine && (
@@ -344,10 +379,7 @@ export function ItemDrawer({
                   step="0.5"
                   defaultValue={item.estHours ?? ""}
                   readOnly={!canEdit}
-                  onBlur={(event) => {
-                    const hours = event.target.value === "" ? null : Number(event.target.value);
-                    if (hours !== item.estHours) save({ estHours: hours });
-                  }}
+                  onBlur={saveEstimate}
                 />
               </label>
               {isRoutine && (
@@ -402,13 +434,7 @@ export function ItemDrawer({
                   placeholder="1"
                   defaultValue={item.qty}
                   readOnly={!canEdit || outputLocked}
-                  onBlur={(event) => {
-                    const quantity = event.target.value === "" ? 1 : Math.floor(Number(event.target.value));
-                    if (!(quantity >= 1)) {
-                      event.target.value = String(item.qty);
-                      showToast("Quantity is a whole number, 1 or more.");
-                    } else if (quantity !== item.qty) save({ qty: quantity });
-                  }}
+                  onBlur={saveQuantity}
                 />
               </label>
               <p className="muted output-note">

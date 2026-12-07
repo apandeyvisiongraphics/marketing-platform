@@ -50,7 +50,8 @@ function buildItem(form: FormData, kind: Item["kind"]): ItemCreate {
 }
 
 // The legacy "New one-off task / routine / project" modal (F2, legacy newItem, line 1999). The kind can be switched
-// and the shared fields keep what was typed. The owner is you; others are offered only with `reassign`.
+// and the shared fields keep what was typed. The owner is you, or no one for a manager (legacy line 4586);
+// others are offered only with `reassign`.
 // "Create and open" saves the item and opens it in the drawer.
 export function CreateItemModal({
   userId,
@@ -119,7 +120,7 @@ export function CreateItemModal({
         <div className="field-grid two">
           <label className="field">
             Owner
-            <select name="owner" defaultValue={String(me.memberId)}>
+            <select name="owner" defaultValue={me.mgr ? "" : String(me.memberId)}>
               <option value="">No owner</option>
               {memberOptions(owners, null)}
             </select>
