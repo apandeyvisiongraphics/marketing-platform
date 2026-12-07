@@ -1,0 +1,18 @@
+{
+  "name": "marketing-platform",
+  "private": true,
+  "packageManager": "pnpm@12.26.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "pnpm -r --parallel --if-present run dev",
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "test": "pnpm -r --if-present run test",
+    "migrate": "pnpm --filter @platform/server run migrate",
+    "seed": "pnpm --filter @platform/server run seed",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,7 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# esbuild (used by tsx and vite) needs to run its install script once.
+allowBuilds:
+  esbuild: true
