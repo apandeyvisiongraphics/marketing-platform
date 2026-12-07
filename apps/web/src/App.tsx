@@ -60,7 +60,7 @@ export function App() {
           </a>
         </nav>
       )}
-      {isLinkedAdmin && showTeamPage && <TeamPage userId={me.user.id} />}
+      {isLinkedAdmin && showTeamPage && <TeamPage userId={me.user.id} ownMemberId={me.memberId!} />}
     </main>
   );
 }

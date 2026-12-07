@@ -4,10 +4,12 @@ import { fetchAllMembers, updateMember } from "./api";
 
 // The admin's Team & permissions page (slice 1): every member, removed ones included,
 // with their email to change or clear and a button to remove them from the team or bring them back.
-export function TeamPage({ userId }: { userId: number }) {
+// The signed-in admin's own row has no remove button.
+export function TeamPage({ userId, ownMemberId }: { userId: number; ownMemberId: number }) {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [toast, setToast] = useState("");
+  const [emailErrors, setEmailErrors] = useState<Record<number, string>>({});
 
   // Loads the full team list when the page opens.
   useEffect(() => {
@@ -16,29 +18,41 @@ export function TeamPage({ userId }: { userId: number }) {
       .catch((error: Error) => setLoadError(error.message));
   }, [userId]);
 
-  // Sends one change to the server, puts the saved member in the list and shows the toast (empty for none).
-  // If the server refuses, its error text is shown instead.
-  async function saveMemberChange(memberId: number, update: MemberUpdate, successToast: string) {
-    try {
-      const savedMember = await updateMember(userId, memberId, update);
-      setMembers((current) => current!.map((member) => (member.id === savedMember.id ? savedMember : member)));
-      setToast(successToast);
-    } catch (error) {
-      setToast((error as Error).message);
-    }
+  // Shows an email error beside one row's field, or clears it when the message is empty.
+  function setEmailError(memberId: number, message: string) {
+    setEmailErrors((current) => ({ ...current, [memberId]: message }));
+  }
+
+  // Sends one change to the server, puts the saved member in the list and clears that row's email error.
+  // Throws the server's error so the caller can show it where it belongs.
+  async function saveMemberChange(memberId: number, update: MemberUpdate) {
+    const savedMember = await updateMember(userId, memberId, update);
+    setMembers((current) => current!.map((member) => (member.id === savedMember.id ? savedMember : member)));
+    setEmailError(memberId, "");
   }
 
   // Saves the email typed in a row when the field is left. An empty field clears the email.
-  function saveEmail(member: Member, typedEmail: string) {
-    const email = typedEmail.trim() === "" ? null : typedEmail;
+  // If the server refuses, the field goes back to the saved email and the error shows beside it.
+  async function saveEmail(member: Member, emailField: HTMLInputElement) {
+    const email = emailField.value.trim() === "" ? null : emailField.value;
     if (email === member.email) return;
-    saveMemberChange(member.id, { email }, "");
+    try {
+      await saveMemberChange(member.id, { email });
+    } catch (error) {
+      emailField.value = member.email ?? "";
+      setEmailError(member.id, (error as Error).message);
+    }
   }
 
   // Removes an active member from the team, or brings a removed member back, with the legacy toast.
-  function toggleActive(member: Member) {
-    const successToast = member.active ? `${member.name} removed from the team` : `${member.name} is back on the team`;
-    saveMemberChange(member.id, { active: !member.active }, successToast);
+  // If the server refuses, its error text is the toast instead.
+  async function toggleActive(member: Member) {
+    try {
+      await saveMemberChange(member.id, { active: !member.active });
+      setToast(member.active ? `${member.name} removed from the team` : `${member.name} is back on the team`);
+    } catch (error) {
+      setToast((error as Error).message);
+    }
   }
 
   return (
@@ -56,15 +70,21 @@ export function TeamPage({ userId }: { userId: number }) {
                   <input
                     key={member.email ?? ""}
                     aria-label="Email"
+                    aria-describedby={`email-error-${member.id}`}
                     type="email"
                     defaultValue={member.email ?? ""}
-                    onBlur={(event) => saveEmail(member, event.target.value)}
+                    onBlur={(event) => saveEmail(member, event.target)}
                   />
+                  <span id={`email-error-${member.id}`} role="alert">
+                    {emailErrors[member.id]}
+                  </span>
                 </td>
                 <td>
-                  <button type="button" onClick={() => toggleActive(member)}>
-                    {member.active ? "Remove from team" : "Reactivate"}
-                  </button>
+                  {member.id !== ownMemberId && (
+                    <button type="button" onClick={() => toggleActive(member)}>
+                      {member.active ? "Remove from team" : "Reactivate"}
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}
