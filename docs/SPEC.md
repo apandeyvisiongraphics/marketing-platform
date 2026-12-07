@@ -296,23 +296,23 @@ Wave column: tables marked Launch are in the first migrations. Wave 2 and Wave 3
 | `goal_kpis` | `goal_id` INTEGER, `kpi_id` INTEGER, PK both | | `kpiIds` | Launch (slice 6, Q39) |
 | `items` | `id` SERIAL PK, `legacy_id` TEXT UNIQUE | | | Launch (one migration in slice 2a creates every column below; the `goal_id` and `request_id` foreign keys come later, Q55) |
 | | `kind` TEXT CHECK IN ('routine','task','project') NOT NULL | | `kind` | |
-| | `title` TEXT NOT NULL | | `title` | |
+| | `title` TEXT NOT NULL (max 200, Q57) | | `title` | |
 | | `status` TEXT CHECK IN ('todo','doing','waiting','review','revise','done','dropped') NOT NULL | | `status` | |
 | | `health` TEXT CHECK IN ('on','risk','blocked','late') | | `health` (legacy `off` → `blocked`, `done` → `on` on import, logged, Q20) | |
 | | `priority` TEXT CHECK IN ('urgent','high','medium','low') | | `priority` | |
 | | `owner_id` INTEGER REFERENCES team_members | | `owner` | |
-| | `work_type` TEXT, `brand` TEXT, `initiative` TEXT NULL (plain code, no foreign key, Q37) | | `type`, `brand`, `initId` | |
+| | `work_type` TEXT, `brand` TEXT, `initiative` TEXT NULL (plain code, no foreign key, Q37) (max 200, Q57) | | `type`, `brand`, `initId` | |
 | | `goal_id` INTEGER NULL (foreign key to `goals` added in slice 6, Q55), `is_ad_hoc` BOOLEAN NOT NULL DEFAULT false | | `goalId` (`'_adhoc'` → `is_ad_hoc = true`, Q19). Until slice 6 every new item is Ad hoc (`is_ad_hoc = true`, `goal_id` NULL), Q55. | |
 | | `cadence` TEXT CHECK IN ('daily','weekly','monthly','quarterly'), `active` BOOLEAN | | `cadence`, `active` | |
 | | `start_date` DATE, `due_date` DATE, `due_original` DATE | | `start`, `due`, `dueOrig` | |
-| | `description` TEXT, `deliverables` TEXT | | `desc`, `deliverables` | |
+| | `description` TEXT (max 20,000, Q57), `deliverables` TEXT (max 20,000, Q57) | | `desc`, `deliverables` | |
 | | `content_type` TEXT, `channel` TEXT, `publish_date` DATE, `content_stage` TEXT CHECK IN ('planned','inprogress','submitted','revise','approved','published'), `published_url` TEXT, `published_on` DATE | | `contentType`, `channel`, `publishDate`, `cstage`, `publishedUrl`, `publishedOn` | |
 | | `request_id` INTEGER NULL (foreign key to `requests` added in slice 5, Q55) | | `requestId` | |
 | | `activity_type` TEXT, `quantity` INTEGER CHECK (quantity >= 1) | | `actType`, `qty` | |
 | | `review_ask` TEXT, `review_note` TEXT, `review_at` TIMESTAMPTZ, `review_by` INTEGER, `approved_at` TIMESTAMPTZ, `approved_by` INTEGER, `done_at` TIMESTAMPTZ | | `reviewAsk, reviewNote, reviewAt, reviewBy, approvedAt, approvedBy, doneAt` | |
 | | `blocked` BOOLEAN, `blocked_since` TIMESTAMPTZ, `block_note` TEXT, `block_who` INTEGER, `block_dept` TEXT, `block_eta` DATE, `escalated_at` TIMESTAMPTZ | | `blocked, blockedSince, blockNote, blockWho, blockDept, blockEta, escalatedAt` | |
 | | `archived` BOOLEAN, `demo` BOOLEAN, `source` TEXT CHECK IN ('manual','pipeline','starter','email','teams','vector'), `sort_order` BIGINT | | `archived, demo, source, order` | |
-| | `extra` JSONB | | `template`, `when`, `estHours`, unknown fields | |
+| | `extra` JSONB | | `template`, `when` (max 200, Q57), `estHours`, unknown fields | |
 | | (no `last_check_*`, no `streak`) | | `lastCheck` and `streak` are computed from `checkin_entries` (Q21) | |
 | `item_helpers` | `item_id` INTEGER, `member_id` INTEGER, PK both | | `helpers[]` | Launch |
 | `item_dependencies` | `item_id` INTEGER, `depends_on_id` INTEGER, PK both | | `dependsOn[]` | Launch |
@@ -565,7 +565,7 @@ Roles (decided, Q1/Q2):
 - **Admin**: `team_members.role = 'admin'`. Can do everything. The first admin is created by the seed from `FIRST_ADMIN_NAME` and `FIRST_ADMIN_EMAIL` (from `.env` at deploy time, never in git) (Q4).
 - **Operations**: `team_members.role = 'ops'`.
 - **Member**: `team_members.role = 'member'`.
-- **Manager flag** (`is_manager = true`, used with role admin): same rights as their role; hidden from member pickers, workload, team tabs and per-person counts; "My work" opens on Everyone; new work they create starts with no owner.
+- **Manager flag** (`is_manager = true`, used with role admin): same rights as their role; hidden from the Helper picker, workload, team tabs and per-person counts, but still listed in the Owner pickers and the @mention picker (Q56); "My work" opens on Everyone; new work they create starts with no owner.
 - **Unlinked** (`status: "unlinked"`, Q50, Q52): signed in but no team member has the user's email; every route except `GET /api/me` returns 403 "No team member is linked to this email."; `GET /api/me` answers with `status: "unlinked"`, `memberId: null`, `role: null` and every `can` false. The check runs on every request in `requireUser`, built in the foundation.
 - **Inactive** (removed from team, `active = false`, Q52): cannot sign in or write; every route except `GET /api/me` returns 403 "Your access is turned off. Please contact an admin."; `GET /api/me` answers with `status: "inactive"`, `role: null` and every `can` false. The check runs on every request in `requireUser` (built in the foundation), so an inactive member is refused even with a valid session. The member's history stays. Fixed: in the legacy page a removed member who is already linked can still write.
 - No read-only viewer role (Q2).
@@ -789,3 +789,7 @@ Fix: every write is a row-level `INSERT … ON CONFLICT DO UPDATE` of only the s
   - Decision: Slice 2 is built as five pull requests, in this order (section 2.1): 2a items core (F2, F3, F4, F49, F52, structured history for items, and the basic List view of the Work plan, part of F9, moved here from slice 4: rows with title, owner, status and due date, a "+ Task" button, and click to open the drawer; slice 4 adds Kanban, Checklist, filters and grouping on top); 2b review and dates (F5, F19); 2c milestones, sub-tasks and content (F11, F12, F33); 2d files, blockers and dependencies (F25 with the storage interface, F26, F27); 2e item menu and undo (F28 with soft delete and trash, F48). The visible app name is "Marketing Desk", as in the legacy page; the left-menu wordmark reads "MARKETING DESK" at 15px. The brand font Michroma is self-hosted with the app, with its SIL OFL licence alongside it; there is no call to Google Fonts. Menu badges (F58): the app shell has placeholders, and each badge is wired up in the slice that owns its data: inbox in slice 7, check-in in slice 3, pipeline in slice 5, review queue in slice 2b, my work in slice 4. F58 moves from Unassigned to Launch (this updates the Q6 list; Launch is now 41 features).
 - Q55. What exactly does slice 2a (items core) build, given that goals, requests and the Inbox come in later slices?
   - Decision: (1) Goal: until slice 6, a new item's goal can only be "Ad hoc / business as usual" (`is_ad_hoc = true`); `items.goal_id` exists, nullable, with no foreign key yet. Slice 6 adds the goals table, the foreign key and the real goal picker. The "goal required" rule of F2 is satisfied by Ad hoc until then. (2) Notifications: 2a creates the `notifications` table (section 4.2), and the server writes each notification the spec lists for F2, F3, F4 and F52 (assigned to the owner, mentions, and the others in section 2). Nothing shows them until the Inbox in slice 7. (3) Items table: one migration in 2a creates every `items` column from section 4.2; the `goal_id` and `request_id` foreign keys are added when the goals (slice 6) and requests (slice 5) tables arrive. (4) Kinds: all three can be created in 2a: task (including one-off and content piece), project and routine. Routine ticking (F8) stays in slice 4, and project milestones (F11) in 2c. (5) Project templates: there are none in 2a. Creating a project has no template choice, and start and due are typed by hand. 2c adds the template picker from F2 together with milestones, using the seeded templates.
+- Q56. Managers are hidden from which member pickers?
+  - Decision: Copy legacy: managers are hidden only from the Helper picker; the Owner pickers (drawer and create form) and the @mention picker still list them. New work a manager creates still starts with no owner.
+- Q57. Should item text fields have length limits? Legacy has none.
+  - Decision: Yes (security and robustness fix). The server refuses longer text with "<field>: Keep it under <n> characters." Limits: title 200, initiative (initId) 200, routine when 200, details (desc) 20,000, deliverables 20,000.
