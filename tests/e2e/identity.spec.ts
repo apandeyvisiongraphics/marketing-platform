@@ -113,6 +113,11 @@ async function listAllMembers(request: APIRequestContext) {
   return (await response.json()) as { id: number; fullName: string; email: string | null; active: boolean }[];
 }
 
+// Reads the email the server has stored for one member, to prove a refused change saved nothing.
+async function findStoredEmail(request: APIRequestContext, fullName: string) {
+  return (await listAllMembers(request)).find((member) => member.fullName === fullName)!.email;
+}
+
 // Puts Mira's and Manu's email and active flag back to the seeded values through the API as Asha,
 // so each test starts and ends with the seeded data whatever happened in the browser.
 // It does not undo everything: each run leaves new record_history rows for the changes, and a member
@@ -153,7 +158,7 @@ test("an admin can change a member's email", async ({ page }) => {
   await expect(memberRow(page, mira.fullName).getByLabel(labels.emailField)).toHaveValue("mira.new@example.com");
 });
 
-test("an admin cannot give a member an email another member already has", async ({ page }) => {
+test("an admin cannot give a member an email another member already has", async ({ page, request }) => {
   await signInAs(page, asha.userName);
   await openTeamPage(page);
   const miraRow = memberRow(page, mira.fullName);
@@ -161,9 +166,10 @@ test("an admin cannot give a member an email another member already has", async 
 
   await expect(miraRow.getByRole("alert")).toHaveText(messages.duplicateEmail);
   await expect(miraRow.getByLabel(labels.emailField)).toHaveValue(mira.email);
+  expect(await findStoredEmail(request, mira.fullName)).toBe(mira.email);
 });
 
-test("an admin cannot give a member an email that is not valid", async ({ page }) => {
+test("an admin cannot give a member an email that is not valid", async ({ page, request }) => {
   await signInAs(page, asha.userName);
   await openTeamPage(page);
   const miraRow = memberRow(page, mira.fullName);
@@ -171,9 +177,10 @@ test("an admin cannot give a member an email that is not valid", async ({ page }
 
   await expect(miraRow.getByRole("alert")).toHaveText(messages.invalidEmail);
   await expect(miraRow.getByLabel(labels.emailField)).toHaveValue(mira.email);
+  expect(await findStoredEmail(request, mira.fullName)).toBe(mira.email);
 });
 
-test("an admin cannot change their own email", async ({ page }) => {
+test("an admin cannot change their own email", async ({ page, request }) => {
   await signInAs(page, asha.userName);
   await openTeamPage(page);
   const ashaRow = memberRow(page, asha.fullName);
@@ -181,6 +188,7 @@ test("an admin cannot change their own email", async ({ page }) => {
 
   await expect(ashaRow.getByRole("alert")).toHaveText(messages.ownEmail);
   await expect(ashaRow.getByLabel(labels.emailField)).toHaveValue(asha.email);
+  expect(await findStoredEmail(request, asha.fullName)).toBe(asha.email);
 });
 
 test("an admin has no Remove from team button on their own row", async ({ page }) => {
