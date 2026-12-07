@@ -6,6 +6,19 @@ import { seedDatabase } from "../src/seed-database";
 // Test values for the first admin. They exist only inside the rolled-back test transaction.
 const firstAdmin = { FIRST_ADMIN_NAME: "Vitest Admin", FIRST_ADMIN_EMAIL: "vitest-admin@example.test" };
 
+// Builds a fake database that records the values of every query. It answers each query with one
+// row, enough for the seed's "count" and "was it inserted" questions.
+function createRecordingDb() {
+  const recordedValues: unknown[] = [];
+  const db: Db = {
+    query: async (sql, values) => {
+      recordedValues.push(...(values ?? []));
+      return { rows: [{ total: 0 }] };
+    },
+  };
+  return { db, recordedValues };
+}
+
 // Reads every row the seed writes, in a fixed order, so two runs can be compared.
 async function readSeededRows(db: Db) {
   const tables = [
@@ -46,6 +59,28 @@ describe("seed without the first admin", () => {
 
 // These tests need the local PostgreSQL with the migrations applied (`pnpm migrate`).
 // Each one runs in a transaction that is rolled back, so the local data is not changed.
+describe("seed and the dev login", () => {
+  // Dev users and their team members exist only when the dev login is switched on.
+  it("adds the dev users only with DEV_AUTH=true", async () => {
+    const withoutDevLogin = createRecordingDb();
+    await seedDatabase(withoutDevLogin.db, firstAdmin);
+    expect(withoutDevLogin.recordedValues).toContain("vitest-admin@example.test");
+    expect(withoutDevLogin.recordedValues).not.toContain("asha@example.com");
+
+    const withDevLogin = createRecordingDb();
+    await seedDatabase(withDevLogin.db, { ...firstAdmin, DEV_AUTH: "true" });
+    expect(withDevLogin.recordedValues).toContain("asha@example.com");
+  });
+
+  // The first admin's email is written without the spaces around it.
+  it("trims the first admin's email", async () => {
+    const recording = createRecordingDb();
+    await seedDatabase(recording.db, { ...firstAdmin, FIRST_ADMIN_EMAIL: "  vitest-admin@example.test " });
+    expect(recording.recordedValues).toContain("vitest-admin@example.test");
+    expect(recording.recordedValues).not.toContain("  vitest-admin@example.test ");
+  });
+});
+
 describe("seed and constraints on the real database", () => {
   const pool = createPool(process.env.DATABASE_URL ?? "postgres://app:app@localhost:5432/marketing");
   let client: pg.PoolClient;
@@ -69,9 +104,9 @@ describe("seed and constraints on the real database", () => {
 
   // Running the seed a second time must change nothing.
   it("is safe to run twice", async () => {
-    await seedDatabase(client, firstAdmin);
+    await seedDatabase(client, { ...firstAdmin, DEV_AUTH: "true" });
     const afterFirstRun = await readSeededRows(client);
-    await seedDatabase(client, firstAdmin);
+    await seedDatabase(client, { ...firstAdmin, DEV_AUTH: "true" });
     expect(await readSeededRows(client)).toEqual(afterFirstRun);
   });
 
@@ -88,6 +123,21 @@ describe("seed and constraints on the real database", () => {
   it("rejects an invalid team member role", async () => {
     await expect(
       client.query("INSERT INTO team_members (name, role) VALUES ('Nobody', 'manager')"),
+    ).rejects.toMatchObject({ code: "23514" });
+  });
+
+  // Two emails that differ only in capital letters belong to one person, so the second is refused.
+  it("rejects an email that differs from another only in capital letters", async () => {
+    await client.query("INSERT INTO team_members (name, role, email) VALUES ('Case', 'member', 'Case@Example.test')");
+    await expect(
+      client.query("INSERT INTO team_members (name, role, email) VALUES ('Case', 'member', 'case@example.TEST')"),
+    ).rejects.toMatchObject({ code: "23505" });
+  });
+
+  // The database must refuse an email stored with spaces around it.
+  it("rejects an email that is not trimmed", async () => {
+    await expect(
+      client.query("INSERT INTO team_members (name, role, email) VALUES ('Space', 'member', ' space@example.test')"),
     ).rejects.toMatchObject({ code: "23514" });
   });
 });
