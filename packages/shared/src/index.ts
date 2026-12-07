@@ -190,6 +190,24 @@ const CadenceSchema = z.enum(["daily", "weekly", "monthly", "quarterly"]);
 // A settings list code or other short text. "Not set" is null, never "" (spec section 5).
 const CodeSchema = z.string().min(1, "Send null instead of an empty value.");
 
+// The message for text longer than its limit (spec Q57).
+function describeTooLong(limit: number): string {
+  return `Keep it under ${limit} characters.`;
+}
+
+// An item title: required, at most 200 characters (spec Q57). The empty message is the artifact's toast.
+const TitleSchema = z
+  .string({ error: "Give it a title first." })
+  .trim()
+  .min(1, "Give it a title first.")
+  .max(200, describeTooLong(200));
+
+// A short optional text such as a routine's "when" or an initiative code: at most 200 characters (spec Q57).
+const ShortTextSchema = CodeSchema.max(200, describeTooLong(200));
+
+// A long text such as details or deliverables: at most 20000 characters (spec Q57).
+const LongTextSchema = z.string().max(20000, describeTooLong(20000));
+
 // A whole-number quantity of 1 or more, with the artifact's message when it is not.
 const QuantitySchema = z
   .number({ error: "Quantity is a whole number, 1 or more." })
@@ -198,7 +216,7 @@ const QuantitySchema = z
 
 // One line of a record's history. `t` is the display text the server makes,
 // for example "Owner: Asha → Mira" (imported rows show their old text).
-export const HistoryEntrySchema = z.object({
+const HistoryEntrySchema = z.object({
   id: z.number().int(),
   at: TimestampSchema,
   by: z.number().int().nullable(),
@@ -281,26 +299,33 @@ export const ItemListQuerySchema = z.object({
 });
 export type ItemListQuery = z.infer<typeof ItemListQuerySchema>;
 
+// The goal of an item until goals exist (slice 6): only "_adhoc" (Ad hoc / business as usual).
+// The goal is required (F2), so there is no "no goal" value; the message is the artifact's toast.
+const AdHocGoalSchema = z.literal("_adhoc", { error: "Pick a goal, or Ad hoc / business as usual." });
+
+// An activity type code. Every card needs one (F31), so it cannot be cleared; the message is the artifact's toast.
+const ActivityTypeSchema = z
+  .string({ error: "Pick an activity type. It is what the Output dashboard counts." })
+  .min(1, "Pick an activity type. It is what the Output dashboard counts.");
+
 // The body of POST /api/items in slice 2a. The goal must be chosen, and until goals exist (slice 6)
 // the only goal is "_adhoc". The activity type is required (F31). Messages are the artifact's toasts.
 export const ItemCreateSchema = z.strictObject({
   kind: ItemKindSchema,
-  title: z.string({ error: "Give it a title first." }).trim().min(1, "Give it a title first."),
+  title: TitleSchema,
   owner: z.number().int().nullish(),
-  goalId: z.literal("_adhoc", { error: "Pick a goal, or Ad hoc / business as usual." }),
+  goalId: AdHocGoalSchema,
   type: CodeSchema.nullish(),
   brand: CodeSchema.nullish(),
-  actType: z
-    .string({ error: "Pick an activity type. It is what the Output dashboard counts." })
-    .min(1, "Pick an activity type. It is what the Output dashboard counts."),
+  actType: ActivityTypeSchema,
   qty: QuantitySchema.optional(),
   cadence: CadenceSchema.nullish(),
-  when: CodeSchema.nullish(),
+  when: ShortTextSchema.nullish(),
   due: DaySchema.nullish(),
   contentType: CodeSchema.nullish(),
   publishDate: DaySchema.nullish(),
   start: DaySchema.nullish(),
-  initId: CodeSchema.nullish(),
+  initId: ShortTextSchema.nullish(),
   priority: PrioritySchema.optional(),
 });
 export type ItemCreate = z.infer<typeof ItemCreateSchema>;
@@ -308,23 +333,23 @@ export type ItemCreate = z.infer<typeof ItemCreateSchema>;
 // The body of PATCH /api/items/:id in slice 2a: only the sent fields change.
 // Fields of later slices (content, blockers, dependencies, kind, archive, DEMO) are refused until built.
 export const ItemUpdateSchema = z.strictObject({
-  title: z.string().trim().min(1, "Give it a title first.").optional(),
+  title: TitleSchema.optional(),
   owner: z.number().int().nullable().optional(),
   helpers: z.array(z.number().int()).optional(),
   priority: PrioritySchema.optional(),
   type: CodeSchema.nullable().optional(),
   brand: CodeSchema.nullable().optional(),
-  goalId: z.literal("_adhoc").nullable().optional(),
-  initId: CodeSchema.nullable().optional(),
+  goalId: AdHocGoalSchema.optional(),
+  initId: ShortTextSchema.nullable().optional(),
   cadence: CadenceSchema.nullable().optional(),
-  when: CodeSchema.nullable().optional(),
+  when: ShortTextSchema.nullable().optional(),
   active: z.boolean().optional(),
   start: DaySchema.nullable().optional(),
   due: DaySchema.nullable().optional(),
   estHours: z.number().min(0).nullable().optional(),
-  desc: z.string().optional(),
-  deliverables: z.string().optional(),
-  actType: CodeSchema.nullable().optional(),
+  desc: LongTextSchema.optional(),
+  deliverables: LongTextSchema.optional(),
+  actType: ActivityTypeSchema.optional(),
   qty: QuantitySchema.optional(),
   status: StatusSchema.optional(),
 });

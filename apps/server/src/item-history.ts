@@ -86,12 +86,19 @@ function describeHistoryRow(row: Record<string, unknown>, names: Names): string 
   return `${label}: ${formatValue(field, row.old_value, names)} → ${formatValue(field, row.new_value, names)}`;
 }
 
+// Names a goal in history text. There is no goals table until slice 6, so a real goal shows its id.
+function describeGoal(value: unknown): string {
+  if (value === "_adhoc") return "Ad hoc / business as usual";
+  return value === null ? "No goal" : `Goal ${value}`;
+}
+
 // Turns one stored value into words: names for people and list codes, labels for fixed values.
 function formatValue(field: string, value: unknown, names: Names): string {
+  // Names one team member by id; a member no longer in the table shows as "Someone".
   const memberName = (id: unknown) => names.members.get(Number(id)) ?? "Someone";
   if (field === "owner") return value === null ? "No owner" : memberName(value);
   if (field === "helpers") return (value as number[]).map(memberName).join(", ") || "None";
-  if (field === "goalId") return value === "_adhoc" ? "Ad hoc / business as usual" : "No goal";
+  if (field === "goalId") return describeGoal(value);
   if (value === null) return "—";
   if (field === "active") return value ? "Active" : "Paused";
   if (field in listOfField) return names.listValues.get(`${listOfField[field]}:${value}`) ?? String(value);

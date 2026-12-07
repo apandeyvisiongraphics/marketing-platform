@@ -173,7 +173,7 @@ export async function updateItem(
     if (!before) return refusals.notFound;
     const ownerRefusal = await checkOwnerRule(transaction, before, actor);
     if (ownerRefusal) return ownerRefusal;
-    const unknownReference = await findUnknownReference(transaction, changes);
+    const unknownReference = await findUnknownReference(transaction, keepNewPeople(before, changes));
     if (unknownReference) return { statusCode: 400, error: unknownReference };
     const wanted = sendClosingToReview(before, changes, actor);
     const changed = listChangedFields(before, wanted);
@@ -186,6 +186,10 @@ export async function updateItem(
         await writeHistory(transaction, id, actor.memberId, "updated", field, comparable(field, before[field]), comparable(field, wanted[field]));
       }
       await notifyAboutChanges(transaction, before, wanted, changed, actor.memberId);
+      if (changed.includes("status") && wanted.status === "review") {
+        const title = wanted.title ?? before.title;
+        await notifyReviewers(transaction, id, title, changes.status === "review", actor.memberId);
+      }
     }
     return (await findItemDetail(transaction, id)) as ItemDetail;
   });
@@ -235,6 +239,20 @@ async function findUnknownReference(
     }
   }
   return null;
+}
+
+// Narrows a change to the people who are new to the item: the owner only when it changes, and only
+// the added helpers. Only they must be active, so someone who has since left the team stays on the item
+// and does not block later changes.
+function keepNewPeople(item: Item, changes: ItemUpdate): ItemUpdate {
+  const owner = changes.owner === item.owner ? undefined : changes.owner;
+  const helpers = changes.helpers && listAddedHelpers(item, changes.helpers);
+  return { ...changes, owner, helpers };
+}
+
+// Lists the helpers in a change who are not helpers of the item yet.
+function listAddedHelpers(item: Item, helpers: number[]): number[] {
+  return helpers.filter((memberId) => !item.helpers.includes(memberId));
 }
 
 // Tells whether every id belongs to an active team member.
@@ -316,10 +334,7 @@ async function updateItemRow(
     values.push(comparable(field, wanted[field]));
     assignments.push(`${column} = $${values.length}`);
   }
-  if (changed.includes("goalId")) {
-    values.push(wanted.goalId === "_adhoc");
-    assignments.push(`is_ad_hoc = $${values.length}`);
-  }
+  if (changed.includes("goalId")) assignments.push("is_ad_hoc = true", "goal_id = NULL");
   const extra = Object.fromEntries(changed.filter((field) => extraFields.includes(field)).map((field) => [field, wanted[field]]));
   if (Object.keys(extra).length > 0) {
     values.push(JSON.stringify(extra));
@@ -329,10 +344,12 @@ async function updateItemRow(
   await db.query(`UPDATE items SET ${assignments.join(", ")} WHERE id = $1`, values);
 }
 
-// The columns a status change also sets (F4): Done records when and by whom ($2) it was approved;
-// Waiting marks the item blocked; leaving Waiting clears blocked, blockedSince and escalatedAt.
+// The columns a status change also sets (F4): Review records when and by whom ($2) it was sent (legacy
+// `submitReview`); Done records when and by whom it was approved; Waiting marks the item blocked;
+// leaving Waiting clears blocked, blockedSince and escalatedAt.
 function statusEffects(oldStatus: Item["status"], newStatus: ItemUpdate["status"]): string[] {
   const effects: string[] = [];
+  if (newStatus === "review") effects.push("review_at = now()", "review_by = $2");
   if (newStatus === "done") effects.push("done_at = now()", "approved_at = now()", "approved_by = $2");
   if (newStatus === "waiting") effects.push("blocked = true", "blocked_since = COALESCE(blocked_since, now())");
   if (oldStatus === "waiting") effects.push("blocked = false", "blocked_since = NULL", "escalated_at = NULL");
@@ -379,7 +396,7 @@ async function notifyAboutChanges(
     await notify(db, [wanted.owner], from, "assigned", before.id, `assigned you: ${title}`);
   }
   if (changed.includes("helpers")) {
-    const added = (wanted.helpers ?? []).filter((memberId) => !before.helpers.includes(memberId));
+    const added = listAddedHelpers(before, wanted.helpers ?? []);
     await notify(db, added, from, "assigned", before.id, `added you as a helper on: ${title}`);
   }
   if (changed.includes("desc")) {
@@ -387,6 +404,15 @@ async function notifyAboutChanges(
     const added = findMentionedMemberIds(wanted.desc ?? "").filter((memberId) => !alreadyMentioned.includes(memberId));
     await notify(db, added, from, "mention", before.id, wanted.desc ?? "");
   }
+}
+
+// Tells the reviewers (active admins and ops, legacy `reviewers`) that work went to review (F4).
+// The artifact's text says "sent for review" when the status was set to Review, and
+// "submitted for review" when a member's close was turned into a review (legacy `moveField`, `submitReview`).
+async function notifyReviewers(db: Db, itemId: number, title: string, statusSetToReview: boolean, from: number) {
+  const reviewers = await db.query("SELECT id FROM team_members WHERE role IN ('admin', 'ops') AND active");
+  const verb = statusSetToReview ? "sent for review" : "submitted for review";
+  await notify(db, reviewers.rows.map((row) => Number(row.id)), from, "review", itemId, `${verb}: ${title}`);
 }
 
 // Finds the member ids mentioned in text, written `@{memberId}` (F52).
@@ -400,7 +426,7 @@ async function notify(
   db: Db,
   to: number[],
   from: number,
-  kind: "assigned" | "mention",
+  kind: "assigned" | "mention" | "review",
   itemId: number,
   text: string,
 ) {

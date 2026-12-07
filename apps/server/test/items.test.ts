@@ -25,6 +25,7 @@ function wrapForTransactions(connection: pg.PoolClient): DbWithTransactions {
     COMMIT: "RELEASE SAVEPOINT app_transaction",
     ROLLBACK: "ROLLBACK TO SAVEPOINT app_transaction",
   };
+  // Sends each statement to the test's connection, turning BEGIN, COMMIT and ROLLBACK into their savepoint form.
   const query: Db["query"] = (sql, values) => connection.query(savepoints[sql] ?? sql, values);
   return { query, connect: async () => ({ query, release: () => {} }) };
 }
@@ -77,6 +78,28 @@ async function readHistory(itemId: number) {
     [itemId],
   );
   return result.rows;
+}
+
+// Wraps the test database so every notification insert inside a transaction fails,
+// as if the database broke part way through a write.
+function failNotificationInserts(database: DbWithTransactions): DbWithTransactions {
+  return {
+    query: database.query,
+    connect: async () => {
+      const connection = await database.connect();
+      // Refuses notification inserts and passes every other statement on.
+      const query: Db["query"] = (sql, values) =>
+        sql.startsWith("INSERT INTO notifications") ? Promise.reject(new Error("Notifications are down.")) : connection.query(sql, values);
+      return { query, release: connection.release };
+    },
+  };
+}
+
+// The notifications about an item sent to this test's team, ignoring the other admins and ops in the local database.
+async function readNotificationsToTeam(itemId: number) {
+  const teamIds = [team.admin.member, team.ops.member, team.member.member, otherMemberId];
+  const rows = await readNotifications(itemId);
+  return rows.filter((row) => teamIds.includes(row.to_member)).sort((first, second) => first.to_member - second.to_member);
 }
 
 // Opens the test transaction and adds the default permissions, the list values used here and the team.
@@ -163,12 +186,27 @@ describe("POST /api/items", () => {
     [{ qty: 0 }, "qty: Quantity is a whole number, 1 or more."],
     [{ qty: 1.5 }, "qty: Quantity is a whole number, 1 or more."],
     [{ actType: "nope" }, "actType: This code is not in the activityTypes list."],
+    [{ brand: "nope" }, "brand: This code is not in the brands list."],
+    [{ type: "nope" }, "type: This code is not in the workTypes list."],
     [{ brand: "" }, "brand: Send null instead of an empty value."],
     [{ templateId: "website" }, 'Unrecognized key: "templateId"'],
   ])("refuses %j with 400", async (fields, error) => {
     const response = await requestAs(team.member.user, "POST", "/api/items", { ...taskBody, ...fields });
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error });
+  });
+
+  // Text fields take up to their limit and refuse one character more (spec Q57).
+  it.each([
+    ["title", 200],
+    ["when", 200],
+    ["initId", 200],
+  ])("takes %s up to %i characters on create", async (field, limit) => {
+    const atLimit = await requestAs(team.member.user, "POST", "/api/items", { ...taskBody, [field]: "x".repeat(limit) });
+    expect(atLimit.statusCode).toBe(201);
+    const overLimit = await requestAs(team.member.user, "POST", "/api/items", { ...taskBody, [field]: "x".repeat(limit + 1) });
+    expect(overLimit.statusCode).toBe(400);
+    expect(overLimit.json()).toEqual({ error: `${field}: Keep it under ${limit} characters.` });
   });
 
   // A member creates work for themselves only; the artifact's toast says who assigns work to others.
@@ -192,6 +230,14 @@ describe("POST /api/items", () => {
   // An owner who is not an active team member is bad input.
   it("refuses an unknown owner with 400", async () => {
     const response = await requestAs(team.admin.user, "POST", "/api/items", { ...taskBody, owner: 999999 });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "owner: No active team member has this id." });
+  });
+
+  // A member who has left the team cannot be given new work.
+  it("refuses an inactive owner with 400", async () => {
+    const gone = await addPerson("Itemgone", "member", false);
+    const response = await requestAs(team.admin.user, "POST", "/api/items", { ...taskBody, owner: gone.member });
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error: "owner: No active team member has this id." });
   });
@@ -268,11 +314,46 @@ describe("PATCH /api/items/:id fields", () => {
     [{ archived: true }, 'Unrecognized key: "archived"'],
     [{ status: "closed" }, 'status: Invalid option: expected one of "todo"|"doing"|"waiting"|"review"|"revise"|"done"|"dropped"'],
     [{ due: "2026-13-01" }, "due: Invalid ISO date"],
+    [{ goalId: null }, "goalId: Pick a goal, or Ad hoc / business as usual."],
+    [{ actType: null }, "actType: Pick an activity type. It is what the Output dashboard counts."],
+    [{ brand: "nope" }, "brand: This code is not in the brands list."],
+    [{ type: "nope" }, "type: This code is not in the workTypes list."],
   ])("refuses %j with 400", async (payload, error) => {
     const id = await createItemAs(team.member.user);
     const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, payload);
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error });
+  });
+
+  // Text fields take up to their limit and refuse one character more (spec Q57).
+  it.each([
+    ["title", 200],
+    ["when", 200],
+    ["initId", 200],
+    ["desc", 20000],
+    ["deliverables", 20000],
+  ])("takes %s up to %i characters on change", async (field, limit) => {
+    const id = await createItemAs(team.member.user);
+    const atLimit = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { [field]: "x".repeat(limit) });
+    expect(atLimit.statusCode).toBe(200);
+    expect(atLimit.json()[field]).toHaveLength(limit);
+    const overLimit = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { [field]: "x".repeat(limit + 1) });
+    expect(overLimit.statusCode).toBe(400);
+    expect(overLimit.json()).toEqual({ error: `${field}: Keep it under ${limit} characters.` });
+  });
+
+  // An item linked to a real goal (imported) can be made Ad hoc: the goal link is cleared in the same
+  // save, and history names the old goal by its id until the goals table exists.
+  it("makes an item with a goal Ad hoc and clears the goal", async () => {
+    const id = await createItemAs(team.member.user);
+    await client.query("UPDATE items SET is_ad_hoc = false, goal_id = 12 WHERE id = $1", [id]);
+    expect((await requestAs(team.member.user, "GET", `/api/items/${id}`)).json().goalId).toBe(12);
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { goalId: "_adhoc" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().goalId).toBe("_adhoc");
+    expect(response.json().history[0].t).toBe("Goal: Goal 12 → Ad hoc / business as usual");
+    const stored = await client.query("SELECT is_ad_hoc, goal_id FROM items WHERE id = $1", [id]);
+    expect(stored.rows[0]).toEqual({ is_ad_hoc: true, goal_id: null });
   });
 
   // An unknown item answers 404.
@@ -341,6 +422,40 @@ describe("PATCH /api/items/:id owner rule", () => {
     expect(response.statusCode).toBe(403);
     expect(response.json()).toEqual({ error: "Only Priyanka or Amit can assign or reassign work." });
   });
+
+  // A member who has left the team cannot become the owner or a new helper.
+  it.each([
+    ["owner", "owner: No active team member has this id."],
+    ["helpers", "helpers: Every helper must be an active team member."],
+  ])("refuses an inactive member as %s with 400", async (field, error) => {
+    const gone = await addPerson("Itemgone", "member", false);
+    const id = await createItemAs(team.ops.user, { ...taskBody, owner: team.ops.member });
+    const payload = field === "owner" ? { owner: gone.member } : { helpers: [otherMemberId, gone.member] };
+    const response = await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, payload);
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error });
+  });
+
+  // An owner who has since left the team does not block a change that sends the same owner again.
+  it("accepts the unchanged owner after they left the team", async () => {
+    const leaving = await addPerson("Itemleaving", "member");
+    const id = await createItemAs(team.ops.user, { ...taskBody, owner: leaving.member });
+    await client.query("UPDATE team_members SET active = false WHERE id = $1", [leaving.member]);
+    const response = await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { owner: leaving.member, priority: "high" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ owner: leaving.member, priority: "high" });
+  });
+
+  // A helper who has since left the team stays on the item and does not block later helper changes.
+  it("keeps a helper who left the team and still lets helpers change", async () => {
+    const leaving = await addPerson("Itemleaving", "member");
+    const id = await createItemAs(team.ops.user, { ...taskBody, owner: team.ops.member });
+    await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { helpers: [leaving.member] });
+    await client.query("UPDATE team_members SET active = false WHERE id = $1", [leaving.member]);
+    const response = await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { helpers: [leaving.member, otherMemberId] });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().helpers).toEqual([leaving.member, otherMemberId].sort((a, b) => a - b));
+  });
 });
 
 describe("PATCH /api/items/:id status (F4)", () => {
@@ -355,18 +470,37 @@ describe("PATCH /api/items/:id status (F4)", () => {
     expect(doing.json().history[0].t).toBe("Status: Waiting / blocked → In progress");
   });
 
-  // A member who tries to close open work sends it for review instead.
-  it.each(["done", "dropped"])("sends a member's %s to review", async (status) => {
+  // A member who tries to close open work sends it for review instead (legacy `submitReview`):
+  // it records when and by whom, and the reviewers (admins and ops) are told.
+  it.each(["done", "dropped"])("sends a member's %s to review and tells the reviewers", async (status) => {
     const id = await createItemAs(team.member.user);
     const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { status });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toMatchObject({ status: "review", doneAt: null, approvedBy: null });
+    expect(response.json()).toMatchObject({ status: "review", reviewBy: team.member.member, doneAt: null, approvedBy: null });
+    expect(response.json().reviewAt).not.toBeNull();
+    const text = "submitted for review: Write the case study";
+    expect(await readNotificationsToTeam(id)).toEqual([
+      { to_member: team.admin.member, from_member: team.member.member, kind: "review", text },
+      { to_member: team.ops.member, from_member: team.member.member, kind: "review", text },
+    ]);
   });
 
-  // Work going to review needs an activity type first (F31).
+  // Setting the status to Review also records when and by whom and tells the reviewers,
+  // except the person who set it (legacy `moveField`).
+  it("tells the other reviewers when the status is set to review", async () => {
+    const id = await createItemAs(team.member.user, { ...taskBody, owner: team.member.member });
+    const response = await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { status: "review" });
+    expect(response.json()).toMatchObject({ status: "review", reviewBy: team.ops.member });
+    expect(response.json().reviewAt).not.toBeNull();
+    expect(await readNotificationsToTeam(id)).toEqual([
+      { to_member: team.admin.member, from_member: team.ops.member, kind: "review", text: "sent for review: Write the case study" },
+    ]);
+  });
+
+  // Work going to review needs an activity type first (F31). Cards from the artifact can lack one.
   it("refuses review without an activity type with 400", async () => {
     const id = await createItemAs(team.member.user);
-    await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { actType: null });
+    await client.query("UPDATE items SET activity_type = NULL WHERE id = $1", [id]);
     const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { status: "done" });
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error: "Set the activity type first (in the card, under Output). Every card needs one." });
@@ -434,6 +568,40 @@ describe("PATCH /api/items/:id notifications", () => {
   });
 });
 
+describe("PATCH /api/items/:id refused and failed writes", () => {
+  // A refused change saves nothing: no field, no history line, no notification.
+  it("writes no history or notifications for a refused change", async () => {
+    const id = await createItemAs(team.member.user, { ...taskBody, owner: team.member.member });
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, {
+      status: "done",
+      owner: otherMemberId,
+      desc: `Ask @{${team.ops.member}}`,
+    });
+    expect(response.statusCode).toBe(403);
+    expect(await readHistory(id)).toHaveLength(1);
+    expect(await readNotifications(id)).toEqual([]);
+    expect((await requestAs(team.member.user, "GET", `/api/items/${id}`)).json()).toMatchObject({ status: "todo", desc: "" });
+  });
+
+  // A write that fails part way is rolled back whole: the item, its history and its notifications.
+  it("saves nothing when a write fails part way", async () => {
+    const id = await createItemAs(team.ops.user, { ...taskBody, owner: team.ops.member });
+    const response = await buildApp({ db: failNotificationInserts(db), devAuth: true }).inject({
+      method: "PATCH",
+      url: `/api/items/${id}`,
+      payload: { owner: team.member.member, title: "Changed" },
+      headers: { "x-dev-user-id": String(team.ops.user) },
+    });
+    expect(response.statusCode).toBe(500);
+    expect(await readHistory(id)).toHaveLength(1);
+    expect(await readNotifications(id)).toEqual([]);
+    expect((await requestAs(team.ops.user, "GET", `/api/items/${id}`)).json()).toMatchObject({
+      owner: team.ops.member,
+      title: taskBody.title,
+    });
+  });
+});
+
 describe("GET /api/legacy/:type/:legacyId", () => {
   // An imported item is found by its old artifact id; unknown ids and goals (no table yet) answer 404.
   it("finds an item by its old id", async () => {
@@ -455,14 +623,20 @@ describe("GET /api/legacy/:type/:legacyId", () => {
 
 describe("item routes and account states", () => {
   // Unlinked and removed members are refused on every item route, even with a valid login.
-  it("refuses unlinked and inactive accounts", async () => {
+  it.each([
+    ["GET", "/api/items", undefined],
+    ["GET", "/api/items/1", undefined],
+    ["POST", "/api/items", taskBody],
+    ["PATCH", "/api/items/1", { title: "Changed" }],
+    ["GET", "/api/legacy/items/it-1", undefined],
+  ] as const)("refuses unlinked and inactive accounts on %s %s", async (method, url, payload) => {
     const unlinked = await client.query("INSERT INTO users (name, email) VALUES ('Nobody', 'nobody@items.test') RETURNING id");
     const inactive = await addPerson("Itemgone", "member", false);
-    const listUnlinked = await requestAs(Number(unlinked.rows[0].id), "GET", "/api/items");
-    expect(listUnlinked.statusCode).toBe(403);
-    expect(listUnlinked.json()).toEqual({ error: "No team member is linked to this email." });
-    const createInactive = await requestAs(inactive.user, "POST", "/api/items", taskBody);
-    expect(createInactive.statusCode).toBe(403);
-    expect(createInactive.json()).toEqual({ error: "Your access is turned off. Please contact an admin." });
+    const asUnlinked = await requestAs(Number(unlinked.rows[0].id), method, url, payload);
+    expect(asUnlinked.statusCode).toBe(403);
+    expect(asUnlinked.json()).toEqual({ error: "No team member is linked to this email." });
+    const asInactive = await requestAs(inactive.user, method, url, payload);
+    expect(asInactive.statusCode).toBe(403);
+    expect(asInactive.json()).toEqual({ error: "Your access is turned off. Please contact an admin." });
   });
 });
