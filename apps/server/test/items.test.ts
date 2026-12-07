@@ -1,0 +1,468 @@
+import type pg from "pg";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildApp } from "../src/app";
+import { createPool, type Db, type DbWithTransactions } from "../src/db";
+import { defaultAppSettings } from "../src/defaults";
+
+// These tests need the local PostgreSQL with the migrations applied (`pnpm migrate`), like seed.test.ts.
+// Each test runs in a transaction that is rolled back, so the local data is not changed.
+const pool = createPool(process.env.DATABASE_URL ?? "postgres://app:app@localhost:5432/marketing");
+let client: pg.PoolClient;
+let db: DbWithTransactions;
+
+// The team of every test, by role; filled with their new ids in beforeEach.
+const team = { admin: { user: 0, member: 0 }, ops: { user: 0, member: 0 }, member: { user: 0, member: 0 } };
+let otherMemberId = 0;
+
+// A valid create body: an Ad hoc one-off task with an activity type.
+const taskBody = { kind: "task", title: "Write the case study", goalId: "_adhoc", actType: "c_case" };
+
+// Runs the app's transactions as savepoints inside the test's own transaction,
+// so BEGIN, COMMIT and ROLLBACK still work and the test can throw everything away at the end.
+function wrapForTransactions(connection: pg.PoolClient): DbWithTransactions {
+  const savepoints: Record<string, string> = {
+    BEGIN: "SAVEPOINT app_transaction",
+    COMMIT: "RELEASE SAVEPOINT app_transaction",
+    ROLLBACK: "ROLLBACK TO SAVEPOINT app_transaction",
+  };
+  const query: Db["query"] = (sql, values) => connection.query(savepoints[sql] ?? sql, values);
+  return { query, connect: async () => ({ query, release: () => {} }) };
+}
+
+// Adds a login and a team member with the same email and returns both ids.
+async function addPerson(name: string, role: string, active = true) {
+  const email = `${name.toLowerCase()}@items.test`;
+  const user = await client.query("INSERT INTO users (name, email) VALUES ($1, $2) RETURNING id", [name, email]);
+  const member = await client.query(
+    "INSERT INTO team_members (name, email, role, active, user_id) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+    [name, email, role, active, user.rows[0].id],
+  );
+  return { user: Number(user.rows[0].id), member: Number(member.rows[0].id) };
+}
+
+// Sends one request as the given login to a fresh app on the test database.
+function requestAs(userId: number, method: "GET" | "POST" | "PATCH", url: string, payload?: object) {
+  return buildApp({ db, devAuth: true }).inject({ method, url, payload, headers: { "x-dev-user-id": String(userId) } });
+}
+
+// Creates an item as the given login and returns its id.
+async function createItemAs(userId: number, body: object = taskBody): Promise<number> {
+  const response = await requestAs(userId, "POST", "/api/items", body);
+  expect(response.statusCode).toBe(201);
+  return response.json().id;
+}
+
+// Gives members one permission from the matrix, as an admin would in Team & permissions.
+async function allowMembers(permission: string) {
+  await client.query(
+    `UPDATE app_settings SET value = jsonb_set(value, ARRAY[$1, 'member'], '1') WHERE key = 'perms'`,
+    [permission],
+  );
+}
+
+// Reads the notifications written about an item, oldest first.
+async function readNotifications(itemId: number) {
+  const result = await client.query(
+    "SELECT to_member, from_member, kind, text FROM notifications WHERE ref_type = 'items' AND ref_id = $1 ORDER BY id",
+    [itemId],
+  );
+  return result.rows;
+}
+
+// Reads the history rows written about an item, oldest first.
+async function readHistory(itemId: number) {
+  const result = await client.query(
+    `SELECT "by", action, field, old_value, new_value FROM record_history
+     WHERE record_type = 'items' AND record_id = $1 ORDER BY id`,
+    [itemId],
+  );
+  return result.rows;
+}
+
+// Opens the test transaction and adds the default permissions, the list values used here and the team.
+beforeEach(async () => {
+  client = await pool.connect();
+  await client.query("BEGIN");
+  db = wrapForTransactions(client);
+  await client.query(
+    "INSERT INTO app_settings (key, value) VALUES ('perms', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+    [JSON.stringify(defaultAppSettings.perms)],
+  );
+  await client.query(
+    `INSERT INTO list_values (list, code, name) VALUES ('activityTypes', 'c_case', 'Case study'),
+       ('activityTypes', 'c_blog', 'Blog'), ('brands', 'vg', 'Vision Graphics'), ('workTypes', 'content', 'Content writing'),
+       ('contentTypes', 'blog', 'Blog')
+     ON CONFLICT (list, code) DO NOTHING`,
+  );
+  team.admin = await addPerson("Itemadmin", "admin");
+  team.ops = await addPerson("Itemops", "ops");
+  team.member = await addPerson("Itemmember", "member");
+  otherMemberId = (await addPerson("Itemother", "member")).member;
+});
+
+// Throws away everything the test wrote.
+afterEach(async () => {
+  await client.query("ROLLBACK");
+  client.release();
+});
+
+// Closes the connections when all tests are done.
+afterAll(async () => {
+  await pool.end();
+});
+
+describe("POST /api/items", () => {
+  // A new item starts Assigned, Medium priority, entered by hand, Ad hoc, quantity 1, with a "Created" history line.
+  it("creates a task with the artifact's defaults", async () => {
+    const response = await requestAs(team.member.user, "POST", "/api/items", { ...taskBody, owner: team.member.member });
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({
+      kind: "task",
+      title: "Write the case study",
+      status: "todo",
+      priority: "medium",
+      source: "manual",
+      goalId: "_adhoc",
+      actType: "c_case",
+      qty: 1,
+      owner: team.member.member,
+      helpers: [],
+      desc: "",
+      blocked: false,
+      createdBy: team.member.member,
+      updatedBy: team.member.member,
+    });
+    expect(response.json().history).toMatchObject([{ action: "created", field: null, t: "Created", by: team.member.member }]);
+    expect(await readNotifications(response.json().id)).toEqual([]);
+  });
+
+  // Each kind can be created with its own fields: a routine (weekly by default), a content piece and a project.
+  it.each([
+    [{ kind: "routine", when: "Every Monday" }, { cadence: "weekly", when: "Every Monday", active: true }],
+    [{ kind: "routine", cadence: "daily" }, { cadence: "daily" }],
+    [
+      { kind: "task", contentType: "blog", publishDate: "2026-12-20", due: "2026-12-18", qty: 3 },
+      { contentType: "blog", publishDate: "2026-12-20", due: "2026-12-18", qty: 3, cadence: null },
+    ],
+    [
+      { kind: "project", start: "2026-12-01", due: "2027-01-15", brand: "vg", type: "content", priority: "high" },
+      { start: "2026-12-01", due: "2027-01-15", brand: "vg", type: "content", priority: "high" },
+    ],
+  ])("creates %j", async (fields, expected) => {
+    const response = await requestAs(team.member.user, "POST", "/api/items", { ...taskBody, ...fields });
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({ ...expected, kind: fields.kind, status: "todo" });
+  });
+
+  // The goal, title, activity type and quantity rules answer with the artifact's messages.
+  it.each([
+    [{ goalId: undefined }, "goalId: Pick a goal, or Ad hoc / business as usual."],
+    [{ goalId: 5 }, "goalId: Pick a goal, or Ad hoc / business as usual."],
+    [{ title: "   " }, "title: Give it a title first."],
+    [{ actType: undefined }, "actType: Pick an activity type. It is what the Output dashboard counts."],
+    [{ qty: 0 }, "qty: Quantity is a whole number, 1 or more."],
+    [{ qty: 1.5 }, "qty: Quantity is a whole number, 1 or more."],
+    [{ actType: "nope" }, "actType: This code is not in the activityTypes list."],
+    [{ brand: "" }, "brand: Send null instead of an empty value."],
+    [{ templateId: "website" }, 'Unrecognized key: "templateId"'],
+  ])("refuses %j with 400", async (fields, error) => {
+    const response = await requestAs(team.member.user, "POST", "/api/items", { ...taskBody, ...fields });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error });
+  });
+
+  // A member creates work for themselves only; the artifact's toast says who assigns work to others.
+  it("refuses a member creating work for someone else with 403", async () => {
+    const response = await requestAs(team.member.user, "POST", "/api/items", { ...taskBody, owner: otherMemberId });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({
+      error: "You can create work for yourself. Priyanka or Amit assigns work to others.",
+    });
+    expect((await client.query("SELECT count(*)::int AS total FROM items WHERE title = $1", [taskBody.title])).rows[0].total).toBe(0);
+  });
+
+  // Ops may assign work, and the new owner is told about it.
+  it("lets ops create work for someone else and notifies the owner", async () => {
+    const id = await createItemAs(team.ops.user, { ...taskBody, owner: team.member.member });
+    expect(await readNotifications(id)).toEqual([
+      { to_member: team.member.member, from_member: team.ops.member, kind: "assigned", text: "assigned you: Write the case study" },
+    ]);
+  });
+
+  // An owner who is not an active team member is bad input.
+  it("refuses an unknown owner with 400", async () => {
+    const response = await requestAs(team.admin.user, "POST", "/api/items", { ...taskBody, owner: 999999 });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "owner: No active team member has this id." });
+  });
+});
+
+describe("GET /api/items and /api/items/:id", () => {
+  // Every signed-in member sees every item, in creation order, filtered by kind when asked.
+  it("lists items and filters by kind", async () => {
+    const taskId = await createItemAs(team.member.user);
+    const routineId = await createItemAs(team.ops.user, { ...taskBody, kind: "routine", title: "Weekly post" });
+    const all = await requestAs(team.member.user, "GET", "/api/items");
+    const ids = all.json().map((item: { id: number }) => item.id);
+    expect(ids.indexOf(taskId)).toBeLessThan(ids.indexOf(routineId));
+    const routines = await requestAs(team.member.user, "GET", "/api/items?kind=routine");
+    expect(routines.json().map((item: { id: number }) => item.id)).toContain(routineId);
+    expect(routines.json().map((item: { id: number }) => item.id)).not.toContain(taskId);
+  });
+
+  // A filter value outside the list is bad input.
+  it("refuses an unknown kind filter with 400", async () => {
+    const response = await requestAs(team.member.user, "GET", "/api/items?kind=goal");
+    expect(response.statusCode).toBe(400);
+  });
+
+  // One item comes with its history, newest first, with display text.
+  it("returns one item with its history", async () => {
+    const id = await createItemAs(team.member.user);
+    await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { priority: "high" });
+    const response = await requestAs(team.ops.user, "GET", `/api/items/${id}`);
+    expect(response.statusCode).toBe(200);
+    expect(response.json().history.map((entry: { t: string }) => entry.t)).toEqual(["Priority: Medium → High", "Created"]);
+  });
+
+  // A malformed id is bad input; an unknown id answers 404.
+  it("answers 400 for a malformed id and 404 for an unknown one", async () => {
+    const malformed = await requestAs(team.member.user, "GET", "/api/items/abc");
+    expect(malformed.statusCode).toBe(400);
+    expect(malformed.json()).toEqual({ error: "The item id must be a whole number." });
+    const unknown = await requestAs(team.member.user, "GET", "/api/items/999999");
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.json()).toEqual({ error: "Item not found." });
+  });
+});
+
+describe("PATCH /api/items/:id fields", () => {
+  // Only the sent fields change, and each change gets a history line with the old and new value.
+  it("changes only the sent fields and writes history", async () => {
+    const id = await createItemAs(team.member.user, { ...taskBody, brand: "vg" });
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, {
+      title: "Write the Coca-Cola case study",
+      when: "Mornings",
+      estHours: 4,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ title: "Write the Coca-Cola case study", when: "Mornings", estHours: 4, brand: "vg" });
+    expect((await readHistory(id)).slice(1)).toEqual([
+      { by: team.member.member, action: "updated", field: "title", old_value: "Write the case study", new_value: "Write the Coca-Cola case study" },
+      { by: team.member.member, action: "updated", field: "when", old_value: null, new_value: "Mornings" },
+      { by: team.member.member, action: "updated", field: "estHours", old_value: null, new_value: 4 },
+    ]);
+  });
+
+  // Sending the value already stored is not a change: no history, no new updatedAt.
+  it("writes nothing for an unchanged value", async () => {
+    const id = await createItemAs(team.member.user);
+    const before = (await requestAs(team.member.user, "GET", `/api/items/${id}`)).json();
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { title: taskBody.title, desc: "" });
+    expect(response.json().updatedAt).toBe(before.updatedAt);
+    expect(await readHistory(id)).toHaveLength(1);
+  });
+
+  // Fields of later slices and bad values are refused before anything is saved.
+  it.each([
+    [{ archived: true }, 'Unrecognized key: "archived"'],
+    [{ status: "closed" }, 'status: Invalid option: expected one of "todo"|"doing"|"waiting"|"review"|"revise"|"done"|"dropped"'],
+    [{ due: "2026-13-01" }, "due: Invalid ISO date"],
+  ])("refuses %j with 400", async (payload, error) => {
+    const id = await createItemAs(team.member.user);
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, payload);
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error });
+  });
+
+  // An unknown item answers 404.
+  it("answers 404 for an unknown item", async () => {
+    const response = await requestAs(team.admin.user, "PATCH", "/api/items/999999", { title: "x" });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ error: "Item not found." });
+  });
+
+  // Setting a first due date is free; moving an existing one needs `dates` (409 with the artifact's toast).
+  it("refuses a member moving an existing due date with 409, but lets ops move it", async () => {
+    const id = await createItemAs(team.member.user);
+    const first = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { due: "2026-12-20" });
+    expect(first.json().due).toBe("2026-12-20");
+    const moved = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { due: "2026-12-30" });
+    expect(moved.statusCode).toBe(409);
+    expect(moved.json()).toEqual({ error: "Due dates move by request. Open the card and request a new date." });
+    const cleared = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { due: null });
+    expect(cleared.statusCode).toBe(409);
+    const byOps = await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { due: "2026-12-30" });
+    expect(byOps.json().due).toBe("2026-12-30");
+  });
+});
+
+describe("PATCH /api/items/:id owner rule", () => {
+  // A member may not edit work owned by someone else; the toast names the owner.
+  it("refuses a member editing someone else's item with 403", async () => {
+    const id = await createItemAs(team.ops.user, { ...taskBody, owner: team.ops.member });
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { title: "Mine now" });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: "You can change your own work only. This belongs to Itemops. Ask Priyanka or Amit." });
+    expect(await readHistory(id)).toHaveLength(1);
+  });
+
+  // Unowned work belongs to whoever created it; anyone else is told it belongs to no one yet.
+  it("lets the creator of unowned work edit it, and no one else", async () => {
+    const id = await createItemAs(team.ops.user);
+    const creator = await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { priority: "low" });
+    expect(creator.statusCode).toBe(200);
+    const other = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { priority: "high" });
+    expect(other.json()).toEqual({ error: "You can change your own work only. This belongs to no one yet. Ask Priyanka or Amit." });
+  });
+
+  // Helpers can view and comment but not edit (spec Q5).
+  it("refuses a helper", async () => {
+    const id = await createItemAs(team.ops.user, { ...taskBody, owner: team.ops.member });
+    await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { helpers: [team.member.member] });
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { priority: "high" });
+    expect(response.statusCode).toBe(403);
+  });
+
+  // With `editOthers`, a member may edit someone else's item.
+  it("lets a member with editOthers edit someone else's item", async () => {
+    await allowMembers("editOthers");
+    const id = await createItemAs(team.ops.user, { ...taskBody, owner: team.ops.member });
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { priority: "high" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().priority).toBe("high");
+  });
+
+  // Changing the owner or the helpers needs `reassign`.
+  it.each(["owner", "helpers"])("refuses a member changing %s with 403", async (field) => {
+    const id = await createItemAs(team.member.user, { ...taskBody, owner: team.member.member });
+    const payload = field === "owner" ? { owner: null } : { helpers: [otherMemberId] };
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, payload);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: "Only Priyanka or Amit can assign or reassign work." });
+  });
+});
+
+describe("PATCH /api/items/:id status (F4)", () => {
+  // Members move freely between open statuses; Waiting marks the item blocked, leaving Waiting clears it.
+  it("lets a member move between open statuses and sets and clears blocked", async () => {
+    const id = await createItemAs(team.member.user);
+    const waiting = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { status: "waiting" });
+    expect(waiting.json()).toMatchObject({ status: "waiting", blocked: true });
+    expect(waiting.json().blockedSince).not.toBeNull();
+    const doing = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { status: "doing" });
+    expect(doing.json()).toMatchObject({ status: "doing", blocked: false, blockedSince: null, escalatedAt: null });
+    expect(doing.json().history[0].t).toBe("Status: Waiting / blocked → In progress");
+  });
+
+  // A member who tries to close open work sends it for review instead.
+  it.each(["done", "dropped"])("sends a member's %s to review", async (status) => {
+    const id = await createItemAs(team.member.user);
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { status });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ status: "review", doneAt: null, approvedBy: null });
+  });
+
+  // Work going to review needs an activity type first (F31).
+  it("refuses review without an activity type with 400", async () => {
+    const id = await createItemAs(team.member.user);
+    await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { actType: null });
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { status: "done" });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "Set the activity type first (in the card, under Output). Every card needs one." });
+  });
+
+  // Members may not send back work, or reopen or move closed work.
+  it("refuses a member sending back or reopening work with 403", async () => {
+    const id = await createItemAs(team.member.user, { ...taskBody, owner: team.member.member });
+    const sendBack = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { status: "revise" });
+    expect(sendBack.statusCode).toBe(403);
+    expect(sendBack.json()).toEqual({
+      error: "Only Priyanka or Amit can approve, close, reopen or send back work. Use Submit for review.",
+    });
+    await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { status: "done" });
+    const reopen = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { status: "doing" });
+    expect(reopen.statusCode).toBe(403);
+  });
+
+  // An approver closes work directly: Done records when and by whom.
+  it("lets ops close work and records the approval", async () => {
+    const id = await createItemAs(team.member.user, { ...taskBody, owner: team.member.member });
+    const response = await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { status: "done" });
+    expect(response.json()).toMatchObject({ status: "done", approvedBy: team.ops.member });
+    expect(response.json().doneAt).not.toBeNull();
+    expect(response.json().approvedAt).toBe(response.json().doneAt);
+  });
+
+  // Once approved, a member may not change the quantity or the activity type (F31).
+  it.each([[{ qty: 2 }], [{ actType: "c_blog" }]])("refuses a member changing %j on approved work", async (payload) => {
+    const id = await createItemAs(team.member.user, { ...taskBody, owner: team.member.member });
+    await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { status: "done" });
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, payload);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({
+      error: "Approved work is locked. Ask Priyanka or Amit to change its activity type or quantity.",
+    });
+  });
+});
+
+describe("PATCH /api/items/:id notifications", () => {
+  // A new owner and a new helper are told; nobody is told about their own change.
+  it("notifies a new owner and new helpers, but not the person making the change", async () => {
+    const id = await createItemAs(team.ops.user, { ...taskBody, owner: team.ops.member });
+    await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { owner: team.member.member, helpers: [otherMemberId, team.ops.member] });
+    expect(await readNotifications(id)).toEqual([
+      { to_member: team.member.member, from_member: team.ops.member, kind: "assigned", text: "assigned you: Write the case study" },
+      { to_member: otherMemberId, from_member: team.ops.member, kind: "assigned", text: "added you as a helper on: Write the case study" },
+    ]);
+    expect((await requestAs(team.ops.user, "GET", `/api/items/${id}`)).json().helpers).toEqual(
+      [otherMemberId, team.ops.member].sort((a, b) => a - b),
+    );
+  });
+
+  // Only people newly @mentioned in the details are told, and never the writer.
+  it("notifies new mentions only", async () => {
+    const id = await createItemAs(team.member.user, { ...taskBody, owner: team.member.member });
+    const first = `Check with @{${team.ops.member}} and @{${team.member.member}}`;
+    await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { desc: first });
+    await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { desc: `${first}, then @{${otherMemberId}}` });
+    expect(await readNotifications(id)).toEqual([
+      { to_member: team.ops.member, from_member: team.member.member, kind: "mention", text: first },
+      { to_member: otherMemberId, from_member: team.member.member, kind: "mention", text: `${first}, then @{${otherMemberId}}` },
+    ]);
+    expect((await readHistory(id)).at(-1)).toMatchObject({ field: "desc" });
+  });
+});
+
+describe("GET /api/legacy/:type/:legacyId", () => {
+  // An imported item is found by its old artifact id; unknown ids and goals (no table yet) answer 404.
+  it("finds an item by its old id", async () => {
+    const id = await createItemAs(team.member.user);
+    await client.query("UPDATE items SET legacy_id = 'it-test-legacy' WHERE id = $1", [id]);
+    const found = await requestAs(team.member.user, "GET", "/api/legacy/items/it-test-legacy");
+    expect(found.json()).toEqual({ type: "items", id });
+    const unknown = await requestAs(team.member.user, "GET", "/api/legacy/goals/gl-nothing");
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.json()).toEqual({ error: "No record has this old id." });
+  });
+
+  // A type outside items, goals and requests is bad input.
+  it("refuses an unknown type with 400", async () => {
+    const response = await requestAs(team.member.user, "GET", "/api/legacy/kpis/kpi-1");
+    expect(response.statusCode).toBe(400);
+  });
+});
+
+describe("item routes and account states", () => {
+  // Unlinked and removed members are refused on every item route, even with a valid login.
+  it("refuses unlinked and inactive accounts", async () => {
+    const unlinked = await client.query("INSERT INTO users (name, email) VALUES ('Nobody', 'nobody@items.test') RETURNING id");
+    const inactive = await addPerson("Itemgone", "member", false);
+    const listUnlinked = await requestAs(Number(unlinked.rows[0].id), "GET", "/api/items");
+    expect(listUnlinked.statusCode).toBe(403);
+    expect(listUnlinked.json()).toEqual({ error: "No team member is linked to this email." });
+    const createInactive = await requestAs(inactive.user, "POST", "/api/items", taskBody);
+    expect(createInactive.statusCode).toBe(403);
+    expect(createInactive.json()).toEqual({ error: "Your access is turned off. Please contact an admin." });
+  });
+});
