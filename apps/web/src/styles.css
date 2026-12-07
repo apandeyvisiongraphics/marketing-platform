@@ -54,6 +54,7 @@ select, input[type="email"] { border: 1px solid var(--line); background: var(--s
 .side-menu-pages { display: flex; flex-direction: column; gap: 2px; }
 .side-menu-heading { margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--nav-mute); padding: 10px 12px 2px; }
 .side-menu-item { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 12px; border-radius: 10px; color: #fff; font-size: 14px; text-decoration: none; }
+.side-menu-item svg { width: 17px; height: 17px; flex: none; }
 .side-menu-item:hover { background: var(--nav-2); }
 .side-menu-item:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
 .side-menu-item[aria-current="page"] { background: var(--green); color: var(--green-ink); font-weight: 700; }
@@ -74,16 +75,15 @@ select, input[type="email"] { border: 1px solid var(--line); background: var(--s
 .segmented-control button { border: 0; background: transparent; padding: 3px 10px; font-weight: 600; font-size: 12px; color: var(--ink-2); }
 .segmented-control button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 
-/* Page header, panels, banners and the empty state (lines 285-286, 349-354 and 322). */
+/* Page header, panels, banners and the empty state (lines 285-287, 349-354 and 322). */
 .page-header { margin-bottom: 12px; }
 .kicker { margin: 0; font: 400 9px/1.5 var(--font-brand); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); }
 .page-title { margin: 0; font: 700 25px/1.1 var(--font-body); letter-spacing: -0.015em; }
+.page-subtitle { margin: 4px 0 0; color: var(--ink-3); font-size: 13px; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
 .panel-heading { margin: 0 0 10px; font: 400 9.5px/1.5 var(--font-brand); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); }
 .banner { border-radius: var(--radius); padding: 10px 14px; margin: 0 0 12px; background: var(--risk-soft); color: var(--risk); font-weight: 600; font-size: 13px; }
-.empty-state { text-align: center; padding: 36px 16px; color: var(--ink-2); display: grid; gap: 8px; justify-items: center; background: var(--surface); border: 1px dashed var(--line); border-radius: var(--radius); }
-.empty-state h2 { margin: 0; font: 700 18px var(--font-body); color: var(--ink); }
-.empty-state p { margin: 0; }
+.empty-state { margin: 0; text-align: center; padding: 36px 16px; color: var(--ink-2); display: grid; gap: 8px; justify-items: center; background: var(--surface); border: 1px dashed var(--line); border-radius: var(--radius); }
 
 /* Team & permissions rows ("lst-r", lines 674-677), link buttons (lines 305-307 as overridden at line 836) and the
    check-in error text (line 590). The later linkbtn rule sets an undefined colour, so plain link buttons take the text colour. */

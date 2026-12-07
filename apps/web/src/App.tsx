@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { Me, User } from "@platform/shared";
 import { fetchDevUsers, fetchMe } from "./api";
-import { homePage, SideMenu, type MenuPage } from "./SideMenu";
+import { PageHeader } from "./PageHeader";
+import { homeOpenPage, SideMenu, type OpenPage } from "./SideMenu";
 import { TeamPage } from "./TeamPage";
 import { ThemeSwitch } from "./ThemeSwitch";
 
@@ -12,7 +13,7 @@ export function App() {
   const [users, setUsers] = useState<User[]>([]);
   const [me, setMe] = useState<Me | null>(null);
   const [signInError, setSignInError] = useState("");
-  const [currentPage, setCurrentPage] = useState<MenuPage>(homePage);
+  const [openPage, setOpenPage] = useState<OpenPage>(homeOpenPage);
 
   // Loads the test users once when the page opens.
   useEffect(() => {
@@ -21,7 +22,7 @@ export function App() {
 
   // Signs in as the chosen user by asking the server for their details, starting on Home.
   async function signInAs(userId: number) {
-    setCurrentPage(homePage);
+    setOpenPage(homeOpenPage);
     setSignInError("");
     try {
       setMe(await fetchMe(userId));
@@ -33,7 +34,7 @@ export function App() {
 
   return (
     <div className="shell">
-      <SideMenu me={me} currentPage={currentPage} onOpenPage={setCurrentPage} />
+      <SideMenu me={me} currentPageId={openPage.page.id} onOpenPage={setOpenPage} />
       <main className="page">
         <div className="top-bar">
           {/* Brand filter placeholder (F29): it lists only "All brands" and changes nothing; slice 4 wires it up. */}
@@ -66,11 +67,11 @@ export function App() {
         )}
         {me?.status === "unlinked" && <p className="banner">No team member is linked to this email.</p>}
         {me?.status === "inactive" && <p className="banner">Your access is turned off. Please contact an admin.</p>}
-        {me?.status === "linked" && currentPage.id === "perms" && <TeamPage userId={me.user.id} ownMemberId={me.memberId!} />}
-        {me?.status === "linked" && currentPage.id !== "perms" && (
-          <section className="empty-state">
-            <h2>{currentPage.title}</h2>
-            <p>Coming soon</p>
+        {me?.status === "linked" && openPage.page.id === "perms" && <TeamPage userId={me.user.id} ownMemberId={me.memberId!} />}
+        {me?.status === "linked" && openPage.page.id !== "perms" && (
+          <section>
+            <PageHeader kicker={openPage.section} title={openPage.page.title} />
+            <p className="empty-state">Coming soon</p>
           </section>
         )}
       </main>
