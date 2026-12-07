@@ -6,6 +6,7 @@ describe("runInTransaction", () => {
   // and the broken connection is closed rather than returned to the pool.
   it("throws the work's error when the rollback also fails", async () => {
     const releases: (boolean | undefined)[] = [];
+    // A connection that answers every statement except ROLLBACK, which fails as if the connection were lost.
     const query: Db["query"] = async (sql) => {
       if (sql === "ROLLBACK") throw new Error("connection lost");
       return { rows: [] };
@@ -14,6 +15,7 @@ describe("runInTransaction", () => {
       query,
       connect: async () => ({ query, release: (closeConnection) => releases.push(closeConnection) }),
     };
+    // Work that fails, so the transaction has to roll back.
     const failingWork = async () => {
       throw new Error("the work failed");
     };

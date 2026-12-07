@@ -65,7 +65,7 @@ export const MemberListQuerySchema = z.object({
 
 // An email address: spaces around it are removed first, then the format is checked.
 // The server compares emails without regard to capital letters.
-export const EmailSchema = z.string().trim().pipe(z.email("Enter a valid email address."));
+const EmailSchema = z.string().trim().pipe(z.email("Enter a valid email address."));
 
 // The body of PATCH /api/members/:id in slice 1: only email and active (spec section 5, Q52).
 // email is trimmed and null clears it; active false = Remove from team, true = Reactivate.

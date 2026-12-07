@@ -40,7 +40,6 @@ export async function updateMember(
 
 // Counts the admins who could still sign in (active, with an email) once the change is made to the member.
 // It locks those admins' rows first, so two admins cannot remove each other at the same moment.
-// Role changes (slice 8) are the third way to lose an admin and belong in this same count.
 async function countUsableAdminsAfterChange(db: Db, memberId: number, changes: MemberUpdate): Promise<number> {
   const result = await db.query(
     "SELECT id FROM team_members WHERE role = 'admin' AND active AND email IS NOT NULL ORDER BY id FOR UPDATE",

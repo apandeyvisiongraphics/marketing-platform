@@ -147,16 +147,20 @@ describe("PATCH /api/members/:id as admin", () => {
     expect(response.json()).toMatchObject({ id: 5, ...payload });
   });
 
-  // If another admin removed Asha just as she removes them, the change would leave no admin, so it is refused.
-  it.each([[{ active: false }], [{ email: null }]])("refuses %j on the last active admin", async (payload) => {
-    const fake = createFakeTeamDb();
-    fake.hooks.onBegin = () => Object.assign(fake.members[0], { active: false });
-    const response = await requestAs(fake.db, devUsers.asha.id, "PATCH", "/api/members/5", payload);
-    expect(response.statusCode).toBe(400);
-    expect(response.json()).toEqual({ error: "The team must keep at least one active admin with an email." });
-    expect(fake.members[4]).toMatchObject({ active: true, email: "bea@example.com" });
-    expect(fake.history).toEqual([]);
-  });
+  // The count sees an admin removed just before this change (Asha, made inactive as the transaction starts),
+  // so changing the only admin left is refused. This checks the count, not the row locking.
+  it.each([[{ active: false }], [{ email: null }]])(
+    "counts the admin removed just before and refuses %j on the last one",
+    async (payload) => {
+      const fake = createFakeTeamDb();
+      fake.hooks.onBegin = () => Object.assign(fake.members[0], { active: false });
+      const response = await requestAs(fake.db, devUsers.asha.id, "PATCH", "/api/members/5", payload);
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "The team must keep at least one active admin with an email." });
+      expect(fake.members[4]).toMatchObject({ active: true, email: "bea@example.com" });
+      expect(fake.history).toEqual([]);
+    },
+  );
 
   // Fields other than email and active are not built yet, so they are refused.
   it("refuses an unknown field with 400", async () => {
