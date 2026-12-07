@@ -2,14 +2,6 @@
 // Every request and response shape lives here, so both sides always agree.
 import { z } from "zod";
 
-// A calendar day in India time, written "YYYY-MM-DD".
-export const DaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-export type Day = z.infer<typeof DaySchema>;
-
-// A calendar month, written "YYYY-MM".
-export const MonthSchema = z.string().regex(/^\d{4}-\d{2}$/);
-export type Month = z.infer<typeof MonthSchema>;
-
 // A quarter code, written "YYYY-Qn". It is also the quarter's display label.
 export const QuarterSchema = z.string().regex(/^\d{4}-Q[1-4]$/);
 export type Quarter = z.infer<typeof QuarterSchema>;
@@ -66,10 +58,14 @@ export const MemberSchema = z.object({
 });
 export type Member = z.infer<typeof MemberSchema>;
 
-// Who is signed in and what they may do. An unlinked account has
-// memberId null, role null, mgr false and every permission false.
+// Who is signed in and what they may do. The status says whether the account is usable:
+// - "linked": a team member has this email and is active; role, mgr and can come from that member.
+// - "unlinked": no team member has this email; memberId null, role null, mgr false, every can false.
+// - "inactive": the team member with this email was removed from the team; memberId is that member,
+//   role null, mgr false, every can false. Unlinked and inactive accounts cannot use any other route.
 export const MeSchema = z.object({
   user: UserSchema,
+  status: z.enum(["linked", "unlinked", "inactive"]),
   memberId: z.number().int().nullable(),
   role: RoleSchema.nullable(),
   mgr: z.boolean(),
