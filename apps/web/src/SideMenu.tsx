@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { Me } from "@platform/shared";
 
 // One page in the left menu. id is the legacy page key, title the legacy menu name, icon the legacy SVG drawing.
@@ -157,20 +157,24 @@ const menuSections: { heading: string; pages: MenuPage[] }[] = [
   },
 ];
 
+// Finds the page with this legacy key and its section, from an address like #work-plan (F49). Returns null for any other text.
+export function findOpenPage(pageId: string): OpenPage | null {
+  for (const section of menuSections) {
+    const page = section.pages.find((each) => each.id === pageId);
+    if (page) return { page, section: section.heading };
+  }
+  return null;
+}
+
 // The legacy left menu (the rail): the brand mark, the Launch pages in their groups, and who is signed in.
 // The pages show only for a linked account, and Team & permissions only for an admin.
-export function SideMenu({ me, currentPageId, onOpenPage }: { me: Me | null; currentPageId: string; onOpenPage: (openPage: OpenPage) => void }) {
+// Each page is a link to its address (#<page>), which the app follows.
+export function SideMenu({ me, currentPageId }: { me: Me | null; currentPageId: string }) {
   const isLinked = me?.status === "linked";
   const isAdmin = isLinked && me.role === "admin";
   const visibleSections = menuSections
     .map((section) => ({ ...section, pages: section.pages.filter((page) => isAdmin || !page.adminOnly) }))
     .filter((section) => section.pages.length > 0);
-
-  // Opens the clicked page in place, since there is no router yet.
-  function openPage(event: MouseEvent, openPage: OpenPage) {
-    event.preventDefault();
-    onOpenPage(openPage);
-  }
 
   return (
     <nav className="side-menu" aria-label="Main menu">
@@ -195,7 +199,6 @@ export function SideMenu({ me, currentPageId, onOpenPage }: { me: Me | null; cur
                   className="side-menu-item"
                   href={`#${page.id}`}
                   aria-current={page.id === currentPageId ? "page" : undefined}
-                  onClick={(event) => openPage(event, { page, section: section.heading })}
                 >
                   <svg
                     viewBox="0 0 24 24"

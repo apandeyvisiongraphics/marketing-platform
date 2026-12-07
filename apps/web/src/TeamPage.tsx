@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Member, MemberUpdate } from "@platform/shared";
 import { fetchAllMembers, updateMember } from "./api";
 import { PageHeader } from "./PageHeader";
+import { Toast, type ToastMessage } from "./Toast";
 
 // The admin's Team & permissions page (slice 1): every member, removed ones included,
 // with their email to change or clear and a button to remove them from the team or bring them back.
@@ -9,7 +10,7 @@ import { PageHeader } from "./PageHeader";
 export function TeamPage({ userId, ownMemberId }: { userId: number; ownMemberId: number }) {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [toast, setToast] = useState<{ message: string } | null>(null);
+  const [toast, setToast] = useState<ToastMessage>(null);
   const [emailErrors, setEmailErrors] = useState<Record<number, string>>({});
 
   // Loads the full team list when the page opens.
@@ -18,14 +19,6 @@ export function TeamPage({ userId, ownMemberId }: { userId: number; ownMemberId:
       .then(setMembers)
       .catch((error: Error) => setLoadError(error.message));
   }, [userId]);
-
-  // Hides the toast 3.6 seconds after it shows, like the final legacy toast without Undo (legacy line 4966).
-  // Each toast is a new object, so every toast starts the wait again, even one with the same text.
-  useEffect(() => {
-    if (!toast) return;
-    const hideTimer = setTimeout(() => setToast(null), 3600);
-    return () => clearTimeout(hideTimer);
-  }, [toast]);
 
   // Shows an email error beside one row's field, or clears it when the message is empty.
   function setEmailError(memberId: number, message: string) {
@@ -111,9 +104,7 @@ export function TeamPage({ userId, ownMemberId }: { userId: number; ownMemberId:
           </table>
         </section>
       )}
-      <p className="toast" role="status">
-        {toast?.message}
-      </p>
+      <Toast toast={toast} setToast={setToast} />
     </section>
   );
 }
