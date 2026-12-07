@@ -64,6 +64,8 @@ export function ItemDrawer({
 }) {
   const [item, setItem] = useState<ItemDetail | null>(null);
   const [loadError, setLoadError] = useState("");
+  // Counts refusals. Each field is keyed by it, so only a refusal redraws the fields with the saved values;
+  // a successful save leaves them, their focus and their caret as they are.
   const [resetCount, setResetCount] = useState(0);
   const [savedFlash, setSavedFlash] = useState<object | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -134,11 +136,6 @@ export function ItemDrawer({
     return members.find((member) => member.id === memberId)?.name ?? fallback;
   }
 
-  // Gives a field a key from its saved value and the reset count, so it shows the saved value again after a save or refusal.
-  function fieldKey(value: unknown): string {
-    return `${String(value)}-${resetCount}`;
-  }
-
   const stepIndex = stepItemIds.indexOf(itemId);
   return (
     <>
@@ -176,11 +173,11 @@ export function ItemDrawer({
     // with members() leaving managers out, line 4559).
     const helperChoices = members.filter((member) => member.active && !member.mgr && !item.helpers.includes(member.id) && member.id !== item.owner);
 
-    // Saves the title when it is left changed; an empty title goes back to the saved one.
+    // Saves the trimmed title when it is left changed; an empty title goes back to the saved one.
     function saveTitle(event: FocusEvent<HTMLInputElement>) {
       const title = event.target.value.trim();
-      if (!title) event.target.value = item.title;
-      else if (title !== item.title) save({ title });
+      event.target.value = title || item.title;
+      if (title && title !== item.title) save({ title });
     }
 
     // Saves the estimate in hours when it is left changed; an empty field clears it.
@@ -189,14 +186,17 @@ export function ItemDrawer({
       if (hours !== item.estHours) save({ estHours: hours });
     }
 
-    // Saves the quantity when it is left changed; empty counts as 1. Anything below 1 goes back to the saved
-    // quantity with the legacy message.
+    // Saves the quantity as a whole number when it is left changed; empty counts as 1. Anything below 1 goes back
+    // to the saved quantity with the legacy message.
     function saveQuantity(event: FocusEvent<HTMLInputElement>) {
       const quantity = event.target.value === "" ? 1 : Math.floor(Number(event.target.value));
       if (!(quantity >= 1)) {
         event.target.value = String(item.qty);
         showToast("Quantity is a whole number, 1 or more.");
-      } else if (quantity !== item.qty) save({ qty: quantity });
+        return;
+      }
+      event.target.value = String(quantity);
+      if (quantity !== item.qty) save({ qty: quantity });
     }
 
     return (
@@ -243,7 +243,7 @@ export function ItemDrawer({
             </button>
           </div>
           <input
-            key={fieldKey(item.title)}
+            key={resetCount}
             className="drawer-title"
             type="text"
             aria-label="Title"
@@ -287,7 +287,7 @@ export function ItemDrawer({
               <label className="field">
                 Owner
                 <select
-                  key={fieldKey(item.owner)}
+                  key={resetCount}
                   defaultValue={item.owner ?? ""}
                   disabled={!canEdit || !me.can.reassign}
                   title={me.can.reassign ? undefined : "Priyanka or Amit assigns work"}
@@ -299,7 +299,7 @@ export function ItemDrawer({
               </label>
               <label className="field">
                 Priority
-                <select key={fieldKey(item.priority)} defaultValue={item.priority} disabled={!canEdit} onChange={(event) => save({ priority: event.target.value as Item["priority"] })}>
+                <select key={resetCount} defaultValue={item.priority} disabled={!canEdit} onChange={(event) => save({ priority: event.target.value as Item["priority"] })}>
                   {Object.entries(priorityLabels).map(([priority, label]) => (
                     <option key={priority} value={priority}>
                       {label}
@@ -310,13 +310,13 @@ export function ItemDrawer({
               {!isRoutine && (
                 <label className="field">
                   Start
-                  <input key={fieldKey(item.start)} type="date" defaultValue={item.start ?? ""} readOnly={!canEdit} onBlur={(event) => event.target.value !== (item.start ?? "") && save({ start: readCode(event.target.value) })} />
+                  <input key={resetCount} type="date" defaultValue={item.start ?? ""} readOnly={!canEdit} onBlur={(event) => event.target.value !== (item.start ?? "") && save({ start: readCode(event.target.value) })} />
                 </label>
               )}
               {isRoutine ? (
                 <label className="field">
                   Cadence
-                  <select key={fieldKey(item.cadence)} defaultValue={item.cadence ?? ""} disabled={!canEdit} onChange={(event) => save({ cadence: readCode(event.target.value) as Item["cadence"] })}>
+                  <select key={resetCount} defaultValue={item.cadence ?? ""} disabled={!canEdit} onChange={(event) => save({ cadence: readCode(event.target.value) as Item["cadence"] })}>
                     {Object.entries(cadenceLabels).map(([cadence, label]) => (
                       <option key={cadence} value={cadence}>
                         {label}
@@ -327,19 +327,19 @@ export function ItemDrawer({
               ) : (
                 <label className="field">
                   Due
-                  <input key={fieldKey(item.due)} type="date" defaultValue={item.due ?? ""} readOnly={!canEdit} onBlur={(event) => event.target.value !== (item.due ?? "") && save({ due: readCode(event.target.value) })} />
+                  <input key={resetCount} type="date" defaultValue={item.due ?? ""} readOnly={!canEdit} onBlur={(event) => event.target.value !== (item.due ?? "") && save({ due: readCode(event.target.value) })} />
                 </label>
               )}
               <label className="field">
                 Work type
-                <select key={fieldKey(item.type)} defaultValue={item.type ?? ""} disabled={!canEdit} onChange={(event) => save({ type: readCode(event.target.value) })}>
+                <select key={resetCount} defaultValue={item.type ?? ""} disabled={!canEdit} onChange={(event) => save({ type: readCode(event.target.value) })}>
                   <option value="">No work type</option>
                   {listOptions(settings.workTypes, item.type)}
                 </select>
               </label>
               <label className="field">
                 Brand
-                <select key={fieldKey(item.brand)} defaultValue={item.brand ?? ""} disabled={!canEdit} onChange={(event) => save({ brand: readCode(event.target.value) })}>
+                <select key={resetCount} defaultValue={item.brand ?? ""} disabled={!canEdit} onChange={(event) => save({ brand: readCode(event.target.value) })}>
                   <option value="">No brand</option>
                   {listOptions(settings.brands, item.brand)}
                 </select>
@@ -351,7 +351,7 @@ export function ItemDrawer({
                 <span>
                   Goal {item.goalId === null && <span className="hint required">required</span>}
                 </span>
-                <select key={fieldKey(item.goalId)} defaultValue={item.goalId ?? ""} disabled={!canEdit} onChange={(event) => event.target.value === "_adhoc" && save({ goalId: "_adhoc" })}>
+                <select key={resetCount} defaultValue={item.goalId ?? ""} disabled={!canEdit} onChange={(event) => event.target.value === "_adhoc" && save({ goalId: "_adhoc" })}>
                   {item.goalId === null && <option value="">Not linked yet (required)</option>}
                   <option value="_adhoc">{adHocGoalLabel}</option>
                   {typeof item.goalId === "number" && <option value={item.goalId}>Goal {item.goalId}</option>}
@@ -361,7 +361,7 @@ export function ItemDrawer({
                 <label className="field">
                   When
                   <input
-                    key={fieldKey(item.when)}
+                    key={resetCount}
                     type="text"
                     defaultValue={item.when ?? ""}
                     placeholder="e.g. Every Monday, by 11 AM"
@@ -373,7 +373,7 @@ export function ItemDrawer({
               <label className="field">
                 Estimate (hours)
                 <input
-                  key={fieldKey(item.estHours)}
+                  key={resetCount}
                   type="number"
                   min="0"
                   step="0.5"
@@ -385,7 +385,7 @@ export function ItemDrawer({
               {isRoutine && (
                 <label className="field">
                   Active
-                  <select key={fieldKey(item.active)} defaultValue={item.active ? "1" : "0"} disabled={!canEdit} onChange={(event) => save({ active: event.target.value === "1" })}>
+                  <select key={resetCount} defaultValue={item.active ? "1" : "0"} disabled={!canEdit} onChange={(event) => save({ active: event.target.value === "1" })}>
                     <option value="1">Active</option>
                     <option value="0">Paused</option>
                   </select>
@@ -395,7 +395,7 @@ export function ItemDrawer({
           </section>
           <section className="drawer-section">
             <RichTextField
-              key={fieldKey(item.desc)}
+              key={resetCount}
               label="Details"
               value={item.desc}
               placeholder="What needs to happen, links, specs. Type @ to mention someone."
@@ -413,7 +413,7 @@ export function ItemDrawer({
               <label className="field">
                 Activity type
                 <select
-                  key={fieldKey(item.actType)}
+                  key={resetCount}
                   defaultValue={item.actType ?? ""}
                   disabled={!canEdit || (outputLocked && item.actType !== null)}
                   onChange={(event) => event.target.value !== "" && save({ actType: event.target.value })}
@@ -427,7 +427,7 @@ export function ItemDrawer({
                   Quantity <span className="hint">{isRoutine ? "per tick" : "batch count"}</span>
                 </span>
                 <input
-                  key={fieldKey(item.qty)}
+                  key={resetCount}
                   type="number"
                   min="1"
                   step="1"
@@ -446,7 +446,7 @@ export function ItemDrawer({
           {!isRoutine && (
             <section className="drawer-section">
               <RichTextField
-                key={fieldKey(item.deliverables)}
+                key={resetCount}
                 label="Deliverables"
                 value={item.deliverables}
                 placeholder="One per line: what will be handed over (e.g. 3 reels, landing page live, sell sheet PDF)."
@@ -472,7 +472,7 @@ export function ItemDrawer({
                   </span>
                 ))}
                 {canEdit && (
-                  <select key={fieldKey(item.helpers)} aria-label="Add helper" defaultValue="" onChange={(event) => save({ helpers: [...item.helpers, Number(event.target.value)] })}>
+                  <select aria-label="Add helper" value="" onChange={(event) => save({ helpers: [...item.helpers, Number(event.target.value)] })}>
                     <option value="">+ Add</option>
                     {memberOptions(helperChoices, null)}
                   </select>

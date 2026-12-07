@@ -72,20 +72,54 @@ function renderRichText(text: string, members: Member[], myMemberId: number): Re
   );
 }
 
-// Puts marks around the selected text and keeps the same text selected.
-function wrapSelection(field: HTMLTextAreaElement, opening: string, closing: string) {
-  const { selectionStart: start, selectionEnd: end, value } = field;
-  field.value = value.slice(0, start) + opening + value.slice(start, end) + closing + value.slice(end);
-  field.setSelectionRange(start + opening.length, end + opening.length);
+// Puts new text in the field, puts the focus back and selects from start to end (legacy put, line 155).
+function putText(field: HTMLTextAreaElement, text: string, start: number, end: number) {
+  field.value = text;
+  field.focus();
+  field.setSelectionRange(start, end);
 }
 
-// Starts each selected line with "• " or with "1. ", "2. "…, the way the legacy list buttons store lists.
-function markLines(field: HTMLTextAreaElement, numbered: boolean) {
+// Puts marks around the selected text and keeps it selected; with nothing selected the caret goes between
+// the marks, so typing goes inside them (legacy wrap, line 156).
+function wrapSelection(field: HTMLTextAreaElement, opening: string, closing: string) {
+  const { selectionStart: start, selectionEnd: end, value } = field;
+  const selected = value.slice(start, end);
+  putText(field, value.slice(0, start) + opening + selected + closing + value.slice(end), start + opening.length, start + opening.length + selected.length);
+}
+
+// Finds where the lines holding the selection start and end, so the list buttons work on whole lines.
+function findSelectedLines(field: HTMLTextAreaElement): { start: number; end: number; lines: string[] } {
   const { selectionStart, selectionEnd, value } = field;
-  const firstLineStart = value.lastIndexOf("\n", selectionStart - 1) + 1;
-  const lines = value.slice(firstLineStart, selectionEnd).split("\n");
-  const marked = lines.map((line, index) => `${numbered ? `${index + 1}.` : "•"} ${line}`).join("\n");
-  field.value = value.slice(0, firstLineStart) + marked + value.slice(selectionEnd);
+  const start = value.lastIndexOf("\n", selectionStart - 1) + 1;
+  const lineEnd = value.indexOf("\n", selectionEnd);
+  const end = lineEnd < 0 ? value.length : lineEnd;
+  return { start, end, lines: value.slice(start, end).split("\n") };
+}
+
+// Replaces the selected lines with the marked lines and selects them.
+function replaceSelectedLines(field: HTMLTextAreaElement, start: number, end: number, marked: string) {
+  putText(field, field.value.slice(0, start) + marked + field.value.slice(end), start, start + marked.length);
+}
+
+// Bullet list button (legacy list, line 157): takes "• " off when every selected line has it, otherwise adds it
+// to the lines without it.
+function toggleBulletList(field: HTMLTextAreaElement) {
+  const { start, end, lines } = findSelectedLines(field);
+  const allBulleted = lines.every((line) => line.startsWith("• "));
+  const marked = lines.map((line) => (allBulleted ? line.slice(2) : line.startsWith("• ") ? line : `• ${line}`)).join("\n");
+  replaceSelectedLines(field, start, end, marked);
+}
+
+// Numbered list button (legacy olist, line 160): takes the numbers off when every selected line is numbered,
+// otherwise numbers the lines 1., 2., … in place of any number or bullet they had.
+function toggleNumberedList(field: HTMLTextAreaElement) {
+  const { start, end, lines } = findSelectedLines(field);
+  const allNumbered = lines.every((line) => /^\d+[.)] /.test(line));
+  const marked = lines.map((line, index) => {
+    const plain = line.replace(/^(\d+[.)]|•) /, "");
+    return allNumbered ? plain : `${index + 1}. ${plain}`;
+  });
+  replaceSelectedLines(field, start, end, marked.join("\n"));
 }
 
 // A long-text field with the legacy formatting bar and @ picker (F52). It shows names while you type,
@@ -119,10 +153,16 @@ export function RichTextField({
     if (text !== value) onSave(text);
   }
 
-  // Applies one formatting button to the selection, then saves.
+  // Applies one formatting button to the selection and checks for a typed "@", as legacy does after each button.
+  // It does not save: like legacy, the text is saved when the field is left.
   function format(change: (field: HTMLTextAreaElement) => void) {
     change(fieldRef.current!);
-    saveIfChanged();
+    updatePicker();
+  }
+
+  // Colours the selection. Black is the normal text colour, so its button changes nothing, as in legacy (line 170).
+  function colourSelection(colour: (typeof textColours)[number]) {
+    if (colour !== "black") format((field) => wrapSelection(field, `{${colour}}`, `{/${colour}}`));
   }
 
   // Opens the @ picker while a name is being typed after "@", offering the members whose first name starts with it.
@@ -183,10 +223,10 @@ export function RichTextField({
         <button type="button" title="Bold" aria-label="Bold" onClick={() => format((field) => wrapSelection(field, "**", "**"))}>
           <b>B</b>
         </button>
-        <button type="button" title="Bullet list" aria-label="Bullet list" onClick={() => format((field) => markLines(field, false))}>
+        <button type="button" title="Bullet list" aria-label="Bullet list" onClick={() => format(toggleBulletList)}>
           • List
         </button>
-        <button type="button" title="Numbered list" aria-label="Numbered list" onClick={() => format((field) => markLines(field, true))}>
+        <button type="button" title="Numbered list" aria-label="Numbered list" onClick={() => format(toggleNumberedList)}>
           1. List
         </button>
         {textColours.map((colour) => (
@@ -194,7 +234,7 @@ export function RichTextField({
             key={colour}
             type="button"
             title={`${colour[0].toUpperCase()}${colour.slice(1)} text`}
-            onClick={() => format((field) => wrapSelection(field, `{${colour}}`, `{/${colour}}`))}
+            onClick={() => colourSelection(colour)}
           >
             <i className={`colour-swatch text-${colour}`} />
           </button>
