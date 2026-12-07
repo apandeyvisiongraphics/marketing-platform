@@ -3,7 +3,7 @@ import { buildApp } from "../src/app";
 import type { Db } from "../src/db";
 
 // One fake user the fake database knows about.
-const asha = { id: 1, name: "Asha Admin", email: "asha@example.com", role: "admin" };
+const asha = { id: 1, name: "Asha Admin", email: "asha@example.com" };
 
 // A fake database: it answers "find user" for id 1 and "list users" with one row.
 const fakeDb: Db = {
