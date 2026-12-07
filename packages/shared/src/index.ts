@@ -58,6 +58,20 @@ export const MemberSchema = z.object({
 });
 export type Member = z.infer<typeof MemberSchema>;
 
+// The query of GET /api/members: `?all=true` also lists members removed from the team.
+export const MemberListQuerySchema = z.object({
+  all: z.literal("true").optional(),
+});
+
+// The body of PATCH /api/members/:id in slice 1: only email and active (spec section 5, Q52).
+// email is trimmed and null clears it; active false = Remove from team, true = Reactivate.
+// Any other field is refused until it is built (slice 8).
+export const MemberUpdateSchema = z.strictObject({
+  email: z.string().trim().min(1, "Enter an email, or send null to clear it.").nullable().optional(),
+  active: z.boolean().optional(),
+});
+export type MemberUpdate = z.infer<typeof MemberUpdateSchema>;
+
 // Who is signed in and what they may do. The status says whether the account is usable:
 // - "linked": a team member has this email and is active; role, mgr and can come from that member.
 // - "unlinked": no team member has this email; memberId null, role null, mgr false, every can false.
