@@ -3,7 +3,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPool, type Db } from "../src/db";
 import { seedDatabase } from "../src/seed-database";
 
-// Test values for the first admin. They exist only inside the rolled-back test transaction.
+// Test values for the first admin. The fake-database tests only record them;
+// the real-database tests write them inside a transaction that is rolled back.
 const firstAdmin = { FIRST_ADMIN_NAME: "Vitest Admin", FIRST_ADMIN_EMAIL: "vitest-admin@example.test" };
 
 // Builds a fake database that records the values of every query. It answers each query with one
@@ -11,8 +12,8 @@ const firstAdmin = { FIRST_ADMIN_NAME: "Vitest Admin", FIRST_ADMIN_EMAIL: "vites
 function createRecordingDb() {
   const recordedValues: unknown[] = [];
   const db: Db = {
-    query: async (sql, values) => {
-      recordedValues.push(...(values ?? []));
+    query: async (...queryArguments) => {
+      recordedValues.push(...(queryArguments[1] ?? []));
       return { rows: [{ total: 0 }] };
     },
   };
@@ -57,8 +58,6 @@ describe("seed without the first admin", () => {
   });
 });
 
-// These tests need the local PostgreSQL with the migrations applied (`pnpm migrate`).
-// Each one runs in a transaction that is rolled back, so the local data is not changed.
 describe("seed and the dev login", () => {
   // Dev users and their team members exist only when the dev login is switched on.
   it("adds the dev users only with DEV_AUTH=true", async () => {
@@ -81,6 +80,8 @@ describe("seed and the dev login", () => {
   });
 });
 
+// These tests need the local PostgreSQL with the migrations applied (`pnpm migrate`).
+// Each one runs in a transaction that is rolled back, so the local data is not changed.
 describe("seed and constraints on the real database", () => {
   const pool = createPool(process.env.DATABASE_URL ?? "postgres://app:app@localhost:5432/marketing");
   let client: pg.PoolClient;
@@ -117,6 +118,51 @@ describe("seed and constraints on the real database", () => {
       firstAdmin.FIRST_ADMIN_EMAIL,
     ]);
     expect(admin.rows).toEqual([{ name: "Vitest", full_name: "Vitest Admin", role: "admin" }]);
+  });
+
+  // The seed must create a login for the first admin, so the dev login can pick them.
+  it("creates a users row for the first admin", async () => {
+    await seedDatabase(client, firstAdmin);
+    const users = await client.query("SELECT name FROM users WHERE email = $1", [firstAdmin.FIRST_ADMIN_EMAIL]);
+    expect(users.rows).toEqual([{ name: "Vitest Admin" }]);
+  });
+
+  // With dev login on, each dev user gets a team member with the agreed role (spec Q52).
+  it("gives the dev users their team roles", async () => {
+    await seedDatabase(client, { ...firstAdmin, DEV_AUTH: "true" });
+    const members = await client.query(
+      "SELECT email, role FROM team_members WHERE email IN ('asha@example.com', 'manu@example.com', 'mira@example.com') ORDER BY email",
+    );
+    expect(members.rows).toEqual([
+      { email: "asha@example.com", role: "admin" },
+      { email: "manu@example.com", role: "ops" },
+      { email: "mira@example.com", role: "member" },
+    ]);
+  });
+
+  // A first admin email that differs only in capital letters must not create a second login or member.
+  it("matches users and team members without regard to capital letters", async () => {
+    await seedDatabase(client, firstAdmin);
+    await seedDatabase(client, { ...firstAdmin, FIRST_ADMIN_EMAIL: "Vitest-Admin@Example.TEST" });
+    const users = await client.query("SELECT count(*) AS total FROM users WHERE lower(email) = 'vitest-admin@example.test'");
+    const members = await client.query(
+      "SELECT count(*) AS total FROM team_members WHERE lower(email) = 'vitest-admin@example.test'",
+    );
+    expect(Number(users.rows[0].total)).toBe(1);
+    expect(Number(members.rows[0].total)).toBe(1);
+  });
+
+  // Two logins whose emails differ only in capital letters are refused, and so is an untrimmed email.
+  it("rejects duplicate or untrimmed user emails", async () => {
+    await client.query("INSERT INTO users (name, email) VALUES ('Case', 'Case@Example.test')");
+    await client.query("SAVEPOINT before_duplicate");
+    await expect(
+      client.query("INSERT INTO users (name, email) VALUES ('Case', 'case@example.TEST')"),
+    ).rejects.toMatchObject({ code: "23505" });
+    await client.query("ROLLBACK TO SAVEPOINT before_duplicate");
+    await expect(
+      client.query("INSERT INTO users (name, email) VALUES ('Space', ' space@example.test')"),
+    ).rejects.toMatchObject({ code: "23514" });
   });
 
   // The database must refuse a role outside admin, ops and member.
