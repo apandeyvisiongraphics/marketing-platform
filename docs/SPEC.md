@@ -48,7 +48,7 @@ Wave values: **Launch**, **Wave 2**, **Wave 3**, **Dropped from UI**, **Unassign
 | F18 | Inbox | Tabs All / Mentions / Assigned / Reviews / Requests / Comments, "Unread only", click a notification, "Mark all read". | Opening marks it read and opens the record (or Home for team updates). Mark all read also deletes my read notifications older than 30 days (kept, Q33). A "Due today or overdue" panel is on top. | Core | Launch |
 | F19 | Drawer due field, quick dates, timeline drag, calendar drag, Kanban by Due date | Change a due date, publish date or milestone date that already has a value. | With the `dates` permission: a modal asks for a reason; saves the new date, `dueOrig` (first due), a `dueHist` entry; marks the date green (earlier) or red (later) until closed; owner notified. Without it: a "Request a new date" modal stores `dueReq` and notifies reviewers; approvers see "Approve new date" / "Decline" (with note) on the card. | Core | Launch |
 | F20 | Every save | Role and permission check before every write (see section 6). | Refused writes show a toast explaining who may do it. Other people's items open view-only with a banner; you can still comment. Checks run on the server. | Core | Launch |
-| F21 | Team & permissions (Admin) | Add member (first name, full name, email), edit name, full name, email, role (Member / Operations / Admin), colour; unlink account; move up/down; remove from team / reactivate; tick permissions per role; tick "Manager". | Members are never hard deleted; removed members keep history and drop out of lists. Managers are left out of workload, team tabs and per-person counts. The email links a signed-in account to the member (Q41, Q50). | Core | Launch |
+| F21 | Team & permissions (Admin) | Add member (first name, full name, email), edit name, full name, role (Member / Operations / Admin), colour; change or clear email; move up/down; remove from team / reactivate (`ACT.mactive`, line 3100); tick permissions per role; tick "Manager". | Members are never hard deleted; removed members keep history and drop out of lists. Managers are left out of workload, team tabs and per-person counts. The email links a signed-in account to the member (Q41, Q50). Only admins change or clear an email; emails are unique without regard to case, and each change is written to history (Q52). A removed (inactive) member cannot sign in or write (fixed, Q52). | Core | Launch (email change and remove / reactivate in slice 1, Q52) |
 | F22 | Home | Header stats (active projects, open tasks, due in 7 days, overdue, routines done %, new requests, needs review, checked in today), each clickable; panels: Today's reminders, Key updates, Needs attention, Milestones in the next 14 days, Marketing brief (AI), Goals this quarter, Team workload, Recent activity. | Read-only summaries computed from the data; clicking jumps to the filtered page. | Core | Launch (Marketing brief panel: Wave 3; Today's reminders panel: see F45) |
 | F23 | Home "Key updates this week" | Post an update (with @mentions); admin ticks "Pin to the top" or clicks Pin/Unpin; author or admin deletes. | Shows pinned plus updates since the previous Monday, up to 12. Mentions notify. | Core | Launch |
 | F24 | My work | Scope Me / Everyone / a person; groups Overdue, Due today, Next 7 days, Later, No due date; routines this period with tick; done in the last 7 days; "✓ Done" or "↑ Submit" per row; "Weekly sheet". | Weekly sheet downloads a printable HTML page for that person (tiles, open work by goal, routines, done, check-in notes, blank discussion boxes). Kept as HTML (Q13), built on the server like the reports (Q43). | Core | Launch |
@@ -93,18 +93,18 @@ Count: 60 features. Core: 39 (F1–F31, F33, F34, F36, F44, F46, F48, F49, F52).
 
 ### 2.1 Launch build order (slices)
 
-Build the Launch features in this order. Each slice ends with passing `pnpm typecheck`, `pnpm test` and its end-to-end tests.
+Build the Launch features in this order. Each slice ends with passing `pnpm typecheck`, `pnpm test` and its end-to-end tests. CI runs the server tests against a `postgres:16` service, migrating first.
 
 | # | Slice | Feature IDs | Notes |
 |---|---|---|---|
-| 1 | Identity and roles | F1, F20 | New migration that drops the placeholder `users.role` (`001_users.sql` is never edited); role and manager flag live only on `team_members` (Q41); `app_settings.perms`; `GET /api/me` with `can`; linking accounts to team members by email only (Q41, Q50); the dev seed gives each dev user a team member with the same email; the seed of the first admin from `FIRST_ADMIN_NAME` and `FIRST_ADMIN_EMAIL` in `.env` (Q4). Every later route uses the permission check from this slice. |
+| 1 | Identity and roles | F1, F20 | New migration that drops the placeholder `users.role` (`001_users.sql` is never edited); role and manager flag live only on `team_members` (Q41); `app_settings.perms`; `GET /api/me` with `can`; linking accounts to team members by email only (Q41, Q50); Team admin (part of F21): change or clear a member's email (trimmed, case-insensitive unique, written to history; migration 004) and Remove from team / Reactivate, with the inactive-member check in `requireUser` on every request (Q52); the dev seed, only when `DEV_AUTH=true`, creates the dev users and gives each a team member with the same email: Asha → admin, Manu → ops, Mira → member (Q52); a fourth dev user (admin with the manager flag) is added only when a test needs one; the seed of the first admin from `FIRST_ADMIN_NAME` and `FIRST_ADMIN_EMAIL` in `.env` (Q4). Every later route uses the permission check from this slice. |
 | 2 | Items and drawer | F2, F3, F4, F5, F11, F12, F19, F25, F26, F27, F28, F33, F48, F49, F52 | Includes structured history, the storage interface for files, soft delete and undo. |
 | 3 | Check-ins | F6, F7 | Computed `lastCheck` and `streak`. |
 | 4 | Work plan and projects | F8, F9, F10, F24, F29, F30 | Routine log, Kanban order in prefs, weekly sheet (HTML, built on the server, Q43), bulk edit. |
 | 5 | Pipeline | F13, F14 | Request number sequence; convert in one transaction. |
 | 6 | Goals | F15, F16 | Quarters, goal metric, goal–KPI links. Builds a minimal `kpis` table and `goal_kpis` so goals can link KPIs by id (Q39). |
 | 7 | Discussion and inbox | F17, F18, F23 | Comments, notifications, team updates. |
-| 8 | Admin | F21, F44, F46, F50 | Team & permissions, settings lists, templates, check-in settings, job run times, export, trash, DEMO, view preferences. |
+| 8 | Admin | F21, F44, F46, F50 | Team & permissions (the rest of F21 after slice 1), settings lists, templates, check-in settings, job run times, export, trash, DEMO, view preferences. |
 | 9 | Dashboards and reports | F22, F31, F34, F36 | Server-side computation of Home, Output, automatic KPIs and reports; Excel and PDF built on the server. Adds automatic KPIs and targets to the minimal `kpis` table from slice 6, and `kpi_values` (Q39). |
 
 Server jobs (blocker escalation for F26, trash purge for F28/F46, notification cleanup for F18) are built with the slice that owns the feature. Their run times are read from settings (`app_settings` key `jobs`, section 4.2), not from code. The defaults are placeholders until confirmed (Q16).
@@ -248,7 +248,7 @@ Principles (decided unless marked):
 - `''` becomes `NULL`. Epoch ms become `TIMESTAMPTZ`. `YYYY-MM-DD` become `DATE`. Months stay `TEXT` `YYYY-MM`, quarters `TEXT` `YYYY-Qn`, routine period keys stay `TEXT` as written.
 - Nested maps (sub-tasks, milestones, links, files, history, routine log, due history, check-in entries, KPI values) become their own tables. Every write changes only the fields sent (Fixed by design, section 7).
 - Main entities people report on get real columns. `items`, `goals`, `requests` each get one `extra JSONB NOT NULL DEFAULT '{}'` for rarely used fields: on `items` it holds `template`, `when`, `estHours`; on all three it also holds any field found on import that is not listed here. Why: these are never filtered, grouped or counted in any report, and the import must not drop fields the dictionary did not mention.
-- Audit columns on `team_members`, `items`, `goals`, `requests`, `kpis`: `created_at TIMESTAMPTZ`, `created_by INTEGER` (team member id), `updated_at TIMESTAMPTZ`, `updated_by INTEGER`. Soft delete: `deleted_at TIMESTAMPTZ`, `deleted_by INTEGER` (replaces `trash`).
+- Audit columns on `team_members`, `items`, `goals`, `requests`, `kpis`: `created_at TIMESTAMPTZ`, `created_by INTEGER` (team member id), `updated_at TIMESTAMPTZ`, `updated_by INTEGER`. Soft delete on `items`, `goals`, `requests`, `kpis`: `deleted_at TIMESTAMPTZ`, `deleted_by INTEGER` (replaces `trash`). `team_members` has no `deleted_at` or `deleted_by`: members are never deleted, only made inactive (`active = false`, Q52).
 - **Undo check (Q44).** Every table whose rows can be undone has `updated_at TIMESTAMPTZ NOT NULL`, set by the server on every write: the tables with audit columns above, and the child tables `subtasks`, `milestones`, `attachments`, `routine_log` and `checkin_entries`. Helpers and dependencies are checked through the parent item's `updated_at`.
 - All timestamps are set by the server.
 
@@ -259,12 +259,12 @@ Wave column: tables marked Launch are in the first migrations. Wave 2 and Wave 3
 | `users` (exists) | `role` | dropped by a new migration (`001_users.sql` is never edited) | `users` holds only login identity; role and manager flag live on `team_members` (Q41) | Launch |
 | `team_members` | `id` SERIAL PK, `legacy_id` TEXT UNIQUE | | doc id | Launch |
 | | `user_id` | INTEGER NULL UNIQUE REFERENCES users(id) | replaces `uid` | |
-| | `email` | TEXT NULL UNIQUE | new (Q3); links users to team members (Q41), and finds the first admin (`FIRST_ADMIN_EMAIL`, Q4); filled for imported members from `legacy/data/member-emails.csv` (Q47, Q51) | |
+| | `email` | TEXT NULL; the server trims it; a CHECK that the email is trimmed and a unique index on `lower(email)` (migration 004); compared case-insensitively when linking (Q52) | new (Q3); links users to team members (Q41), and finds the first admin (`FIRST_ADMIN_EMAIL`, Q4); filled for imported members from `legacy/data/member-emails.csv` (Q47, Q51); changed or cleared only by an admin, and every change is written to `record_history` with who, old value and new value (Q52) | |
 | | `name` | TEXT NOT NULL | `name` | |
 | | `full_name` | TEXT | `fullName` | |
 | | `role` | TEXT NOT NULL CHECK IN ('admin','ops','member') | `role` (Q1) | |
 | | `color` | TEXT | `color` | |
-| | `active` | BOOLEAN NOT NULL DEFAULT true | `active` | |
+| | `active` | BOOLEAN NOT NULL DEFAULT true | `active` (`false` = removed from team; the member cannot sign in or write, Q52) | |
 | | `is_manager` | BOOLEAN NOT NULL DEFAULT false | `mgr` | |
 | | `sort_order` | INTEGER | `order` | |
 | | `linked_at` | TIMESTAMPTZ | `linkedAt` | |
@@ -344,7 +344,7 @@ Wave column: tables marked Launch are in the first migrations. Wave 2 and Wave 3
 | `perms` | `Record<Permission, { ops: 0 \| 1, member: 0 \| 1 }>` | the defaults in section 6 | artifact |
 | `jobs` | `{ escalation: JobSchedule, trashPurge: JobSchedule, notificationCleanup: JobSchedule }` where `JobSchedule = { time: "HH:MM", days: number[] }` in `Asia/Kolkata` (days: 0 = Sunday … 6 = Saturday) | `{ escalation: { time: "18:30", days: [1, 2, 3, 4, 5] }, trashPurge: { time: "02:00", days: [0, 1, 2, 3, 4, 5, 6] }, notificationCleanup: { time: "02:00", days: [0, 1, 2, 3, 4, 5, 6] } }`. Placeholders until confirmed (Q16, OPEN). | new on our platform |
 
-**Seed of the first admin (Q4, Q47: mechanism decided).** `.env` holds `FIRST_ADMIN_NAME` and `FIRST_ADMIN_EMAIL`; `.env.example` lists both without values; the values never go into git. The seed creates the admin team member (role `admin`) with that name and email, and makes sure a `users` row with that email exists for the dev user switcher. If either value is missing, the seed fails with a clear message. The dev seed also gives each dev user a team member with the same email (Q50).
+**Seed of the first admin (Q4, Q47: mechanism decided).** `.env` holds `FIRST_ADMIN_NAME` and `FIRST_ADMIN_EMAIL`; `.env.example` lists both without values; the values never go into git. The seed creates the admin team member (role `admin`) with that name and email, and makes sure a `users` row with that email exists for the dev user switcher. If either value is missing, the seed fails with a clear message. The dev seed runs only when `DEV_AUTH=true`: it creates the dev users and gives each a team member with the same email, Asha → `admin`, Manu → `ops`, Mira → `member`, so every role can be tested (Q50, Q52).
 
 **Import rules for the data-migrator** (from the decisions; the import does not start until Q18 is answered):
 - Map every artifact id to the new id through `legacy_id`. Rewrite references: `owner`, `helpers`, `goalId`, `requestId`, `dependsOn`, `convertedTo`, comment and notification `ref`, check-in doc ids and entry keys, `by` fields. `initId` and `stratId` are copied as plain codes (Q37, Q49).
@@ -377,8 +377,9 @@ type RecordRef = { type: "items" | "goals" | "requests" | "updates"; id: Id };
 type Member = { id: Id; name: string; fullName: string; email: string | null; role: Role; color: string;
   active: boolean; mgr: boolean; order: number; userId: number | null; linkedAt: Timestamp | null; linkedBy: "name" | "email" | null };
 
-type Me = { user: User; memberId: MemberId | null; role: Role | null; mgr: boolean; can: Record<Permission, boolean> };
+type Me = { user: User; status: "linked" | "unlinked" | "inactive"; memberId: MemberId | null; role: Role | null; mgr: boolean; can: Record<Permission, boolean> };
 // User has no role (Q41); role and mgr come from the linked team member. memberId null means the account is unlinked (Q50).
+// status "inactive": the linked team member was removed from the team; the account is not usable and every can is false (Q52).
 
 type Subtask = { id: Id; text: string; done: boolean; doneAt: Timestamp | null; owner: MemberId | null; due: Day | null; order: number };
 type Milestone = { id: Id; name: string; date: Day | null; off: number | null; done: boolean; doneAt: Timestamp | null; order: number };
@@ -455,7 +456,7 @@ type Settings = { brands: ListValue[]; workTypes: ListValue[]; requestTypes: Lis
   jobs: { escalation: JobSchedule; trashPurge: JobSchedule; notificationCleanup: JobSchedule } };
 ```
 
-Permission names in "Who may call" refer to section 6. "Owner rule" = the caller owns the item (or it has no owner and the caller created it), or has `editOthers`. Every write route requires a signed-in user linked to an active team member (`Me.memberId` not null); otherwise 403 "No team member is linked to this email" (Q50). Every write records a structured history entry, `updatedAt` and `updatedBy`, and creates the notifications listed in section 2, all in one transaction. Every PATCH/PUT changes only the fields in the body.
+Permission names in "Who may call" refer to section 6. "Owner rule" = the caller owns the item (or it has no owner and the caller created it), or has `editOthers`. Every write route requires a signed-in user linked to an active team member (`Me.memberId` not null); otherwise 403 "No team member is linked to this email" (Q50). A member who was removed from the team (`active = false`) gets 403 on every route except `GET /api/me`; `requireUser` checks this on every request, so a valid session does not help (Q52). Every write records a structured history entry, `updatedAt` and `updatedBy`, and creates the notifications listed in section 2, all in one transaction. Every PATCH/PUT changes only the fields in the body.
 
 Undo (Q44): an undo is a normal PATCH/PUT/restore that also sends `expectedUpdatedAt: Timestamp`, the `updatedAt` the web app received from the change it is undoing. The server compares it with the stored `updated_at` of the row (the record, or the child row for sub-tasks, milestones, attachments, routine log and check-in entries) inside the transaction. If they differ, it changes nothing and returns 409 `{ error: "This was changed by someone else after your change, so it cannot be undone." }`; the web app shows that message. A later change is never overwritten. Bulk undo is all or nothing.
 
@@ -463,11 +464,10 @@ Launch routes:
 
 | Method | Path | Request body | Response | Who may call |
 |---|---|---|---|---|
-| GET | `/api/me` | | `Me` (also for an unlinked account: `memberId: null`, `role: null`, every `can` false) | Signed in |
+| GET | `/api/me` | | `Me` (also for an unlinked account: `status: "unlinked"`, `memberId: null`, `role: null`, every `can` false; for a removed member: `status: "inactive"`, every `can` false) | Signed in |
 | GET | `/api/members` | `?all=true` includes inactive | `Member[]` | Signed in |
 | POST | `/api/members` | `{ name: string, fullName?: string, email?: string }` | `Member` (role `member`, next colour, `active: true`) | Admin |
-| PATCH | `/api/members/:id` | `Partial<{ name, fullName, email, role, color, active, mgr, order }>` | `Member` | Admin |
-| DELETE | `/api/members/:id/link` | | `Member` | Admin |
+| PATCH | `/api/members/:id` | `Partial<{ name, fullName, email: string \| null, role, color, active, mgr, order }>` (`email` is trimmed; `email: null` clears it; an email already used by another member, compared without regard to case, is refused with 409; every email change is written to history; `active: false` = Remove from team, `active: true` = Reactivate, Q52) | `Member` | Admin |
 | GET | `/api/settings` | | `Settings` | Signed in |
 | PUT | `/api/settings/lists/:list/:code` | `{ name: string, color?: string, domain?: string, area?: string, hidden?: boolean }` (creates or updates one value) | `ListValue` | Admin; `activityTypes` also role `ops` |
 | PUT | `/api/settings/lists/:list/order` | `{ codes: string[] }` | `ListValue[]` | as above |
@@ -562,6 +562,7 @@ Roles (decided, Q1/Q2):
 - **Member**: `team_members.role = 'member'`.
 - **Manager flag** (`is_manager = true`, used with role admin): same rights as their role; hidden from member pickers, workload, team tabs and per-person counts; "My work" opens on Everyone; new work they create starts with no owner.
 - **Not linked**: signed in but no team member has the user's email; `GET /api/me` answers with `memberId: null`; every write refused (403 "No team member is linked to this email", Q50).
+- **Inactive** (removed from team, `active = false`, Q52): cannot sign in or write; every route except `GET /api/me` returns 403; `GET /api/me` answers with `status: "inactive"` and every `can` false. The check runs on every request in `requireUser` (built in slice 1), so an inactive member is refused even with a valid session. The member's history stays. Fixed: in the legacy page a removed member who is already linked can still write.
 - No read-only viewer role (Q2).
 
 Foundation change (Q41): a new migration drops the placeholder `users.role` (`001_users.sql` is never edited). `users` holds only login identity; the role and the manager flag live only on `team_members`, with `RoleSchema = z.enum(["admin", "ops", "member"])`. A signed-in user is linked to a team member by email.
@@ -582,7 +583,7 @@ Permission matrix (stored in `app_settings.perms`; Admin edits it in Team & perm
 
 | Role | Can | Cannot |
 |---|---|---|
-| Admin | Everything: team members (including email), roles, manager flag, permission matrix, all settings lists, templates, check-in and reminder settings, job run times, KPI definitions, plan (Wave 2), pin updates, delete anyone's update or comment, DEMO labels and "Move all DEMO records to the trash". | Nothing is blocked. |
+| Admin | Everything: team members (including changing or clearing email, Remove from team / Reactivate), roles, manager flag, permission matrix, all settings lists, templates, check-in and reminder settings, job run times, KPI definitions, plan (Wave 2), pin updates, delete anyone's update or comment, DEMO labels and "Move all DEMO records to the trash". | Nothing is blocked. |
 | Operations | Defaults above (all nine permissions). Edit the activity-types list. Receives review, date-request and escalation notifications. | Change team, roles, settings lists other than activity types, templates, check-in/reminder settings, job run times, KPI definitions, plan. |
 | Member | Edit own items (owner, or creator of unowned work); create work for themselves; submit for review; request date changes; check in on own items; tick own routines; comment and @mention anywhere; add pipeline requests and (by default) edit them; enter numbers (by default); post updates; delete own comments and updates. | Approve/close/send back/reopen/drop; set status to done, dropped or revise; move a closed item; change owner or helpers; change an existing date; archive or delete work; edit goals; edit other people's items (view only with comment); change type or quantity of approved work; set content stage Approved; set Published unless the stage is Approved; move approved or published content back; open the Executive dashboard. |
 
@@ -593,7 +594,8 @@ Additional rules found in the code (copied unless marked):
 - When approved work closes its linked request, or the daily escalation runs, the page sets a bypass flag (`S.permBypass`). On the server these are system actions inside the approve transaction or the server job; no bypass flag exists.
 - The Review queue shows approve buttons by role (`isOps()`: admin or ops) while the save checks `can('approve')`. Fixed: buttons use `Me.can.approve`, the same rule the server enforces.
 - Pinning updates, deleting updates and deleting comments: the server enforces admin for pinning and author-or-admin for deleting (Q24).
-- Linking: the server links a signed-in user to the team member with the same email (Q41). "Pick your name" is gone at launch (Q50); an admin sets a member's email in Team & permissions (F21).
+- Linking: the server links a signed-in user to the team member with the same email (Q41). "Pick your name" is gone at launch (Q50); an admin sets a member's email in Team & permissions (F21). There is no separate unlink: an admin changes or clears the email instead, and only admins may change an email; each change is written to history (Q52).
+- Remove from team / Reactivate (`ACT.mactive`, line 3100) is copied: it sets `active` and never deletes the member (Q52).
 
 ## 7. Risks
 
@@ -648,6 +650,12 @@ Fix: every write is a row-level `INSERT … ON CONFLICT DO UPDATE` of only the s
 **New ids break old links. Fixed by design.** Deep links `#item-it-…`, `#goal-gl-…`, `#request-rq-…` saved in emails or bookmarks, links inside text, and ids inside saved prefs point at the old ids. The web app resolves old links with `GET /api/legacy/:type/:legacyId` (Q45); the import maps the ids inside saved prefs.
 
 **Client-only permissions. Fixed by design.** The page warns: "Someone with edit access to the artifact and technical skills could still get around them". All checks run on the server. Existing data may still contain changes the rules forbid; the import keeps them as they are.
+
+**Removed members can still write. Fixed by design.** In the artifact "Remove from team" (`ACT.mactive`, line 3100) only sets `active: false`; a removed member who is already linked can still write. On our platform an inactive member cannot sign in or write: `requireUser` checks `active` on every request, so a valid session does not help, and `GET /api/me` reports the account as not usable (Q52).
+
+**Email takeover. Fixed by design.** With email-only linking, whoever controls a member's email gets that member's rights. Only admins may change or clear an email, emails are trimmed and unique without regard to case (CHECK and unique index on `lower(email)`, migration 004), and every change is written to history with who, old value and new value (Q52).
+
+**Dev login in production. Fixed by design.** The dev user switcher would let anyone act as any user. The server refuses to start when `NODE_ENV=production` and `DEV_AUTH=true`, and the seed creates dev users only when `DEV_AUTH=true` (Q52).
 
 **Secrets. Fixed by design.** The first admin's name and email are read from `FIRST_ADMIN_NAME` and `FIRST_ADMIN_EMAIL` in `.env` (listed without values in `.env.example`) and never written into code, migrations, seed files or git (Q4). The name-to-email mapping file `legacy/data/member-emails.csv` is not in git (Q51).
 
@@ -768,3 +776,5 @@ Fix: every write is a row-level `INSERT … ON CONFLICT DO UPDATE` of only the s
   - Decision: "Pick your name" is gone at launch; accounts link only by email. `POST /api/members/:id/link` is removed. The dev seed gives each dev user a team member with the same email. A signed-in user with no matching team member gets the message "No team member is linked to this email" and cannot write; `GET /api/me` still answers and says the account is unlinked. An admin can set a member's email in Team & permissions (F21).
 - Q51. What is the format of the name-to-email mapping file in `legacy/data/` (file name, columns, how names are matched: first name, full name or artifact member id)?
   - Decision: The file is `legacy/data/member-emails.csv` with the columns `legacy_id,name,email`. Match on `legacy_id` only; the `name` column is only for a human to check. The import stops with a clear list if two rows share an email, and reports unmatched members.
+- Q52. How does an admin unlink or remove a member with email-only linking?
+  - Decision: There is no unlink: `DELETE /api/members/:id/link` and "unlink account" are removed, because an unlink would just link again at the next sign-in. Instead an admin changes or clears the member's email (`PATCH /api/members/:id` with `email: string | null`). Emails are trimmed and compared case-insensitively, with a unique index on `lower(email)` and a CHECK that the email is trimmed (migration 004). Only admins may change an email, and every change is written to `record_history` (who, old value, new value). Removing a member copies the legacy "Remove from team" / "Reactivate" (`ACT.mactive`, line 3100): it sets `active: false`, members are never hard deleted, and `team_members` has no `deleted_at`/`deleted_by`. Security fix: an inactive member cannot sign in or write; the check runs on every request in `requireUser`, so a valid session does not help; `GET /api/me` reports the account as not usable, with every `can` false; history stays. The server refuses to start when `NODE_ENV=production` and `DEV_AUTH=true`. The dev seed runs only when `DEV_AUTH=true` and gives the dev users team members with roles Asha → admin, Manu → ops, Mira → member; a fourth dev user (admin with the manager flag) is added only when a test needs one. Built in slice 1.
