@@ -91,6 +91,11 @@ export const MeSchema = z.object({
 });
 export type Me = z.infer<typeof MeSchema>;
 
+// A person's saved view preferences, synced across devices (spec Q36). The server keeps the object as is;
+// its keys copy the legacy names (wpView, pjBy, gBrand, kord and so on). PUT replaces the whole object.
+export const PrefsSchema = z.object({ prefs: z.record(z.string(), z.unknown()) });
+export type Prefs = z.infer<typeof PrefsSchema>;
+
 // The names of the settings lists.
 export const ListNameSchema = z.enum([
   "brands",

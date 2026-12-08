@@ -1,6 +1,6 @@
 import multipart, { type MultipartFile } from "@fastify/multipart";
 import Fastify from "fastify";
-import type { FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyError, FastifyReply, FastifyRequest } from "fastify";
 import {
   ApproveReviewSchema,
   AttachmentUpdateSchema,
@@ -20,6 +20,7 @@ import {
   MemberUpdateSchema,
   MilestoneCreateSchema,
   MilestoneUpdateSchema,
+  PrefsSchema,
   SameAsYesterdaySchema,
   SendBackSchema,
   SubmitReviewSchema,
@@ -54,6 +55,7 @@ import {
 } from "./items";
 import { resolveMe } from "./me";
 import { listMembers, updateMember } from "./members";
+import { readPrefs, savePrefs } from "./prefs";
 import { readSettings } from "./settings";
 import { listUsers } from "./users";
 
@@ -80,6 +82,29 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     "/api/me",
     { preHandler: requireSignedIn(options.db, options.devAuth) },
     async (request) => resolveMe(options.db, request.user!),
+  );
+
+  // Returns the signed-in person's saved view preferences, or an empty object when there are none.
+  app.get("/api/me/prefs", { preHandler: requireUser(options.db, options.devAuth) }, async (request) =>
+    readPrefs(options.db, request.user!.id),
+  );
+
+  // Replaces the signed-in person's whole preferences object. The body may be at most 64 KB;
+  // a bigger one answers 400 with a JSON error instead of Fastify's 413.
+  app.put(
+    "/api/me/prefs",
+    {
+      preHandler: requireUser(options.db, options.devAuth),
+      bodyLimit: maximumPrefsBytes,
+      errorHandler: answerTooLargePrefsBody,
+    },
+    async (request, reply) => {
+      const body = PrefsSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return savePrefs(options.db, request.user!.id, body.data.prefs);
+    },
   );
 
   // Returns every setting: lists, templates, quarters, check-in, reminders, permissions and job times.
@@ -605,6 +630,9 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
 // The largest file an item accepts: 20 MB, as in the artifact.
 const maximumFileBytes = 20 * 1024 * 1024;
 
+// The largest preferences body accepted: 64 KB (slice 4 brief, decision 1).
+const maximumPrefsBytes = 64 * 1024;
+
 // The caller of an item write. requireUser has already made sure they are a linked, active member.
 function toActor(me: Me): Actor {
   return { memberId: me.memberId!, can: me.can, isAdmin: me.role === "admin" };
@@ -658,4 +686,12 @@ function describeInvalidInput(issues: { path: PropertyKey[]; message: string }[]
 // (compared without regard to capital letters, migration 004).
 function isDuplicateEmailError(error: unknown): boolean {
   return error instanceof Object && "constraint" in error && error.constraint === "team_members_email_lower_key";
+}
+
+// Answers a prefs body over the size limit with 400 and a JSON error; any other error keeps its own answer.
+function answerTooLargePrefsBody(error: FastifyError, _request: FastifyRequest, reply: FastifyReply) {
+  if (error.code === "FST_ERR_CTP_BODY_TOO_LARGE") {
+    return reply.code(400).send({ error: "The preferences are too large (at most 64 KB)." });
+  }
+  return reply.send(error);
 }
