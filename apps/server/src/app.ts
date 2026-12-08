@@ -4,6 +4,8 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import {
   ApproveReviewSchema,
   AttachmentUpdateSchema,
+  CheckinCreateSchema,
+  CheckinListQuerySchema,
   DateChangeSchema,
   DateRequestApproveSchema,
   DateRequestDeclineSchema,
@@ -18,6 +20,7 @@ import {
   MemberUpdateSchema,
   MilestoneCreateSchema,
   MilestoneUpdateSchema,
+  SameAsYesterdaySchema,
   SendBackSchema,
   SubmitReviewSchema,
   SubtaskCreateSchema,
@@ -30,6 +33,7 @@ import {
 } from "@platform/shared";
 import type { DbWithTransactions } from "./db";
 import { requireAdmin, requirePermission, requireSignedIn, requireUser } from "./auth";
+import { copyYesterdayCheckins, listCheckins, saveCheckins } from "./checkins";
 import type { FileStorage } from "./file-storage";
 import { addFile, addLink, checkFileUploadAllowed, findDownloadableFile, updateAttachment } from "./item-attachments";
 import { approveDateRequest, changeItemDate, declineDateRequest } from "./item-dates";
@@ -534,6 +538,36 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         .send(options.storage.open(file.storageKey));
     },
   );
+
+  // Lists every member's check-ins from one India day to another, both included (F6), for any linked member.
+  // Both days are required and at most 62 days apart. Entries of deleted items are left out.
+  app.get("/api/checkins", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const query = CheckinListQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
+    }
+    return listCheckins(options.db, query.data);
+  });
+
+  // Saves the caller's check-in for today, India time (F6, F7): 1 to 200 open projects and tasks, each under the
+  // owner rule (helpers are refused). All or nothing: the first refused entry is the answer and nothing is saved.
+  app.post("/api/checkins", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const body = CheckinCreateSchema.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+    }
+    return sendItemResult(reply, await saveCheckins(options.db, body.data, toActor(request.me!)), 200);
+  });
+
+  // Copies the caller's check-ins of the previous work day to today ("Same as yesterday"), skipping items checked in
+  // today and items that may not be checked in. No one is notified.
+  app.post("/api/checkins/same-as-yesterday", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const body = SameAsYesterdaySchema.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+    }
+    return copyYesterdayCheckins(options.db, toActor(request.me!));
+  });
 
   // Lists the history written since a moment, newest first, optionally by one member. Only items have
   // history text yet. The review queue's "Reviewed in the last 14 days" reads the approved and sent_back lines.
