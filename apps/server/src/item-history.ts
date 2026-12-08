@@ -1,7 +1,7 @@
 import type { HistoryEntry, HistoryFeedEntry, HistoryQuery } from "@platform/shared";
 import type { Db } from "./db";
 
-// The artifact's labels for status, priority and cadence values (legacy STATUS, PRIORITY, CADENCE).
+// The artifact's labels for status, priority, cadence and content stage values (legacy STATUS, PRIORITY, CADENCE, CSTAGE).
 const valueLabels: Record<string, Record<string, string>> = {
   status: {
     todo: "Assigned",
@@ -14,6 +14,14 @@ const valueLabels: Record<string, Record<string, string>> = {
   },
   priority: { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" },
   cadence: { daily: "Daily", weekly: "Weekly", monthly: "Monthly", quarterly: "Quarterly" },
+  cstage: {
+    planned: "Planned",
+    inprogress: "In progress",
+    submitted: "Submitted",
+    revise: "Revision required",
+    approved: "Approved",
+    published: "Published",
+  },
 };
 
 // The label of each item field in history text, as the artifact's drawer names it (legacy FLBL).
@@ -34,13 +42,25 @@ const fieldLabels: Record<string, string> = {
   estHours: "Estimate (hours)",
   desc: "Details",
   deliverables: "Deliverables",
+  contentType: "Content type",
+  channel: "Channel",
+  publishDate: "Publish date",
+  cstage: "Content stage",
+  publishedUrl: "Published link",
+  publishedOn: "Published on",
   actType: "Activity type",
   qty: "Quantity",
   status: "Status",
 };
 
 // The settings list that names the codes of each list-coded field.
-const listOfField: Record<string, string> = { type: "workTypes", brand: "brands", actType: "activityTypes" };
+const listOfField: Record<string, string> = {
+  type: "workTypes",
+  brand: "brands",
+  actType: "activityTypes",
+  contentType: "contentTypes",
+  channel: "channels",
+};
 
 // The names history text needs: team members by id, and list values by "list:code".
 type Names = { members: Map<number, string>; listValues: Map<string, string> };
@@ -99,31 +119,78 @@ async function readNames(db: Db): Promise<Names> {
 function describeHistoryRow(row: Record<string, unknown>, names: Names): string {
   if (row.legacy_text !== null) return String(row.legacy_text);
   if (row.action === "created") return "Created";
-  if (row.action !== "updated") return describeReviewOrDateAction(String(row.action), String(row.field), row.new_value);
+  if (row.action === "subtask_updated") return describeSubtaskChange(String(row.field), row.old_value, row.new_value, names);
+  if (row.action === "milestone_updated") return describeMilestoneChange(String(row.field), row.old_value, row.new_value);
+  if (row.action !== "updated") return describeListOrDateAction(String(row.action), String(row.field), row.new_value);
   const field = String(row.field);
   const label = fieldLabels[field] ?? field;
   if (field === "desc" || field === "deliverables") return `${label} edited`;
   return `${label}: ${formatValue(field, row.old_value, names)} → ${formatValue(field, row.new_value, names)}`;
 }
 
-// The details a date action keeps in new_value: the dates, the reason, and the note of a decline.
-type DateEvent = { from: string; to: string; reason: string; note?: string | null };
+// What a sub-task or milestone change keeps in old_value and new_value: which one, its text or name
+// at that moment, and the value of the changed field.
+type PartChange = { id: number; text?: string; name?: string; value: unknown };
 
-// Makes the artifact's text for a review or date action (legacy askreview, approve, sendback, dueChange,
-// date requests, drok, drno), for example "Revision required: Add the logo" or "Due moved … → …: reason".
-// Review actions keep the ask or note in new_value; date actions keep a DateEvent.
-function describeReviewOrDateAction(action: string, field: string, newValue: unknown): string {
+// Makes the artifact's text for a sub-task change (legacy subdone, subown, subdel), for example
+// "Sub-task done: Draft". The artifact wrote no line for a new text or due date, so those texts are ours.
+function describeSubtaskChange(field: string, oldValue: unknown, newValue: unknown, names: Names): string {
+  const before = oldValue as PartChange;
+  const after = newValue as PartChange;
+  if (field === "done") return `${after.value ? "Sub-task done" : "Sub-task reopened"}: ${after.text}`;
+  if (field === "deleted") return after.value ? `Sub-task removed: ${after.text}` : "Sub-task restored";
+  if (field === "owner") return `Sub-task owner: ${after.value === null ? "No owner" : (names.members.get(Number(after.value)) ?? "Someone")}`;
+  if (field === "text") return `Sub-task: ${before.value} → ${after.value}`;
+  return `Sub-task ${after.text} due: ${before.value ?? "—"} → ${after.value ?? "—"}`;
+}
+
+// Makes the artifact's text for a milestone change (legacy msdone, msdate, msdel), for example
+// "Milestone Go-live: 2026-12-01 → 2026-12-08". The artifact wrote no line for a new name, so that text is ours.
+function describeMilestoneChange(field: string, oldValue: unknown, newValue: unknown): string {
+  const before = oldValue as PartChange;
+  const after = newValue as PartChange;
+  if (field === "done") return `${after.value ? "Milestone done" : "Milestone reopened"}: ${after.name}`;
+  if (field === "deleted") return after.value ? `Milestone removed: ${after.name}` : "Milestone restored";
+  if (field === "name") return `Milestone: ${before.value} → ${after.value}`;
+  return `Milestone ${after.name}: ${before.value ?? "—"} → ${after.value ?? "—"}`;
+}
+
+// The details a date action keeps in new_value: the dates, the reason, the label of a milestone or publish
+// date (null for the due date; older lines have none), and the note of a decline.
+type DateEvent = { from: string; to: string; reason: string; label?: string | null; note?: string | null };
+
+// Makes the artifact's text for a sub-task, milestone, review or date action (legacy addSubs, msadd, tplapply,
+// tpldates, askreview, approve, sendback, dueChange, date requests, drok, drno), for example
+// "Revision required: Add the logo" or "Due moved … → …: reason". Review actions keep the ask or note
+// in new_value; date actions keep a DateEvent.
+function describeListOrDateAction(action: string, field: string, newValue: unknown): string {
+  if (action === "subtasks_added") return describeAddedSubtasks(newValue as { text: string }[]);
+  if (action === "subtasks_reordered") return "Sub-tasks re-ordered";
+  if (action === "milestone_added") return describeAddedMilestone(newValue as { name: string; date: string | null });
+  if (action === "template_applied") return `Template applied: ${(newValue as { name: string }).name}`;
+  if (action === "milestones_dated") return "Milestone dates set from the start date";
   if (action === "submitted") return withText("Sent for review", newValue);
   if (action === "approved") return withText("Approved", newValue);
   if (action === "sent_back") return withText("Revision required", newValue);
   const event = newValue as DateEvent;
-  const moved = field === "due" ? "Due" : "Publish date";
+  const label = event.label ?? (field === "due" ? null : "Publish date");
+  const moved = label ?? "Due";
   if (action === "date_changed") return `${moved} moved ${event.from} → ${event.to}: ${event.reason}`;
   if (action === "date_change_requested") {
-    return `${field === "due" ? "Due date" : "Publish date"} change requested: ${event.from} → ${event.to}: ${event.reason}`;
+    return `${label ?? "Due date"} change requested: ${event.from} → ${event.to}: ${event.reason}`;
   }
   if (action === "date_request_approved") return `${moved} moved ${event.from} → ${event.to} (request approved): ${event.reason}`;
   return withText(`Date change to ${event.to} declined`, event.note ?? null);
+}
+
+// The artifact's text for added sub-tasks: "Sub-task added: <text>" for one, "<n> sub-tasks added" for more.
+function describeAddedSubtasks(added: { text: string }[]): string {
+  return added.length === 1 ? `Sub-task added: ${added[0].text}` : `${added.length} sub-tasks added`;
+}
+
+// The artifact's text for an added milestone: "Milestone added: <name>", with " (<date>)" when it has a date.
+function describeAddedMilestone(milestone: { name: string; date: string | null }): string {
+  return `Milestone added: ${milestone.name}${milestone.date ? ` (${milestone.date})` : ""}`;
 }
 
 // Adds ": <text>" after a history label when there is text.

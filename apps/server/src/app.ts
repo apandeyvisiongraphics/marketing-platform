@@ -12,8 +12,13 @@ import {
   LegacyLookupParamsSchema,
   MemberListQuerySchema,
   MemberUpdateSchema,
+  MilestoneCreateSchema,
+  MilestoneUpdateSchema,
   SendBackSchema,
   SubmitReviewSchema,
+  SubtaskCreateSchema,
+  SubtaskOrderSchema,
+  SubtaskUpdateSchema,
   type LegacyLookup,
   type Me,
 } from "@platform/shared";
@@ -21,7 +26,9 @@ import type { DbWithTransactions } from "./db";
 import { requireAdmin, requirePermission, requireSignedIn, requireUser } from "./auth";
 import { approveDateRequest, changeItemDate, declineDateRequest } from "./item-dates";
 import { readItemHistoryFeed } from "./item-history";
+import { addMilestones, updateMilestone } from "./item-milestones";
 import { approveItem, sendItemBack, submitItemForReview } from "./item-review";
+import { addSubtasks, reorderSubtasks, updateSubtask } from "./item-subtasks";
 import {
   createItem,
   findItemDetail,
@@ -223,8 +230,8 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean }) 
     },
   );
 
-  // Moves an existing due or publish date with a reason (F19), under the owner rule. With `dates` the date
-  // moves at once (applied: true); without it a request is stored for an approver (applied: false).
+  // Moves an existing due, publish or milestone date with a reason (F19), under the owner rule. With `dates`
+  // the date moves at once (applied: true); without it a request is stored for an approver (applied: false).
   app.post<{ Params: { id: string } }>(
     "/api/items/:id/date-change",
     { preHandler: requireUser(options.db, options.devAuth) },
@@ -273,6 +280,96 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean }) 
         return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
       }
       return sendItemResult(reply, await declineDateRequest(options.db, id, body.data.note ?? "", toActor(request.me!)), 200);
+    },
+  );
+
+  // Adds sub-tasks at the end of an item's list (F12), under the owner rule.
+  app.post<{ Params: { id: string } }>(
+    "/api/items/:id/subtasks",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const body = SubtaskCreateSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await addSubtasks(options.db, id, body.data.texts, toActor(request.me!)), 201);
+    },
+  );
+
+  // Puts an item's sub-tasks in a new order (F12), under the owner rule. The body lists every sub-task once.
+  app.put<{ Params: { id: string } }>(
+    "/api/items/:id/subtasks/order",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const body = SubtaskOrderSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await reorderSubtasks(options.db, id, body.data.ids, toActor(request.me!)), 200);
+    },
+  );
+
+  // Changes only the sent fields of one sub-task (F12): text, done, owner, due, or deleted (remove or restore),
+  // under the owner rule. A new owner is told.
+  app.patch<{ Params: { id: string; subtaskId: string } }>(
+    "/api/items/:id/subtasks/:subtaskId",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      const subtaskId = readRecordId(request.params.subtaskId);
+      if (id === null || subtaskId === null) {
+        return reply.code(400).send({ error: "The item and sub-task ids must be whole numbers." });
+      }
+      const changes = SubtaskUpdateSchema.safeParse(request.body);
+      if (!changes.success) {
+        return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
+      }
+      return sendItemResult(reply, await updateSubtask(options.db, id, subtaskId, changes.data, toActor(request.me!)), 200);
+    },
+  );
+
+  // Adds milestones to a project (F11), under the owner rule: one named milestone, a template's milestones
+  // next to the existing ones, or dates for the undated ones counted from the start.
+  app.post<{ Params: { id: string } }>(
+    "/api/items/:id/milestones",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const body = MilestoneCreateSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await addMilestones(options.db, id, body.data, toActor(request.me!)), 201);
+    },
+  );
+
+  // Changes only the sent fields of one milestone (F11): name, done, deleted (remove or restore), or date,
+  // under the owner rule. A set date moves here only with `dates`.
+  app.patch<{ Params: { id: string; milestoneId: string } }>(
+    "/api/items/:id/milestones/:milestoneId",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      const milestoneId = readRecordId(request.params.milestoneId);
+      if (id === null || milestoneId === null) {
+        return reply.code(400).send({ error: "The item and milestone ids must be whole numbers." });
+      }
+      const changes = MilestoneUpdateSchema.safeParse(request.body);
+      if (!changes.success) {
+        return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
+      }
+      return sendItemResult(reply, await updateMilestone(options.db, id, milestoneId, changes.data, toActor(request.me!)), 200);
     },
   );
 
