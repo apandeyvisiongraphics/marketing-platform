@@ -418,8 +418,9 @@ export const ItemCreateSchema = z.strictObject({
 export type ItemCreate = z.infer<typeof ItemCreateSchema>;
 
 // The body of PATCH /api/items/:id: only the sent fields change.
-// Fields of later slices (kind, archive, DEMO) are refused until built.
 // blockWho is the team member who can clear the blocker (F26); dependsOn lists every item this one waits on (F27).
+// The ⋯ menu (F28): kind turns a one-off task into a project or back (never a routine), archived needs `delete`,
+// and demo (the DEMO / placeholder label) is admin only.
 export const ItemUpdateSchema = z.strictObject({
   title: TitleSchema.optional(),
   owner: RecordIdSchema.nullable().optional(),
@@ -451,8 +452,31 @@ export const ItemUpdateSchema = z.strictObject({
   blockDept: ShortTextSchema.nullable().optional(),
   blockEta: DaySchema.nullable().optional(),
   dependsOn: z.array(RecordIdSchema).max(100, "An item can wait on at most 100 items.").optional(),
+  kind: ItemKindSchema.optional(),
+  archived: z.boolean().optional(),
+  demo: z.boolean().optional(),
 });
 export type ItemUpdate = z.infer<typeof ItemUpdateSchema>;
+
+// The body of POST /api/items/:id/duplicate (F28): nothing to send. The answer is the new copy, an ItemDetail.
+export const ItemDuplicateSchema = z.strictObject({});
+
+// One record in the trash (F28): deleted in the last 30 days and not purged yet. Only items can be deleted
+// until requests and goals come (slices 5 and 6), so `type` is "items". `at` and `by` say when and by whom.
+export const TrashEntrySchema = z.object({
+  type: z.literal("items"),
+  id: z.number().int(),
+  title: z.string(),
+  at: TimestampSchema,
+  by: z.number().int(),
+});
+export type TrashEntry = z.infer<typeof TrashEntrySchema>;
+
+// The body of POST /api/trash/:type/:id/restore (F28): nothing to send.
+export const TrashRestoreSchema = z.strictObject({});
+
+// The answer of DELETE /api/items/:id (moved to the trash) and POST /api/trash/:type/:id/restore.
+export type OkResult = { ok: true };
 
 // The text of a sub-task: required, at most 200 characters like other short item text (spec Q57).
 const SubtaskTextSchema = z
