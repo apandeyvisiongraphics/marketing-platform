@@ -13,3 +13,10 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-08 | Dates inside history and notification text. | YYYY-MM-DD, not legacy "Dec 30". | Stored text can't follow the reader's year; 2a history already uses this. |
 | 2026-12-08 | Approve moves a linked request to Delivered. | Skipped until requests exist (slice 5). | No requests table yet. |
 | 2026-12-08 | Milestone date changes. | Left for 2c, which adds milestones. | No milestones table yet. |
+| 2026-12-08 | The 2b e2e draft read `GET /api/notifications` and `GET /api/comments`, which come with the Inbox and comments (slice 7). Build them now? | No. The e2e tests check what is on screen and on the item; the 2b notifications and the "Review: <note>" comment are checked by the server tests until slice 7. | Keeps 2b to its slice; the server tests already cover these writes. |
+| 2026-12-08 | Show "Moved later" / "Moved earlier" text next to a moved due date? | No. Copy legacy: the "Due date changes" rows are tinted light red or green, with no extra text and no marker on cards. | Legacy cards never showed the marker (the card override replaces it). |
+| 2026-12-08 | Where does a send-back note show before comments have a screen? | As "Review: <note>" in the drawer's Review section while the item is in Revision required. | Legacy shows it only as a Discussion comment; comments have no screen until slice 7, when this line goes. |
+| 2026-12-08 | Who sees Approve & close and Send back on the review queue? | People with the `approve` permission. | Spec section 6 replaces legacy's role check with the permission. |
+| 2026-12-08 | Text when declining a publish-date request. | "<title> keeps its publish date <date>." | Legacy says "stays due" for publish dates too, which is wrong. |
+| 2026-12-08 | Which rows go in "Reviewed in the last 14 days"? | Each item's newest approval or send-back, newest first, not archived. | Q34 fixes legacy leaving out sent-back items. |
+| 2026-12-08 | Undo after approving on the queue. | Not yet. | Undo arrives in 2e. |
