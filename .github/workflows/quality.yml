@@ -1,0 +1,67 @@
+name: Quality
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  comments:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/check-comments.mjs
+
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: marketing
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Create the .env file for the test run (test values only)
+        run: |
+          printf '%s\n' \
+            'DATABASE_URL=postgres://app:app@localhost:5432/marketing' \
+            'PORT=3001' \
+            'DEV_AUTH=true' \
+            'FIRST_ADMIN_NAME=CI Admin' \
+            'FIRST_ADMIN_EMAIL=ci-admin@example.com' > .env
+      - name: Migrations are safe to run twice
+        run: bash scripts/check-migrations.sh
+      - run: pnpm seed
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Start the app and wait until it answers
+        run: |
+          pnpm dev > dev.log 2>&1 &
+          curl --retry 30 --retry-delay 2 --retry-connrefused --fail http://localhost:3001/api/health
+          curl --retry 30 --retry-delay 2 --retry-connrefused --fail http://localhost:5173
+      - run: pnpm e2e
+      - name: Keep the reports when something fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            playwright-report
+            test-results
+            dev.log
