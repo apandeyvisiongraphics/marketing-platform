@@ -234,6 +234,17 @@ describe("POST /api/items/:id/duplicate", () => {
     expect(await countRows("notifications", "ref_id", [copy.id])).toBe(0);
   });
 
+  // A title of 200 characters is shortened, so the copy's title keeps the 200 character limit (Q57).
+  it("shortens a long title so the copy keeps 200 characters", async () => {
+    const title = "x".repeat(190) + "0123456789";
+    const id = await createOwnTask(title);
+    const response = await requestAs(team.member.user, "POST", `/api/items/${id}/duplicate`, {});
+    expect(response.statusCode).toBe(201);
+    expect(response.json().title).toBe(`${"x".repeat(190)}012 (copy)`);
+    expect(response.json().title).toHaveLength(200);
+    expect((await readItem(id)).title).toBe(title);
+  });
+
   // A task without a content type keeps no content stage; ops may duplicate someone else's work (editOthers).
   it("leaves the content stage empty without a content type and lets ops duplicate", async () => {
     const id = await createOwnTask();
