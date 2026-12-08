@@ -26,8 +26,8 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 
 | Part | Features | Branch | PR | Status | Notes |
 |---|---|---|---|---|---|
-| 4-1 Prefs, filters, sort, brand | F29 | feat/prefs-filters | | IN PROGRESS | Checks green; PR open. |
-| 4-2 Routine log and Checklist | F8 | feat/routine-log | | TODO | |
+| 4-1 Prefs, filters, sort, brand | F29 | feat/prefs-filters | #20 | MERGED | Auto-merged on 2026-12-08: CI green, no sensitive files. |
+| 4-2 Routine log and Checklist | F8 | feat/routine-log | | IN PROGRESS | |
 | 4-3 Kanban board and cards | F9, F10 | feat/kanban | | TODO | |
 | 4-4 Card and Kanban check-in | F7 | feat/card-checkin | | TODO | |
 | 4-5 Timeline, Scorecard, stats | F10 | feat/timeline | | TODO | |
