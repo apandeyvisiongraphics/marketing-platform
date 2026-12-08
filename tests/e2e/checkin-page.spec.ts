@@ -93,9 +93,14 @@ function rowLights(page: Page, title: string) {
   return page.getByRole("group", { name: `Status for ${title}`, exact: true });
 }
 
-// The comment box of one row in "Your check-in": the first text box after the row's light group.
+// The comment box of one row in "Your check-in", labelled "Comment for <title>".
 function rowComment(page: Page, title: string) {
-  return page.getByRole("listitem").filter({ has: rowLights(page, title) }).getByRole("textbox");
+  return page.getByRole("textbox", { name: `Comment for ${title}`, exact: true });
+}
+
+// The pop-up that today's grid cell opens, named "<short title> · <d-Mon> (today)".
+function todayPopup(page: Page) {
+  return page.getByRole("dialog", { name: /\(today\)$/ });
 }
 
 // The toast showing the given text.
@@ -147,9 +152,12 @@ test.describe("Your check-in on the Daily check-in page (F6)", () => {
     await addHelpers(request, item.id, [await findMemberId(request, mira.memberName)]);
     await openCheckinPage(page, mira.userName);
 
-    const row = page.getByRole("listitem").filter({ hasText: item.title }).filter({ hasText: "Only the owner can check in." });
-    await expect(row).toBeVisible();
+    // The row has no container role, so the test checks the link, the missing controls and the message separately.
+    const yourCheckin = page.getByRole("region", { name: "Your check-in" });
+    await expect(yourCheckin.getByRole("link", { name: item.title, exact: true })).toBeVisible();
+    await expect(yourCheckin).toContainText("Only the owner can check in.");
     await expect(rowLights(page, item.title)).toHaveCount(0);
+    await expect(rowComment(page, item.title)).toHaveCount(0);
   });
 });
 
@@ -160,8 +168,8 @@ test.describe("The status history grid (F7)", () => {
     await openCheckinPage(page, mira.userName);
 
     await todayCell(page, item.title).click();
-    await page.getByRole("button", { name: "Yellow", exact: true }).click();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await todayPopup(page).getByRole("button", { name: "Yellow", exact: true }).click();
+    await todayPopup(page).getByRole("button", { name: "Save", exact: true }).click();
     await expect(toast(page, "Add a one-line reason.")).toBeVisible();
   });
 
@@ -171,12 +179,13 @@ test.describe("The status history grid (F7)", () => {
     await openCheckinPage(page, mira.userName);
 
     await todayCell(page, item.title).click();
-    await page.getByRole("button", { name: "Yellow", exact: true }).click();
-    await page.getByPlaceholder("Why at risk? (required)").fill("Copy still in review");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await todayPopup(page).getByRole("button", { name: "Yellow", exact: true }).click();
+    await todayPopup(page).getByPlaceholder("Why at risk? (required)").fill("Copy still in review");
+    await todayPopup(page).getByRole("button", { name: "Save", exact: true }).click();
 
     await expect(toast(page, `${item.title}: At risk today`)).toBeVisible();
-    await expect(todayCell(page, item.title)).toContainText(/At risk/i);
+    // The cell is a colour with the tooltip "<Mon D>: <Label>"; its accessible name does not carry the light.
+    await expect(todayCell(page, item.title)).toHaveAttribute("title", /: At risk$/);
   });
 
   test("Same as yesterday shows how many items it would copy, and is disabled at zero", async ({ page, request }) => {
