@@ -20,4 +20,17 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 | 3-1 Check-in data, drawer update, menu badge | F6/F7 write path, F58 badge | feat/checkins | #16 | MERGED | Merged on 2026-12-08 at the person's request. |
 | 3-2 Daily check-in page | F6, F7 grid/phone/same as yesterday | feat/checkin-page | #17 | MERGED | Auto-merged on 2026-12-08: CI green, no sensitive files. |
 | 3-x Undo of a check-in | F7 undo | | | BLOCKED | Spec names no route or field for it (see DECISIONS). |
-| 3-y Card and Kanban check-in | F7 | | | TODO | Slice 4 (cards and Kanban). |
+| 3-y Card and Kanban check-in | F7 | | | TODO | Moved to 4-4. |
+
+## Slice 4: work plan and projects
+
+| Part | Features | Branch | PR | Status | Notes |
+|---|---|---|---|---|---|
+| 4-1 Prefs, filters, sort, brand | F29 | feat/prefs-filters | | IN PROGRESS | |
+| 4-2 Routine log and Checklist | F8 | feat/routine-log | | TODO | |
+| 4-3 Kanban board and cards | F9, F10 | feat/kanban | | TODO | |
+| 4-4 Card and Kanban check-in | F7 | feat/card-checkin | | TODO | |
+| 4-5 Timeline, Scorecard, stats | F10 | feat/timeline | | TODO | |
+| 4-6 Bulk edit | F30 | feat/bulk-edit | | TODO | |
+| 4-7 My work and weekly sheet | F24, F58 | feat/my-work | | TODO | |
+| 4-x Undo of non-status moves, routine ticks, bulk edits | F48 | | | BLOCKED | Spec names no field (see DECISIONS). |
