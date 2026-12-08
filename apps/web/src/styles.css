@@ -443,3 +443,9 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
   .checkin-phone-row a { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; color: inherit; text-decoration: none; }
   .checkin-phone-row .checkin-gyr button { min-height: 44px; }
 }
+/* Top-bar brand note, the page toolbar with the view buttons and filters, and the sortable List headers
+   ("gtop-n", "tb" and "tbl th button", legacy lines 731, 300 and 420). */
+.top-bar-note { color: var(--ink-3); }
+.toolbar { margin-bottom: 10px; }
+.filter-bar input[type="search"] { padding: 3px 8px; font-size: 12.5px; }
+.sort-button { border: 0; background: none; padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; }
