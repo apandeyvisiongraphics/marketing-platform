@@ -304,6 +304,20 @@ describe("POST /api/items/:id/files", () => {
     expect(await countAttachmentRows(id)).toBe(0);
   });
 
+  // The file name is saved without spaces around it, and a name over 255 characters is refused.
+  it("trims the file name and refuses one over 255 characters", async () => {
+    const id = await createOwnTask();
+    const trimmed = await uploadAs(team.member.user, id, [{ field: "file", filename: "  brief.pdf  ", type: "application/pdf", content: "a" }]);
+    expect(trimmed.json().name).toBe("brief.pdf");
+    const longest = `${"n".repeat(251)}.pdf`;
+    const accepted = await uploadAs(team.member.user, id, [{ field: "file", filename: ` ${longest} `, type: "application/pdf", content: "a" }]);
+    expect(accepted.json().name).toBe(longest);
+    const tooLong = await uploadAs(team.member.user, id, [{ field: "file", filename: `n${longest}`, type: "application/pdf", content: "a" }]);
+    expect(tooLong.statusCode).toBe(400);
+    expect(tooLong.json()).toEqual({ error: "Shorten the file name to 255 characters or fewer." });
+    expect(await countAttachmentRows(id)).toBe(2);
+  });
+
   // A body that is not multipart form data is refused.
   it("refuses a JSON body with 400", async () => {
     const id = await createOwnTask();

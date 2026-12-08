@@ -401,7 +401,8 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
   );
 
   // Uploads one file to an item (F25), under the owner rule: multipart form data with the file in the field
-  // named "file", up to 20 MB. The whole file is read first, so a file that is too large stores nothing.
+  // named "file", up to 20 MB, with a name of at most 255 characters. The whole file is read first, so a file
+  // that is too large stores nothing.
   app.post<{ Params: { id: string } }>(
     "/api/items/:id/files",
     { preHandler: requireUser(options.db, options.devAuth) },
@@ -411,8 +412,12 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         return reply.code(400).send({ error: "The item id must be a whole number." });
       }
       const part = await readUploadedFilePart(request);
-      if (!part || part.fieldname !== "file" || part.filename.trim() === "") {
+      const name = part?.filename.trim();
+      if (!part || part.fieldname !== "file" || !name) {
         return reply.code(400).send({ error: "Choose a file to upload." });
+      }
+      if (name.length > 255) {
+        return reply.code(400).send({ error: "Shorten the file name to 255 characters or fewer." });
       }
       let content: Buffer;
       try {
@@ -423,7 +428,7 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         }
         throw error;
       }
-      const file = { name: part.filename.trim(), type: part.mimetype, content };
+      const file = { name, type: part.mimetype, content };
       return sendItemResult(reply, await addFile(options.db, options.storage, id, file, toActor(request.me!)), 201);
     },
   );
