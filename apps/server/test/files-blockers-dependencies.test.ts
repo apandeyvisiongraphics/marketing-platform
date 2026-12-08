@@ -346,6 +346,21 @@ describe("POST /api/items/:id/files", () => {
   });
 });
 
+describe("attachments legacy_id", () => {
+  // The artifact copies a request's link keys onto the item it becomes, so one old id may appear on an item and on
+  // a request, but only once on the same record (migration 012).
+  it("allows the same old id on two records and refuses it twice on one", async () => {
+    const id = await createOwnTask();
+    const insertLink = `INSERT INTO attachments (legacy_id, record_type, record_id, kind, url, created_by)
+                        VALUES ('lk-1', $1, $2, 'link', 'https://example.com', $3)`;
+    await client.query(insertLink, ["items", id, team.member.member]);
+    await client.query(insertLink, ["requests", 1, team.member.member]);
+    await expect(client.query(insertLink, ["items", id, team.member.member])).rejects.toMatchObject({
+      constraint: "attachments_legacy_id_per_record_key",
+    });
+  });
+});
+
 describe("PATCH /api/attachments/:attachmentId", () => {
   // Removal only marks the link deleted: it leaves the list and the count, and can be restored, with the artifact's lines.
   it("removes and restores a link", async () => {
