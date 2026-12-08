@@ -205,7 +205,7 @@ select, input[type="email"], input[type="text"], input[type="date"], input[type=
 .quick-dates button:hover { background: var(--accent-soft); color: var(--accent); }
 /* A date change or request, green when earlier and red when later ("dc-row", lines 189-192). */
 .date-change-row { border-left: 4px solid var(--line); padding: 6px 10px; font-size: 12.5px; background: var(--surface); }
-.date-change-row.earlier { border-left-color: #8ac202; background: color-mix(in srgb, #8ac202 8%, var(--surface)); }
+.date-change-row.earlier { border-left-color: var(--ok-bar); background: color-mix(in srgb, var(--ok-bar) 8%, var(--surface)); }
 .date-change-row.later { border-left-color: #d46a6a; background: color-mix(in srgb, #d46a6a 8%, var(--surface)); }
 .date-change-row span { color: var(--ink-2); }
 .date-change-actions { margin-top: 6px; }
