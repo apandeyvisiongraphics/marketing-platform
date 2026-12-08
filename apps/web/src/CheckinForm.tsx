@@ -34,7 +34,7 @@ export function CheckinForm({
   checkins: Checkin[];
   members: Member[];
   checkinSettings: Settings["checkin"];
-  onSaved: () => void;
+  onSaved: (savedItems: Item[]) => void;
   showToast: (message: string) => void;
 }) {
   const myMemberId = me.memberId!;
@@ -85,11 +85,11 @@ export function CheckinForm({
     setError("");
     setSubmitting(true);
     try {
-      if (changed.length > 0) await createCheckins(me.user.id, { entries: changed });
+      const result = changed.length > 0 ? await createCheckins(me.user.id, { entries: changed }) : null;
       const left = editableItems.length - picked.length;
       showToast(`Check-in saved for ${pluralize(picked.length, "item")}${left ? `. ${left} still need a status.` : "."}`);
       setDrafts({});
-      if (changed.length > 0) onSaved();
+      if (result) onSaved(result.items);
     } catch (submitError) {
       setError((submitError as Error).message);
     }

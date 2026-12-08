@@ -122,11 +122,18 @@ export function CheckinPage({
     reloadRef.current();
   }
 
+  // Puts the items a check-in answer returned on the page at once, so today's light shows before the next load.
+  function showSavedItems(savedItems: Item[]) {
+    const savedById = new Map(savedItems.map((saved) => [saved.id, saved]));
+    setItems((current) => (current ?? []).map((item) => savedById.get(item.id) ?? item));
+  }
+
   // Saves today's light of one item from the grid pop-up or a phone card (legacy ckSet, line 5327) and shows
   // "<title>: <Label> today". For Blocked the reason is also the blocker. A refusal shows in the toast.
   async function saveTodayLight(item: Item, health: Health, reason: string): Promise<void> {
     try {
-      await createCheckins(userId, { entries: [{ itemId: item.id, h: health, note: reason, ...(health === "blocked" && { blocker: reason }) }] });
+      const result = await createCheckins(userId, { entries: [{ itemId: item.id, h: health, note: reason, ...(health === "blocked" && { blocker: reason }) }] });
+      showSavedItems(result.items);
       showToast(`${item.title}: ${healthLabels[health]} today`);
       reloadRef.current();
     } catch (error) {
@@ -226,7 +233,10 @@ export function CheckinPage({
           checkins={checkins}
           members={members}
           checkinSettings={settings.checkin}
-          onSaved={() => reloadRef.current()}
+          onSaved={(savedItems) => {
+            showSavedItems(savedItems);
+            reloadRef.current();
+          }}
           showToast={showToast}
         />
         <section className="panel" aria-label="Today across all projects and tasks">
