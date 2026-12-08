@@ -141,14 +141,6 @@ export function ReviewQueuePage({
     onCloseItem();
   }
 
-  // Takes an item the drawer moved to the trash out of the queue and closes the drawer.
-  // A load already on its way was asked for before the deletion, so its answer is ignored.
-  function removeDeletedItem(deletedId: number) {
-    newestLoad.current++;
-    setItems((current) => (current ?? []).filter((item) => item.id !== deletedId));
-    onCloseItem();
-  }
-
   // Shows a message in the toast, with Undo when the drawer passes a way to take the change back.
   function showToast(message: string, undo?: () => void) {
     setToast({ message, undo });
