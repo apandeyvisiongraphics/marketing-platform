@@ -11,4 +11,4 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 | 2c Milestones, sub-tasks and content | F11, F12, F33, template picker | feat/milestones-subtasks-content | #10 | MERGED | Merged on 2026-12-08 at the person's request after their review of migration 010. |
 | 2d Files, blockers and dependencies | F25, F26, F27 | feat/files-blockers-dependencies | #11 | MERGED | Merged on 2026-12-08 at the person's request. |
 | 2e-1 Item menu, soft delete and trash | F28 | feat/item-menu | #13 | MERGED | Merged on 2026-12-08 at the person's request (migration 013 reviewed). |
-| 2e-2 Guarded undo | F48 | feat/undo | | IN PROGRESS | Review fixes in progress. |
+| 2e-2 Guarded undo | F48 | feat/undo | | IN PROGRESS | All checks pass locally; PR open, waiting for CI. |
