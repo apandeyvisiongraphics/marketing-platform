@@ -106,7 +106,7 @@ export function isCheckedInToday(item: Item): boolean {
 }
 
 // Gives the "YYYY-MM-DD" day that many days after a day (before it when negative).
-export function addDays(day: string, days: number): string {
+function addDays(day: string, days: number): string {
   const [year, month, date] = day.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, date + days)).toISOString().slice(0, 10);
 }

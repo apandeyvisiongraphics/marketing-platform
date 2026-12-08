@@ -138,7 +138,7 @@ export function CheckinPage({
   async function copyYesterday(): Promise<void> {
     try {
       const result = await copyYesterdayCheckins(userId);
-      showToast(`Copied yesterday for ${result.saved.length} item${result.saved.length === 1 ? "" : "s"}.`);
+      showToast(`Copied yesterday for ${pluralize(result.saved.length, "item")}.`);
       reloadRef.current();
     } catch (error) {
       showToast((error as Error).message);
@@ -151,12 +151,15 @@ export function CheckinPage({
   }
 
   const today = findIndiaDay();
-  const dueLabel = settings ? formatDueTime(settings.checkin.due) : "";
   const header = (
     <PageHeader
       kicker={`${formatLongDay(today)} · India time`}
       title="Daily check-in"
-      subtitle={`Every work day, each person checks in on their own projects and one-off tasks by ${dueLabel || "6:00 PM"} India time. A comment is required for At risk, Blocked and Late.`}
+      subtitle={
+        settings
+          ? `Every work day, each person checks in on their own projects and one-off tasks by ${formatDueTime(settings.checkin.due)} India time. A comment is required for At risk, Blocked and Late.`
+          : undefined
+      }
     />
   );
   if (!items || !checkins || !members || !settings) {
@@ -176,6 +179,7 @@ export function CheckinPage({
 
   const active = items.filter(needsCheckin);
   const myItems = active.filter((item) => item.owner === myMemberId || item.helpers.includes(myMemberId)).sort(compareCheckinItems);
+  const dueLabel = formatDueTime(settings.checkin.due);
   const previousWorkDay = findPreviousWorkDay(today, settings.checkin.days);
   const sameAsYesterdayCount = active.filter(
     (item) => canEditItem(item, me) && !isCheckedInToday(item) && findDayLight(item, previousWorkDay, checkins) !== null,

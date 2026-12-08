@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type MouseEvent } from "react";
+import { Fragment, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { Checkin, Health, Item, Me, Member, Settings } from "@platform/shared";
 import { compareCheckinItems, dayStatusLabels, findDayLight, findTodayStatus, shortenTitle, type DayStatus } from "./checkinStatus";
 import { CheckinTodayPopup, isLightPressed, todayLights } from "./CheckinTodayPopup";
@@ -51,7 +51,7 @@ function storeChoice(key: string, value: string) {
 }
 
 // The open pop-up: the item, the cell or button it opens under, and the light a phone button picked first.
-type OpenPopup = { item: Item; anchor: DOMRect; startLight: Health | null };
+type OpenPopup = { item: Item; opener: HTMLElement; startLight: Health | null };
 
 // The "Daily status history" grid of the check-in page (legacy line 2532 and the Traction grid, line 5321): the last
 // 10, 20 or 30 work days per open project or task, with the Show and Status today filters (kept on this device),
@@ -120,8 +120,14 @@ export function CheckinHistoryGrid({
   }
 
   // Opens the pop-up under the clicked cell or phone button.
-  function openPopupFor(item: Item, element: Element, startLight: Health | null) {
-    setOpenPopup({ item, anchor: element.getBoundingClientRect(), startLight });
+  function openPopupFor(item: Item, element: HTMLElement, startLight: Health | null) {
+    setOpenPopup({ item, opener: element, startLight });
+  }
+
+  // Closes the pop-up and gives focus back to the cell or phone button that opened it.
+  function closePopup() {
+    openPopup?.opener.focus();
+    setOpenPopup(null);
   }
 
   // Opens today's cell pop-up with Enter or Space, as a button does.
@@ -131,10 +137,12 @@ export function CheckinHistoryGrid({
     openPopupFor(item, event.currentTarget, null);
   }
 
-  // A phone card button: Green saves at once, Yellow and Red open the pop-up with that light picked.
+  // A phone card button: Green saves at once (nothing to send when today is already On track),
+  // Yellow and Red open the pop-up with that light picked.
   function pickPhoneLight(event: MouseEvent<HTMLButtonElement>, item: Item, health: Health) {
-    if (health === "on") onSaveTodayLight(item, "on", "");
-    else openPopupFor(item, event.currentTarget, health);
+    if (health === "on") {
+      if (findTodayStatus(item, checkinSettings) !== "on") onSaveTodayLight(item, "on", "");
+    } else openPopupFor(item, event.currentTarget, health);
   }
 
   // Gives the day the item was made in India, so earlier days show "Before tracking started".
@@ -155,18 +163,26 @@ export function CheckinHistoryGrid({
   function renderCell(item: Item, day: string) {
     const status: DayStatus = day === today ? findTodayStatus(item, checkinSettings) : (findDayLight(item, day, checkins) ?? (day < findCreatedDay(item) ? "na" : "miss"));
     const title = `${formatDay(day)}: ${status === "na" ? "Before tracking started" : dayStatusLabels[status]}`;
-    if (day !== today || status === "na" || !canEditItem(item, me)) return <span key={day} className={`checkin-cell c-${status}`} title={title} />;
+    if (day !== today || status === "na" || !canEditItem(item, me)) {
+      return <span key={day} className={`checkin-cell c-${status}`} title={title} role="img" aria-label={title} />;
+    }
+    const descriptionId = `checkin-today-${item.id}`;
     return (
-      <span
-        key={day}
-        className={`checkin-cell c-${status} settable`}
-        title={title}
-        role="button"
-        tabIndex={0}
-        aria-label={`${item.title}. Click to set.`}
-        onClick={(event) => openPopupFor(item, event.currentTarget, null)}
-        onKeyDown={(event) => openPopupByKey(event, item)}
-      />
+      <Fragment key={day}>
+        <span
+          className={`checkin-cell c-${status} settable`}
+          title={title}
+          role="button"
+          tabIndex={0}
+          aria-label={`${item.title}. Click to set.`}
+          aria-describedby={descriptionId}
+          onClick={(event) => openPopupFor(item, event.currentTarget, null)}
+          onKeyDown={(event) => openPopupByKey(event, item)}
+        />
+        <span id={descriptionId} hidden>
+          {title}
+        </span>
+      </Fragment>
     );
   }
 
@@ -260,20 +276,23 @@ export function CheckinHistoryGrid({
                   return (
                     <div key={item.id} className="checkin-phone-row">
                       <a href={`#item-${item.id}`}>{item.title}</a>
-                      <div className="checkin-gyr" role="group" aria-label={`Today for ${item.title}`}>
-                        {todayLights.map(({ health, label }) => (
-                          <button
-                            key={health}
-                            type="button"
-                            data-health={health}
-                            aria-pressed={isLightPressed(health, status)}
-                            disabled={!canEditItem(item, me)}
-                            onClick={(event) => pickPhoneLight(event, item, health)}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
+                      {canEditItem(item, me) ? (
+                        <div className="checkin-gyr" role="group" aria-label={`Today for ${item.title}`}>
+                          {todayLights.map(({ health, label }) => (
+                            <button
+                              key={health}
+                              type="button"
+                              data-health={health}
+                              aria-pressed={isLightPressed(health, status)}
+                              onClick={(event) => pickPhoneLight(event, item, health)}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="muted">Only the owner can check in.</p>
+                      )}
                     </div>
                   );
                 })}
@@ -284,11 +303,11 @@ export function CheckinHistoryGrid({
       {openPopup && (
         <CheckinTodayPopup
           item={openPopup.item}
-          anchor={openPopup.anchor}
+          anchor={openPopup.opener.getBoundingClientRect()}
           status={findTodayStatus(openPopup.item, checkinSettings)}
           startLight={openPopup.startLight}
           onSave={(health, reason) => onSaveTodayLight(openPopup.item, health, reason)}
-          onClose={() => setOpenPopup(null)}
+          onClose={closePopup}
           showToast={showToast}
         />
       )}

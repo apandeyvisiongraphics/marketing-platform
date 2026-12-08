@@ -25,7 +25,7 @@ export function findTodayStatus(item: Item, checkinSettings: Settings["checkin"]
 }
 
 // Finds the item's latest entry on a day, by anyone (decision 17), or null when there is none.
-export function findDayEntry(item: Item, day: string, checkins: Checkin[]): CheckinEntry | null {
+function findDayEntry(item: Item, day: string, checkins: Checkin[]): CheckinEntry | null {
   let latest: CheckinEntry | null = null;
   for (const checkin of checkins) {
     if (checkin.date !== day) continue;

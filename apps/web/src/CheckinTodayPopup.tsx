@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Health, Item } from "@platform/shared";
 import { shortenTitle, type DayStatus } from "./checkinStatus";
 import { findIndiaDay, formatDayMonth } from "./dates";
@@ -36,6 +36,12 @@ export function CheckinTodayPopup({
 }) {
   const [pickedLight, setPickedLight] = useState<Health | null>(startLight);
   const [reason, setReason] = useState("");
+  const firstLightRef = useRef<HTMLButtonElement>(null);
+
+  // Moves focus into the dialog, onto the first light, when the pop-up opens.
+  useEffect(() => {
+    firstLightRef.current?.focus();
+  }, []);
 
   // Picks a light: Green closes and saves; Yellow and Red show the reason box.
   function pickLight(light: Health) {
@@ -63,12 +69,19 @@ export function CheckinTodayPopup({
   return (
     <>
       <div className="checkin-popup-backdrop" onClick={onClose} />
-      <div className="checkin-popup" role="dialog" aria-label={heading} style={{ left, top: anchor.bottom + 6 }}>
+      <div className="checkin-popup" role="dialog"
+        aria-modal="true"
+        aria-label={heading}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onClose();
+        }}
+        style={{ left, top: anchor.bottom + 6 }}>
         <h4>{heading}</h4>
         <div className="checkin-gyr" role="group" aria-label="Status">
           {todayLights.map(({ health, label }) => (
             <button
               key={health}
+              ref={health === "on" ? firstLightRef : undefined}
               type="button"
               data-health={health}
               aria-pressed={pickedLight ? pickedLight === health : isLightPressed(health, status)}
@@ -89,7 +102,6 @@ export function CheckinTodayPopup({
               onChange={(event) => setReason(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") save();
-                if (event.key === "Escape") onClose();
               }}
             />
             <div className="checkin-actions">
