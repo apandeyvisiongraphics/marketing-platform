@@ -5,7 +5,7 @@ import type { Db, DbWithTransactions } from "../src/db";
 import { defaultAppSettings } from "../src/defaults";
 
 // The file storage of the app under test: a new empty temporary folder. These tests upload no files.
-const { storage: testStorage } = createTestStorage();
+const testStorage = createTestStorage();
 
 // One fake user the fake database knows about.
 const asha = { id: 1, name: "Asha Admin", email: "asha@example.com" };

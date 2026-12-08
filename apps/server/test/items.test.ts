@@ -6,7 +6,7 @@ import { createPool, type Db, type DbWithTransactions } from "../src/db";
 import { defaultAppSettings } from "../src/defaults";
 
 // The file storage of the app under test: a new empty temporary folder. These tests upload no files.
-const { storage: testStorage } = createTestStorage();
+const testStorage = createTestStorage();
 
 // These tests need the local PostgreSQL with the migrations applied (`pnpm migrate`), like seed.test.ts.
 // Each test runs in a transaction that is rolled back, so the local data is not changed.

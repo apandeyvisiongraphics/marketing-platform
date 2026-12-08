@@ -5,7 +5,7 @@ import type { DbWithTransactions } from "../src/db";
 import { createFakeTeamDb, devUsers } from "./fake-team-db";
 
 // The file storage of the app under test: a new empty temporary folder. These tests upload no files.
-const { storage: testStorage } = createTestStorage();
+const testStorage = createTestStorage();
 
 // Sends one request as the given dev user to a fresh app built on the given fake database.
 function requestAs(db: DbWithTransactions, userId: number, method: "GET" | "PATCH", url: string, payload?: object) {
