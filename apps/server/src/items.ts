@@ -17,8 +17,8 @@ import { addDays, addTemplateMilestones, findProjectTemplate, type ProjectTempla
 // A refused item write: the HTTP status and the message the web app shows.
 export type ItemRefusal = { statusCode: 400 | 403 | 404 | 409; error: string };
 
-// Who is writing: their team member id and what their role may do.
-export type Actor = { memberId: number; can: Me["can"] };
+// Who is writing: their team member id, what their role may do, and whether they are an admin.
+export type Actor = { memberId: number; can: Me["can"]; isAdmin: boolean };
 
 // The artifact's refusal toasts for item writes (spec F20, Q30), plus our own "not found".
 export const refusals = {
@@ -57,10 +57,14 @@ export const refusals = {
     statusCode: 403,
     error: "Approved content can only move to Published. Ask Priyanka or Amit to reopen it.",
   },
+  turnIntoRoutine: { statusCode: 400, error: "kind: Only a one-off task and a project can be turned into each other." },
+  archive: { statusCode: 403, error: "Only Priyanka or Amit can archive work." },
+  demoLabel: { statusCode: 403, error: "Only Amit can change DEMO labels." },
 } satisfies Record<string, ItemRefusal>;
 
 // The items columns that make up an Item. Dates are read as "YYYY-MM-DD" text, helpers from item_helpers,
-// dependsOn from item_dependencies, and attachment_count counts the links and files that are not removed.
+// dependsOn from item_dependencies (only items that are not deleted), and attachment_count counts the links
+// and files that are not removed.
 const itemColumns = `id, kind, title, status, health, priority, owner_id,
   ARRAY(SELECT member_id FROM item_helpers WHERE item_id = items.id ORDER BY member_id) AS helpers,
   work_type, brand, goal_id, is_ad_hoc, initiative, cadence, extra->>'when' AS "when", active,
@@ -70,7 +74,9 @@ const itemColumns = `id, kind, title, status, health, priority, owner_id,
   request_id, extra->>'template' AS template, activity_type, quantity, review_ask, review_note,
   review_at, review_by, approved_at, approved_by, done_at, blocked, blocked_since, block_note, block_who,
   block_dept, block_eta::text AS block_eta, escalated_at, archived, demo, source, sort_order,
-  ARRAY(SELECT depends_on_id FROM item_dependencies WHERE item_id = items.id ORDER BY depends_on_id) AS depends_on,
+  ARRAY(SELECT depends_on_id FROM item_dependencies
+    JOIN items AS waited_on ON waited_on.id = depends_on_id AND waited_on.deleted_at IS NULL
+    WHERE item_id = items.id ORDER BY depends_on_id) AS depends_on,
   (SELECT count(*)::int FROM attachments
    WHERE record_type = 'items' AND record_id = items.id AND NOT deleted) AS attachment_count,
   created_at, created_by, updated_at, updated_by,
@@ -115,6 +121,9 @@ const columnOfField: Partial<Record<keyof ItemUpdate, string>> = {
   blockWho: "block_who",
   blockDept: "block_dept",
   blockEta: "block_eta",
+  kind: "kind",
+  archived: "archived",
+  demo: "demo",
 };
 
 // The fields kept in the extra JSON column, because no report uses them (spec section 4.2).
@@ -452,7 +461,17 @@ function findFieldRefusal(
   // Published content keeps a published link (F33); the link itself may still be corrected, even after approval.
   const clearsPublishedLink = changed.includes("publishedUrl") && !wanted.publishedUrl;
   if (clearsPublishedLink && before.cstage === "published" && !changed.includes("cstage")) return refusals.publishedLinkKept;
-  if (changed.includes("cstage")) return findContentStageRefusal(before, wanted, actor);
+  const contentStageRefusal = changed.includes("cstage") ? findContentStageRefusal(before, wanted, actor) : null;
+  if (contentStageRefusal) return contentStageRefusal;
+  return findMenuRefusal(before, wanted, changed, actor);
+}
+
+// The rules of the ⋯ menu fields (F28): only a one-off task and a project turn into each other (legacy tokind),
+// archiving needs `delete` (legacy denied), and the DEMO label is admin only (spec section 6).
+function findMenuRefusal(before: Item, wanted: ItemUpdate, changed: (keyof ItemUpdate)[], actor: Actor): ItemRefusal | null {
+  if (changed.includes("kind") && (before.kind === "routine" || wanted.kind === "routine")) return refusals.turnIntoRoutine;
+  if (changed.includes("archived") && !actor.can.delete) return refusals.archive;
+  if (changed.includes("demo") && !actor.isAdmin) return refusals.demoLabel;
   return null;
 }
 
@@ -518,13 +537,19 @@ async function replaceHelpers(db: Db, itemId: number, helpers: number[]) {
   ]);
 }
 
-// Replaces the items an item waits on with the given ones.
+// Replaces the items an item waits on with the given ones. Rows that point at deleted items stay,
+// so an item restored from the trash is waited on again. A row that is still there (its item was deleted
+// after the caller read the list, or is in the trash) is kept as it is instead of failing the change.
 async function replaceDependencies(db: Db, itemId: number, dependsOn: number[]) {
-  await db.query("DELETE FROM item_dependencies WHERE item_id = $1", [itemId]);
-  await db.query("INSERT INTO item_dependencies (item_id, depends_on_id) SELECT $1, unnest($2::int[])", [
-    itemId,
-    [...new Set(dependsOn)],
-  ]);
+  await db.query(
+    `DELETE FROM item_dependencies WHERE item_id = $1
+       AND depends_on_id IN (SELECT id FROM items WHERE deleted_at IS NULL)`,
+    [itemId],
+  );
+  await db.query(
+    "INSERT INTO item_dependencies (item_id, depends_on_id) SELECT $1, unnest($2::int[]) ON CONFLICT DO NOTHING",
+    [itemId, [...new Set(dependsOn)]],
+  );
 }
 
 // The old and new value of a changed field as its history line keeps them. The items an item waits on
@@ -544,7 +569,8 @@ async function listItemTitles(db: Db, ids: number[]): Promise<{ id: number; titl
 }
 
 // The actions an item's history line can record. The review and date actions are slice 2b's,
-// the sub-task, milestone and template actions slice 2c's, the attachment and escalation actions slice 2d's.
+// the sub-task, milestone and template actions slice 2c's, the attachment and escalation actions slice 2d's,
+// the duplicate and trash actions slice 2e's.
 type HistoryAction =
   | "created"
   | "updated"
@@ -566,7 +592,10 @@ type HistoryAction =
   | "file_added"
   | "attachment_removed"
   | "attachment_restored"
-  | "escalated";
+  | "escalated"
+  | "duplicated"
+  | "deleted"
+  | "restored";
 
 // Records one line of an item's history: who (null for a server job), what action, and for a change
 // the field, old and new value.

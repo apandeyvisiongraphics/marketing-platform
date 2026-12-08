@@ -4,10 +4,11 @@ import { join } from "node:path";
 import type pg from "pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
-import { escalateBlockers, hasRunTimeCome } from "../src/blocker-escalation";
+import { escalateBlockers } from "../src/blocker-escalation";
 import { createPool, type Db, type DbWithTransactions } from "../src/db";
 import { defaultAppSettings } from "../src/defaults";
 import { createLocalFileStorage, type FileStorage } from "../src/file-storage";
+import { hasRunTimeCome } from "../src/job-schedule";
 import { createTestStorage } from "./test-storage";
 
 // These tests need the local PostgreSQL with the migrations applied (`pnpm migrate`), like items.test.ts.

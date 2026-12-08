@@ -127,6 +127,7 @@ function describeHistoryRow(row: Record<string, unknown>, names: Names): string 
   if (row.action === "subtask_updated") return describeSubtaskChange(String(row.field), row.old_value, row.new_value, names);
   if (row.action === "milestone_updated") return describeMilestoneChange(String(row.field), row.old_value, row.new_value);
   if (row.action === "updated" && row.field === "dependsOn") return describeDependencyChange(row.old_value, row.new_value);
+  if (row.action === "updated" && String(row.field) in menuChangeTexts) return describeMenuChange(String(row.field), row.new_value);
   if (row.action !== "updated") return describeListOrDateAction(String(row.action), String(row.field), row.new_value);
   const field = String(row.field);
   const label = fieldLabels[field] ?? field;
@@ -161,6 +162,19 @@ function describeMilestoneChange(field: string, oldValue: unknown, newValue: unk
   return `Milestone ${after.name}: ${before.value ?? "—"} → ${after.value ?? "—"}`;
 }
 
+// The artifact's history text of each ⋯ menu field (F28, legacy tokind, archive, demotog), by its new value.
+const menuChangeTexts: Record<string, Record<string, string>> = {
+  kind: { task: "Changed to One-off task", project: "Changed to Project" },
+  archived: { true: "Archived", false: "Restored from archive" },
+  demo: { true: "Marked as DEMO / placeholder", false: "DEMO label removed" },
+};
+
+// Makes the artifact's text for a change of the kind, the archive flag or the DEMO label, for example "Archived".
+// A value without an artifact text (a kind the menu cannot set) shows as "<field>: <value>", never as nothing.
+function describeMenuChange(field: string, newValue: unknown): string {
+  return menuChangeTexts[field][String(newValue)] ?? `${field}: ${String(newValue)}`;
+}
+
 // An item an item waits on, as its history line keeps it: its id and its title at that moment.
 type Dependency = { id: number; title: string };
 
@@ -183,9 +197,10 @@ function describeDependencyChange(oldValue: unknown, newValue: unknown): string 
 // date (null for the due date; older lines have none), and the note of a decline.
 type DateEvent = { from: string; to: string; reason: string; label?: string | null; note?: string | null };
 
-// Makes the artifact's text for a sub-task, milestone, attachment, escalation, review or date action
-// (legacy addSubs, msadd, tplapply, tpldates, linkadd, upload, filedel, escalation, askreview, approve, sendback,
-// dueChange, date requests, drok, drno), for example
+// Makes the artifact's text for a sub-task, milestone, attachment, escalation, duplicate, trash, review or date action
+// (legacy addSubs, msadd, tplapply, tpldates, linkadd, upload, filedel, escalation, dup, askreview, approve, sendback,
+// dueChange, date requests, drok, drno; the artifact wrote no line when moving to or from the trash, so those
+// texts are ours), for example
 // "Revision required: Add the logo" or "Due moved … → …: reason". Review actions keep the ask or note
 // in new_value; date actions keep a DateEvent.
 function describeListOrDateAction(action: string, field: string, newValue: unknown): string {
@@ -199,6 +214,9 @@ function describeListOrDateAction(action: string, field: string, newValue: unkno
   if (action === "attachment_removed") return (newValue as { kind: string }).kind === "file" ? "File removed" : "Link removed";
   if (action === "attachment_restored") return "Restored";
   if (action === "escalated") return `Escalated to Amit: ${(newValue as { reason: string }).reason}`;
+  if (action === "duplicated") return `Duplicated from ${(newValue as { title: string }).title}`;
+  if (action === "deleted") return "Moved to trash";
+  if (action === "restored") return "Restored from trash";
   if (action === "submitted") return withText("Sent for review", newValue);
   if (action === "approved") return withText("Approved", newValue);
   if (action === "sent_back") return withText("Revision required", newValue);

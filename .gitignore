@@ -7,3 +7,4 @@ playwright-report
 test-results
 legacy/data/
 apps/server/uploads/
+.claude/worktrees/

@@ -17,6 +17,7 @@ import type {
   Milestone,
   MilestoneCreate,
   MilestoneUpdate,
+  OkResult,
   Settings,
   Subtask,
   SubtaskUpdate,
@@ -116,7 +117,18 @@ export async function updateItem(userId: number, itemId: number, changes: ItemUp
   return readResponse(response);
 }
 
-// Sends a JSON body to an item action route (review and date changes) and reads the answer.
+// Duplicates an item (F28) and returns the copy, a fresh to-do, with its history.
+export async function duplicateItem(userId: number, itemId: number): Promise<ItemDetail> {
+  return postItemAction(userId, itemId, "duplicate", {});
+}
+
+// Moves an item to the trash for 30 days (F28). The server needs the `delete` permission.
+export async function deleteItem(userId: number, itemId: number): Promise<OkResult> {
+  const response = await fetch(`/api/items/${itemId}`, { method: "DELETE", headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Sends a JSON body to an item action route (duplicate, review and date changes) and reads the answer.
 async function postItemAction<Body>(userId: number, itemId: number, action: string, body: object): Promise<Body> {
   const response = await fetch(`/api/items/${itemId}/${action}`, {
     method: "POST",

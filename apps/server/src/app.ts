@@ -9,6 +9,7 @@ import {
   DateRequestDeclineSchema,
   HistoryQuerySchema,
   ItemCreateSchema,
+  ItemDuplicateSchema,
   ItemListQuerySchema,
   ItemUpdateSchema,
   LegacyLookupParamsSchema,
@@ -22,6 +23,8 @@ import {
   SubtaskCreateSchema,
   SubtaskOrderSchema,
   SubtaskUpdateSchema,
+  TrashEntrySchema,
+  TrashRestoreSchema,
   type LegacyLookup,
   type Me,
 } from "@platform/shared";
@@ -31,6 +34,7 @@ import type { FileStorage } from "./file-storage";
 import { addFile, addLink, checkFileUploadAllowed, findDownloadableFile, updateAttachment } from "./item-attachments";
 import { approveDateRequest, changeItemDate, declineDateRequest } from "./item-dates";
 import { readItemHistoryFeed } from "./item-history";
+import { deleteItem, duplicateItem, listTrash, restoreItem } from "./item-menu";
 import { addMilestones, updateMilestone } from "./item-milestones";
 import { approveItem, sendItemBack, submitItemForReview } from "./item-review";
 import { addSubtasks, reorderSubtasks, updateSubtask } from "./item-subtasks";
@@ -183,6 +187,57 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
       }
       return sendItemResult(reply, await updateItem(options.db, id, changes.data, toActor(request.me!)), 200);
+    },
+  );
+
+  // Duplicates an item (F28) under the owner rule of the original. The answer is the copy, a fresh to-do.
+  app.post<{ Params: { id: string } }>(
+    "/api/items/:id/duplicate",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const body = ItemDuplicateSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await duplicateItem(options.db, id, toActor(request.me!)), 201);
+    },
+  );
+
+  // Moves an item to the trash for 30 days (F28). Needs `delete`; the refusal is the artifact's toast.
+  app.delete<{ Params: { id: string } }>(
+    "/api/items/:id",
+    { preHandler: requirePermission(options.db, options.devAuth, "delete", "Only Priyanka or Amit can delete work.") },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      return sendItemResult(reply, await deleteItem(options.db, id, toActor(request.me!)), 200);
+    },
+  );
+
+  // Lists what was deleted in the last 30 days, newest first, for any linked member (F28, F46).
+  app.get("/api/trash", { preHandler: requireUser(options.db, options.devAuth) }, async () => listTrash(options.db));
+
+  // Restores a record from the trash (F28), with the same permission as deleting it. Only items can be deleted yet.
+  app.post<{ Params: { type: string; id: string } }>(
+    "/api/trash/:type/:id/restore",
+    { preHandler: requirePermission(options.db, options.devAuth, "delete", "Only Priyanka or Amit can restore deleted work.") },
+    async (request, reply) => {
+      const type = TrashEntrySchema.shape.type.safeParse(request.params.type);
+      const id = readRecordId(request.params.id);
+      if (!type.success || id === null) {
+        return reply.code(400).send({ error: 'The type must be "items" and the id a whole number.' });
+      }
+      const body = TrashRestoreSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await restoreItem(options.db, id, toActor(request.me!)), 200);
     },
   );
 
@@ -518,7 +573,7 @@ const maximumFileBytes = 20 * 1024 * 1024;
 
 // The caller of an item write. requireUser has already made sure they are a linked, active member.
 function toActor(me: Me): Actor {
-  return { memberId: me.memberId!, can: me.can };
+  return { memberId: me.memberId!, can: me.can, isAdmin: me.role === "admin" };
 }
 
 // Answers an item write: its result with the success status, or the refusal's status and message.

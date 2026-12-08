@@ -8,6 +8,8 @@ import {
   approveItem,
   changeItemDate,
   declineDateRequest,
+  deleteItem,
+  duplicateItem,
   fetchItem,
   reorderSubtasks,
   sendItemBack,
@@ -24,6 +26,7 @@ import { DateChangeModal, type DateTarget, type ItemDateField } from "./DateChan
 import { DateRequestSection } from "./DateRequestSection";
 import { findQuickDay, formatMoment, quickDueChoices } from "./dates";
 import { DeclineDateModal } from "./DeclineDateModal";
+import { DeleteConfirmModal } from "./DeleteConfirmModal";
 import { DueChangesSection } from "./DueChangesSection";
 import { FilesSection } from "./FilesSection";
 import { adHocGoalLabel, cadenceLabels, kindLabels, priorityLabels, statusLabels } from "./itemLabels";
@@ -83,7 +86,7 @@ function describeProgress(item: Item): string | null {
 // The legacy item drawer (F3, F4; legacy itemForm, line 1912, with the vg-consistency-v2 header, line 5268):
 // every field saves when it changes, with "Saves as you go" / "✓ Saved"; the status row; Output; details and
 // deliverables with the formatting bar; helpers; the blocker, waiting on, and files and links; history; ‹ › through the
-// items on the list; and "Copy link".
+// items on the list; and the ⋯ menu (F28): Duplicate, Turn into, Copy link, Archive, Delete and, for admins, the DEMO label.
 // Someone else's item opens view-only with the legacy banner. The server decides; refusals show as toasts.
 export function ItemDrawer({
   userId,
@@ -95,6 +98,7 @@ export function ItemDrawer({
   onOpenItem,
   onClose,
   onSaved,
+  onDeleted,
   showToast,
 }: {
   userId: number;
@@ -106,6 +110,7 @@ export function ItemDrawer({
   onOpenItem: (itemId: number) => void;
   onClose: () => void;
   onSaved: (item: Item) => void;
+  onDeleted: (itemId: number) => void;
   showToast: (message: string, undo?: () => void) => void;
 }) {
   const [item, setItem] = useState<ItemDetail | null>(null);
@@ -115,6 +120,7 @@ export function ItemDrawer({
   const [resetCount, setResetCount] = useState(0);
   const [savedFlash, setSavedFlash] = useState<object | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [dateModal, setDateModal] = useState<DateModal>(null);
   // Counts redraws of the Due, Publish date and milestone date fields after a date modal closes, so they drop the day typed for the modal.
   const [dateFieldCount, setDateFieldCount] = useState(0);
@@ -156,17 +162,18 @@ export function ItemDrawer({
     return () => removeEventListener("hashchange", leaveFocusedField);
   }, []);
 
-  // Escape closes the open date modal, or else the drawer, like the legacy page (legacy line 1455).
+  // Escape closes the open modal, or else the drawer, like the legacy page (legacy line 1455).
   useEffect(() => {
     // Closes the modal or the drawer on Escape.
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
-      if (dateModal) closeDateModal();
+      if (deleteConfirmOpen) setDeleteConfirmOpen(false);
+      else if (dateModal) closeDateModal();
       else onClose();
     }
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [onClose, dateModal]);
+  }, [onClose, dateModal, deleteConfirmOpen]);
 
   // Shows "✓ Saved" for 2 seconds after a save, then "Saves as you go" again (legacy flash, line 4968).
   useEffect(() => {
@@ -308,6 +315,55 @@ export function ItemDrawer({
     }
   }
 
+  // Saves a change chosen in the ⋯ menu (Turn into, the DEMO label) after closing the menu.
+  function saveFromMenu(changes: ItemUpdate) {
+    setMenuOpen(false);
+    save(changes);
+  }
+
+  // Duplicates the item once the saves on their way are done, so the copy has them, then puts the copy in the list
+  // and opens it, with no toast (F28, legacy ACT.dup). A refusal shows the server's message.
+  async function duplicate() {
+    setMenuOpen(false);
+    await saveQueue.current;
+    try {
+      const copy = await duplicateItem(userId, itemId);
+      onSaved(copy);
+      onOpenItem(copy.id);
+    } catch (error) {
+      showToast((error as Error).message);
+    }
+  }
+
+  // Archives the item or restores it from the archive with the legacy toast (F28, legacy ACT.archive). The drawer stays
+  // open; the list leaves archived work out. The toast has no Undo, because an Undo must be guarded (F48).
+  function toggleArchive(item: Item) {
+    setMenuOpen(false);
+    const archived = !item.archived;
+    runAction(() => updateItem(userId, itemId, { archived }), `${archived ? "Archived" : "Restored"} ${item.title}`);
+  }
+
+  // Opens the "Delete this?" confirm box from the menu (legacy ACT.del).
+  function askToDelete() {
+    setMenuOpen(false);
+    setDeleteConfirmOpen(true);
+  }
+
+  // Moves the item to the trash once the saves on their way are done (F28, legacy trashRec): the legacy toast shows,
+  // without Undo because an Undo must be guarded (F48), and the drawer closes and the item leaves the list.
+  // A refusal shows the server's message.
+  async function moveToTrash(item: Item) {
+    setDeleteConfirmOpen(false);
+    await saveQueue.current;
+    try {
+      await deleteItem(userId, itemId);
+      showToast(`Moved to trash: ${item.title}`);
+      onDeleted(itemId);
+    } catch (error) {
+      showToast((error as Error).message);
+    }
+  }
+
   // Finds a member's first name, or the given fallback like the legacy mname().
   function findName(memberId: number | null, fallback: string): string {
     return members.find((member) => member.id === memberId)?.name ?? fallback;
@@ -316,7 +372,7 @@ export function ItemDrawer({
   const stepIndex = stepItemIds.indexOf(itemId);
   return (
     <>
-      <div className="scrim" onClick={dateModal ? closeDateModal : onClose} />
+      <div className="scrim" onClick={deleteConfirmOpen ? () => setDeleteConfirmOpen(false) : dateModal ? closeDateModal : onClose} />
       <aside ref={drawerRef} className="drawer" role="dialog" aria-modal="true" aria-label="Edit">
         {!item && (
           <div className="drawer-head">
@@ -351,6 +407,7 @@ export function ItemDrawer({
       {item?.dueReq && dateModal?.kind === "decline" && (
         <DeclineDateModal item={item} requesterName={findName(item.dueReq.by, "the requester")} onDecline={declineNewDate} onCancel={closeDateModal} />
       )}
+      {item && deleteConfirmOpen && <DeleteConfirmModal onDelete={() => moveToTrash(item)} onCancel={() => setDeleteConfirmOpen(false)} />}
     </>
   );
 
@@ -445,9 +502,37 @@ export function ItemDrawer({
               </button>
               {menuOpen && (
                 <div className="menu" role="menu">
+                  <button type="button" role="menuitem" onClick={duplicate}>
+                    Duplicate
+                  </button>
+                  {item.kind === "task" && (
+                    <button type="button" role="menuitem" onClick={() => saveFromMenu({ kind: "project" })}>
+                      Turn into a project
+                    </button>
+                  )}
+                  {item.kind === "project" && (
+                    <button type="button" role="menuitem" onClick={() => saveFromMenu({ kind: "task" })}>
+                      Turn into a one-off task
+                    </button>
+                  )}
                   <button type="button" role="menuitem" onClick={copyLink}>
                     Copy link
                   </button>
+                  <button type="button" role="menuitem" onClick={() => toggleArchive(item)}>
+                    {item.archived ? "Restore from archive" : "Archive"}
+                  </button>
+                  <hr />
+                  <button type="button" role="menuitem" className="danger" onClick={askToDelete}>
+                    Delete (30-day trash)
+                  </button>
+                  {me.role === "admin" && (
+                    <>
+                      <hr />
+                      <button type="button" role="menuitem" onClick={() => saveFromMenu({ demo: !item.demo })}>
+                        {item.demo ? "Mark as real data (remove DEMO label)" : "Mark as DEMO / placeholder"}
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -455,15 +540,18 @@ export function ItemDrawer({
               ✕
             </button>
           </div>
-          <input
-            key={resetCount}
-            className="drawer-title"
-            type="text"
-            aria-label="Title"
-            defaultValue={item.title}
-            readOnly={!canEdit}
-            onBlur={saveTitle}
-          />
+          <div className="drawer-title-row">
+            <input
+              key={resetCount}
+              className="drawer-title"
+              type="text"
+              aria-label="Title"
+              defaultValue={item.title}
+              readOnly={!canEdit}
+              onBlur={saveTitle}
+            />
+            {item.demo && <span className="tag demo">DEMO</span>}
+          </div>
         </div>
         <div className="drawer-body">
           {!canEdit && (
