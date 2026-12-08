@@ -12,10 +12,10 @@ import { Toast, type ToastMessage } from "./Toast";
 const refreshMilliseconds = 15_000;
 
 // Tells whether an item belongs on the list, as the legacy Work plan and Projects lists choose (legacy wpList, line 2661,
-// and pjList, line 2714): the page's kinds, without paused routines, dropped work, or work closed more than
-// 14 days ago (30 on Projects).
+// and pjList, line 2714): the page's kinds, without archived work, paused routines, dropped work, or work closed
+// more than 14 days ago (30 on Projects).
 function isListed(item: Item, isProjects: boolean): boolean {
-  if (isProjects !== (item.kind === "project")) return false;
+  if (isProjects !== (item.kind === "project") || item.archived) return false;
   if (item.kind === "routine") return item.active;
   if (item.status === "dropped") return false;
   const closedDaysAgo = item.status === "done" && item.doneAt ? (Date.now() - Date.parse(item.doneAt)) / 864e5 : 0;
@@ -101,6 +101,14 @@ export function ItemListPage({
     });
   }
 
+  // Takes an item the drawer moved to the trash out of the list and closes the drawer.
+  // A list load already on its way was asked for before the deletion, so its answer is ignored.
+  function removeDeletedItem(deletedId: number) {
+    newestLoad.current++;
+    setItems((current) => (current ?? []).filter((item) => item.id !== deletedId));
+    onCloseItem();
+  }
+
   // Closes the modal and opens the new item in the drawer, like "Create and open".
   function openCreatedItem(created: ItemDetail) {
     setNewItemKind(null);
@@ -179,6 +187,7 @@ export function ItemListPage({
                 <tr key={item.id} onClick={() => onOpenItem(item.id)}>
                   <td className="item-title">
                     <a href={`#item-${item.id}`}>{item.title}</a>
+                    {item.demo && <span className="tag demo">DEMO</span>}
                   </td>
                   {!isProjects && <td>{kindLabels[item.kind]}</td>}
                   <td>{findOwnerName(item.owner)}</td>
@@ -239,6 +248,7 @@ export function ItemListPage({
           onOpenItem={onOpenItem}
           onClose={onCloseItem}
           onSaved={showSavedItem}
+          onDeleted={removeDeletedItem}
           showToast={showToast}
         />
       )}
