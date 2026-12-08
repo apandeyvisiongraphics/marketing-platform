@@ -18,6 +18,6 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 | Part | Features | Branch | PR | Status | Notes |
 |---|---|---|---|---|---|
 | 3-1 Check-in data, drawer update, menu badge | F6/F7 write path, F58 badge | feat/checkins | #16 | MERGED | Merged on 2026-12-08 at the person's request. |
-| 3-2 Daily check-in page | F6, F7 grid/phone/same as yesterday | feat/checkin-page | | IN PROGRESS | Checks green; PR next. |
+| 3-2 Daily check-in page | F6, F7 grid/phone/same as yesterday | feat/checkin-page | #17 | MERGED | Auto-merged on 2026-12-08: CI green, no sensitive files. |
 | 3-x Undo of a check-in | F7 undo | | | BLOCKED | Spec names no route or field for it (see DECISIONS). |
 | 3-y Card and Kanban check-in | F7 | | | TODO | Slice 4 (cards and Kanban). |
