@@ -21,3 +21,15 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-08 | Which rows go in "Reviewed in the last 14 days"? | Each item's newest approval or send-back, newest first, not archived. | Q34 fixes legacy leaving out sent-back items. |
 | 2026-12-08 | Undo after approving on the queue. | Not yet. | Undo arrives in 2e. |
 | 2026-12-08 | Server test files deadlocked in CI (they write the same app_settings and list_values rows in open transactions, run in parallel on one database). | Run server test files one at a time (`vitest run --no-file-parallelism`). | Smallest dependable fix; the suite still takes about 2.5 s. |
+| 2026-12-08 | Migration 010 must let a date request name a milestone (`ms:<id>`), but 009's CHECK allows only due and publishDate. | 010 drops and re-adds that CHECK, wider; no data changes. | Spec 4.2 names `'ms:<milestoneId>'`; 009 left this for 2c; every existing row still passes. |
+| 2026-12-08 | Compute item progress (done milestones or sub-tasks over all)? | Not on the server. | Neither `Item` nor `ItemDetail` in the spec names a progress field. |
+| 2026-12-08 | A `dates` holder changes a set milestone date through PATCH: reason needed? | No; it moves with a history line. The reason flow is the date-change route. | Spec PATCH milestone row ("with `dates`"); legacy timeline drag needs no reason. |
+| 2026-12-08 | Clearing a set milestone or publish date without `dates`. | Refused (409), like moving it. | Spec: "date only when empty before, or with `dates`". |
+| 2026-12-08 | Published link format. | Only http(s) URLs, up to 2000 characters. | Security: the link is shown as clickable, so no `javascript:` links. |
+| 2026-12-08 | Length of sub-task text and milestone name. | 200 characters. | Q57 short-text limit; legacy has none. |
+| 2026-12-08 | Milestones on tasks or routines. | Refused (409 "Only projects have milestones."); sub-tasks on every kind. | Legacy shows milestones only on projects. |
+| 2026-12-08 | Reordering sub-tasks while someone added one. | The order must list every live sub-task once, else 409 "The sub-tasks have changed. Refresh and try again." | Prevents losing a reorder or a new sub-task. |
+| 2026-12-08 | History text where legacy wrote none (renames, sub-task due, template work type). | "Sub-task: A → B", "Milestone: A → B", "Sub-task <text> due: — → <date>", plus a "Work type" line when a template fills it. | The spec says every write is in history; legacy text kept where it exists. |
+| 2026-12-08 | Content stage history label. | "Content stage" (legacy "Status"). | "Status" is already the item status label. |
+| 2026-12-08 | Milestone name in notification text. | Keeps its capitals: "milestone date (<name>)". | Legacy lowercased the whole label, name included. |
+| 2026-12-08 | Order of sub-tasks and template milestones. | Sub-tasks in saved order (the web may list done ones last, as legacy); template milestones by template position, manual ones by creation time. | Copies legacy. |
