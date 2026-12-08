@@ -19,7 +19,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
  * Turn into (ACT.tokind line 1795): only kind changes. History "Changed to Project" / "Changed to One-off task". No toast.
  *
  * Archive (ACT.archive line 1787): history "Archived" / "Restored from archive", toast "Archived <title>" /
- * "Restored <title>", the drawer stays open. Legacy toasts have Undo; ours have none until 2e-2 (guarded undo).
+ * "Restored <title>" with Undo, the drawer stays open. Undo itself is tested in undo.spec.ts (2e-2).
  * A member: "Only Priyanka or Amit can archive work." (line 3670) and nothing changes.
  *
  * Delete (ACT.del line 1788, trashRec line 1371)
@@ -300,14 +300,14 @@ test.describe("Turn into (F28)", () => {
 });
 
 test.describe("Archive (F28)", () => {
-  test("Archive keeps the drawer open, marks it Archived and toasts without Undo", async ({ page, request }) => {
+  test("Archive keeps the drawer open, marks it Archived and toasts with Undo", async ({ page, request }) => {
     const item = await createItem(request, asha, uniqueTitle("archive"));
     await signInAs(page, asha.userName, `/#item-${item.id}`);
 
     await chooseAndWaitForSave(page, labels.archive, "PATCH", `/api/items/${item.id}`);
 
     await expect(toast(page, `Archived ${item.title}`)).toBeVisible();
-    await expect(toast(page, `Archived ${item.title}`).getByRole("button", { name: labels.undoButton })).toHaveCount(0);
+    await expect(toast(page, `Archived ${item.title}`).getByRole("button", { name: labels.undoButton })).toBeVisible();
     await expect(drawer(page).getByText("One-off task · Archived", { exact: true })).toBeVisible();
     expect(await readItem(request, item.id)).toMatchObject({ archived: true });
     expect(await readHistory(request, item.id)).toContain("Archived");
