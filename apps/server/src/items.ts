@@ -1,0 +1,506 @@
+import {
+  ItemDetailSchema,
+  ItemSchema,
+  type Item,
+  type ItemCreate,
+  type ItemDetail,
+  type ItemListQuery,
+  type ItemUpdate,
+  type Me,
+} from "@platform/shared";
+import { runInTransaction, type Db, type DbWithTransactions } from "./db";
+import { readItemHistory } from "./item-history";
+
+// A refused item write: the HTTP status and the message the web app shows.
+export type ItemRefusal = { statusCode: 400 | 403 | 404 | 409; error: string };
+
+// Who is writing: their team member id and what their role may do.
+export type Actor = { memberId: number; can: Me["can"] };
+
+// The artifact's refusal toasts for item writes (spec F20, Q30), plus our own "not found".
+const refusals = {
+  notFound: { statusCode: 404, error: "Item not found." },
+  createForOthers: {
+    statusCode: 403,
+    error: "You can create work for yourself. Priyanka or Amit assigns work to others.",
+  },
+  closeOrReopen: {
+    statusCode: 403,
+    error: "Only Priyanka or Amit can approve, close, reopen or send back work. Use Submit for review.",
+  },
+  reassign: { statusCode: 403, error: "Only Priyanka or Amit can assign or reassign work." },
+  moveDue: { statusCode: 409, error: "Due dates move by request. Open the card and request a new date." },
+  activityTypeNeeded: {
+    statusCode: 400,
+    error: "Set the activity type first (in the card, under Output). Every card needs one.",
+  },
+  approvedLocked: {
+    statusCode: 403,
+    error: "Approved work is locked. Ask Priyanka or Amit to change its activity type or quantity.",
+  },
+} satisfies Record<string, ItemRefusal>;
+
+// The items columns that make up an Item. Dates are read as "YYYY-MM-DD" text, helpers from item_helpers.
+const itemColumns = `id, kind, title, status, health, priority, owner_id,
+  ARRAY(SELECT member_id FROM item_helpers WHERE item_id = items.id ORDER BY member_id) AS helpers,
+  work_type, brand, goal_id, is_ad_hoc, initiative, cadence, extra->>'when' AS "when", active,
+  start_date::text AS start_date, due_date::text AS due_date, due_original::text AS due_original,
+  extra->'estHours' AS est_hours, description, deliverables, content_type, channel,
+  publish_date::text AS publish_date, content_stage, published_url, published_on::text AS published_on,
+  request_id, extra->>'template' AS template, activity_type, quantity, review_ask, review_note,
+  review_at, review_by, approved_at, approved_by, done_at, blocked, blocked_since, block_note, block_who,
+  block_dept, block_eta::text AS block_eta, escalated_at, archived, demo, source, sort_order,
+  created_at, created_by, updated_at, updated_by`;
+
+// The items column of each field that is saved as sent.
+const columnOfField: Partial<Record<keyof ItemUpdate, string>> = {
+  title: "title",
+  owner: "owner_id",
+  priority: "priority",
+  type: "work_type",
+  brand: "brand",
+  initId: "initiative",
+  cadence: "cadence",
+  active: "active",
+  start: "start_date",
+  due: "due_date",
+  desc: "description",
+  deliverables: "deliverables",
+  actType: "activity_type",
+  qty: "quantity",
+  status: "status",
+};
+
+// The fields kept in the extra JSON column, because no report uses them (spec section 4.2).
+const extraFields: (keyof ItemUpdate)[] = ["when", "estHours"];
+
+// The settings list each list-coded field must come from.
+const listOfField = {
+  type: "workTypes",
+  brand: "brands",
+  actType: "activityTypes",
+  contentType: "contentTypes",
+} as const;
+
+// Lists the items that are not deleted, in the artifact's order (creation order).
+// Each filter applies only when it is given.
+export async function listItems(db: Db, filters: ItemListQuery): Promise<Item[]> {
+  const archived = filters.archived === undefined ? null : filters.archived === "true";
+  const result = await db.query(
+    `SELECT ${itemColumns} FROM items
+     WHERE deleted_at IS NULL AND ($1::text IS NULL OR kind = $1)
+       AND ($2::boolean IS NULL OR archived = $2) AND ($3::text IS NULL OR brand = $3)
+     ORDER BY sort_order, id`,
+    [filters.kind ?? null, archived, filters.brand ?? null],
+  );
+  return result.rows.map(toItem);
+}
+
+// Reads one item that is not deleted, with its history. Returns null when there is none.
+export async function findItemDetail(db: Db, id: number): Promise<ItemDetail | null> {
+  const result = await db.query(`SELECT ${itemColumns} FROM items WHERE id = $1 AND deleted_at IS NULL`, [id]);
+  if (result.rows.length === 0) return null;
+  return ItemDetailSchema.parse({ ...toItem(result.rows[0]), history: await readItemHistory(db, id) });
+}
+
+// Finds the new id of an item from its old artifact id (`it-…`), or null (F49, Q45).
+export async function findItemIdByLegacyId(db: Db, legacyId: string): Promise<number | null> {
+  const result = await db.query("SELECT id FROM items WHERE legacy_id = $1 AND deleted_at IS NULL", [legacyId]);
+  return result.rows.length > 0 ? Number(result.rows[0].id) : null;
+}
+
+// Creates an item (F2) with its "created" history line and, when the owner is someone else,
+// an "assigned" notification, all in one transaction. Work owned by someone else needs `reassign`.
+export async function createItem(
+  db: DbWithTransactions,
+  body: ItemCreate,
+  actor: Actor,
+): Promise<ItemDetail | ItemRefusal> {
+  const owner = body.owner ?? null;
+  if (owner !== null && owner !== actor.memberId && !actor.can.reassign) return refusals.createForOthers;
+  return runInTransaction(db, async (transaction) => {
+    const unknownReference = await findUnknownReference(transaction, body);
+    if (unknownReference) return { statusCode: 400, error: unknownReference };
+    const id = await insertItem(transaction, body, actor.memberId);
+    await writeHistory(transaction, id, actor.memberId, "created", null, null, null);
+    if (owner !== null) await notify(transaction, [owner], actor.memberId, "assigned", id, `assigned you: ${body.title}`);
+    return (await findItemDetail(transaction, id)) as ItemDetail;
+  });
+}
+
+// Adds the item row. Every item made in slice 2a is Ad hoc (goals come in slice 6), starts Assigned
+// and entered by hand, and is ordered by its creation time in milliseconds, as in the artifact.
+// A routine without a cadence is weekly, the artifact's default.
+async function insertItem(db: Db, body: ItemCreate, createdBy: number): Promise<number> {
+  const result = await db.query(
+    `INSERT INTO items (kind, title, owner_id, is_ad_hoc, work_type, brand, initiative, cadence, start_date,
+       due_date, content_type, publish_date, activity_type, quantity, priority, extra, sort_order, created_by, updated_by)
+     VALUES ($1, $2, $3, true, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+       (extract(epoch FROM clock_timestamp()) * 1000)::bigint, $16, $16)
+     RETURNING id`,
+    [
+      body.kind,
+      body.title,
+      body.owner ?? null,
+      body.type ?? null,
+      body.brand ?? null,
+      body.initId ?? null,
+      body.cadence ?? (body.kind === "routine" ? "weekly" : null),
+      body.start ?? null,
+      body.due ?? null,
+      body.contentType ?? null,
+      body.publishDate ?? null,
+      body.actType,
+      body.qty ?? 1,
+      body.priority ?? "medium",
+      JSON.stringify(body.when ? { when: body.when } : {}),
+      createdBy,
+    ],
+  );
+  return Number(result.rows[0].id);
+}
+
+// Changes only the sent fields of an item (F3, F4) in one transaction: the row, its history,
+// and the notifications. A value equal to the stored one is not a change and writes nothing.
+export async function updateItem(
+  db: DbWithTransactions,
+  id: number,
+  changes: ItemUpdate,
+  actor: Actor,
+): Promise<ItemDetail | ItemRefusal> {
+  return runInTransaction(db, async (transaction) => {
+    const before = await lockItemById(transaction, id);
+    if (!before) return refusals.notFound;
+    const ownerRefusal = await checkOwnerRule(transaction, before, actor);
+    if (ownerRefusal) return ownerRefusal;
+    const unknownReference = await findUnknownReference(transaction, keepNewPeople(before, changes));
+    if (unknownReference) return { statusCode: 400, error: unknownReference };
+    const wanted = sendClosingToReview(before, changes, actor);
+    const changed = listChangedFields(before, wanted);
+    const fieldRefusal = findFieldRefusal(before, wanted, changed, actor);
+    if (fieldRefusal) return fieldRefusal;
+    // A member's close turned into a review is the artifact's Submit for review (legacy `submitReview`).
+    const submittedForReview = changed.includes("status") && wanted.status !== changes.status;
+    if (changed.length > 0) {
+      await updateItemRow(transaction, before, wanted, changed, actor.memberId, submittedForReview);
+      if (changed.includes("helpers")) await replaceHelpers(transaction, id, wanted.helpers ?? []);
+      for (const field of changed) {
+        await writeHistory(transaction, id, actor.memberId, "updated", field, comparable(field, before[field]), comparable(field, wanted[field]));
+      }
+      await notifyAboutChanges(transaction, before, wanted, changed, actor.memberId);
+      if (changed.includes("status") && wanted.status === "review") {
+        const title = wanted.title ?? before.title;
+        await notifyReviewers(transaction, id, title, submittedForReview, actor.memberId);
+      }
+    }
+    return (await findItemDetail(transaction, id)) as ItemDetail;
+  });
+}
+
+// Reads one item that is not deleted and locks its row until the transaction ends,
+// so two people saving at once cannot overwrite each other's checks.
+async function lockItemById(db: Db, id: number): Promise<Item | null> {
+  const result = await db.query(`SELECT ${itemColumns} FROM items WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+  return result.rows.length > 0 ? toItem(result.rows[0]) : null;
+}
+
+// The owner rule (spec section 5): the caller owns the item, or it has no owner and the caller made it,
+// or the caller has `editOthers`. Helpers may not edit (Q5). Otherwise the artifact's toast names the owner.
+async function checkOwnerRule(db: Db, item: Item, actor: Actor): Promise<ItemRefusal | null> {
+  const ownsItem = item.owner === actor.memberId || (item.owner === null && item.createdBy === actor.memberId);
+  if (ownsItem || actor.can.editOthers) return null;
+  const ownerName = item.owner === null ? "no one yet" : await findMemberName(db, item.owner);
+  return {
+    statusCode: 403,
+    error: `You can change your own work only. This belongs to ${ownerName}. Ask Priyanka or Amit.`,
+  };
+}
+
+// Reads a team member's first name.
+async function findMemberName(db: Db, memberId: number): Promise<string> {
+  const result = await db.query("SELECT name FROM team_members WHERE id = $1", [memberId]);
+  return String(result.rows[0].name);
+}
+
+// Checks that the people are active team members and the codes are in their settings lists.
+// Returns the 400 message for the first one that is not, or null when all are known.
+async function findUnknownReference(
+  db: Db,
+  fields: Partial<Record<"owner" | keyof typeof listOfField, string | number | null>> & { helpers?: number[] },
+): Promise<string | null> {
+  if (fields.owner != null && !(await areActiveMembers(db, [Number(fields.owner)]))) {
+    return "owner: No active team member has this id.";
+  }
+  if (fields.helpers && !(await areActiveMembers(db, fields.helpers))) {
+    return "helpers: Every helper must be an active team member.";
+  }
+  for (const field of Object.keys(listOfField) as (keyof typeof listOfField)[]) {
+    const code = fields[field];
+    if (code != null && !(await isListCode(db, listOfField[field], String(code)))) {
+      return `${field}: This code is not in the ${listOfField[field]} list.`;
+    }
+  }
+  return null;
+}
+
+// Narrows a change to the people who are new to the item: the owner only when it changes, and only
+// the added helpers. Only they must be active, so someone who has since left the team stays on the item
+// and does not block later changes.
+function keepNewPeople(item: Item, changes: ItemUpdate): ItemUpdate {
+  const owner = changes.owner === item.owner ? undefined : changes.owner;
+  const helpers = changes.helpers && listAddedHelpers(item, changes.helpers);
+  return { ...changes, owner, helpers };
+}
+
+// Lists the helpers in a change who are not helpers of the item yet.
+function listAddedHelpers(item: Item, helpers: number[]): number[] {
+  return helpers.filter((memberId) => !item.helpers.includes(memberId));
+}
+
+// Tells whether every id belongs to an active team member.
+async function areActiveMembers(db: Db, memberIds: number[]): Promise<boolean> {
+  const result = await db.query("SELECT count(*)::int AS total FROM team_members WHERE id = ANY($1::int[]) AND active", [
+    memberIds,
+  ]);
+  return Number(result.rows[0].total) === new Set(memberIds).size;
+}
+
+// Tells whether a code is a value of the settings list (hidden values count, they stay on old records).
+async function isListCode(db: Db, list: string, code: string): Promise<boolean> {
+  const result = await db.query("SELECT 1 FROM list_values WHERE list = $1 AND code = $2", [list, code]);
+  return result.rows.length > 0;
+}
+
+// F4: a caller without `approve` who tries to close open work (done or dropped) sends it for review instead.
+function sendClosingToReview(before: Item, changes: ItemUpdate, actor: Actor): ItemUpdate {
+  const closing = changes.status === "done" || changes.status === "dropped";
+  if (!closing || actor.can.approve || isClosed(before.status)) return changes;
+  return { ...changes, status: "review" };
+}
+
+// Tells whether a status closes the work.
+function isClosed(status: Item["status"] | undefined): boolean {
+  return status === "done" || status === "dropped";
+}
+
+// Lists the sent fields whose value differs from the stored one.
+function listChangedFields(before: Item, wanted: ItemUpdate): (keyof ItemUpdate)[] {
+  return (Object.keys(wanted) as (keyof ItemUpdate)[]).filter(
+    (field) => JSON.stringify(comparable(field, before[field])) !== JSON.stringify(comparable(field, wanted[field])),
+  );
+}
+
+// Puts a value in the form it is compared and written to history in:
+// helpers as sorted ids without repeats, empty text as null.
+function comparable(field: keyof ItemUpdate, value: unknown): unknown {
+  if (field === "helpers") return [...new Set(value as number[])].sort((a, b) => a - b);
+  return value === "" || value === undefined ? null : value;
+}
+
+// The field rules of spec section 6 for the fields that really change, in the artifact's order (legacy `denied`).
+function findFieldRefusal(
+  before: Item,
+  wanted: ItemUpdate,
+  changed: (keyof ItemUpdate)[],
+  actor: Actor,
+): ItemRefusal | null {
+  const statusChanges = changed.includes("status");
+  const closesOrSendsBack = isClosed(wanted.status) || wanted.status === "revise";
+  if (statusChanges && !actor.can.approve && (closesOrSendsBack || isClosed(before.status))) {
+    return refusals.closeOrReopen;
+  }
+  const actTypeAfter = "actType" in wanted ? wanted.actType : before.actType;
+  if (statusChanges && wanted.status === "review" && before.kind !== "routine" && !actTypeAfter) {
+    return refusals.activityTypeNeeded;
+  }
+  if ((changed.includes("owner") || changed.includes("helpers")) && !actor.can.reassign) return refusals.reassign;
+  if (changed.includes("due") && before.due !== null && !actor.can.dates) return refusals.moveDue;
+  const changesOutput = changed.includes("qty") || (changed.includes("actType") && before.actType !== null);
+  if (before.status === "done" && !actor.can.approve && changesOutput) return refusals.approvedLocked;
+  return null;
+}
+
+// Saves the changed fields, updatedAt and updatedBy, and the effects of a status change.
+// Work submitted for review records when and by whom, as legacy `submitReview` does; a plain move
+// to Review does not (legacy `moveField`).
+async function updateItemRow(
+  db: Db,
+  before: Item,
+  wanted: ItemUpdate,
+  changed: (keyof ItemUpdate)[],
+  changedBy: number,
+  submittedForReview: boolean,
+) {
+  const values: unknown[] = [before.id, changedBy];
+  const assignments = ["updated_at = now()", "updated_by = $2"];
+  for (const field of changed) {
+    const column = columnOfField[field];
+    if (!column) continue;
+    values.push(comparable(field, wanted[field]));
+    assignments.push(`${column} = $${values.length}`);
+  }
+  if (changed.includes("goalId")) assignments.push("is_ad_hoc = true", "goal_id = NULL");
+  const extra = Object.fromEntries(changed.filter((field) => extraFields.includes(field)).map((field) => [field, wanted[field]]));
+  if (Object.keys(extra).length > 0) {
+    values.push(JSON.stringify(extra));
+    assignments.push(`extra = extra || $${values.length}::jsonb`);
+  }
+  if (changed.includes("status")) assignments.push(...statusEffects(before.status, wanted.status));
+  if (submittedForReview) assignments.push("review_at = now()", "review_by = $2");
+  await db.query(`UPDATE items SET ${assignments.join(", ")} WHERE id = $1`, values);
+}
+
+// The columns a status change also sets (F4): Done records when and by whom ($2) it was approved;
+// Waiting marks the item blocked; leaving Waiting clears blocked, blockedSince and escalatedAt.
+function statusEffects(oldStatus: Item["status"], newStatus: ItemUpdate["status"]): string[] {
+  const effects: string[] = [];
+  if (newStatus === "done") effects.push("done_at = now()", "approved_at = now()", "approved_by = $2");
+  if (newStatus === "waiting") effects.push("blocked = true", "blocked_since = COALESCE(blocked_since, now())");
+  if (oldStatus === "waiting") effects.push("blocked = false", "blocked_since = NULL", "escalated_at = NULL");
+  return effects;
+}
+
+// Replaces an item's helpers with the given members.
+async function replaceHelpers(db: Db, itemId: number, helpers: number[]) {
+  await db.query("DELETE FROM item_helpers WHERE item_id = $1", [itemId]);
+  await db.query("INSERT INTO item_helpers (item_id, member_id) SELECT $1, unnest($2::int[])", [
+    itemId,
+    [...new Set(helpers)],
+  ]);
+}
+
+// Records one line of an item's history: who, what action, and for a change the field, old and new value.
+async function writeHistory(
+  db: Db,
+  itemId: number,
+  by: number,
+  action: "created" | "updated",
+  field: string | null,
+  oldValue: unknown,
+  newValue: unknown,
+) {
+  await db.query(
+    `INSERT INTO record_history (record_type, record_id, at, "by", action, field, old_value, new_value)
+     VALUES ('items', $1, now(), $2, $3, $4, $5, $6)`,
+    [itemId, by, action, field, field === null ? null : JSON.stringify(oldValue), field === null ? null : JSON.stringify(newValue)],
+  );
+}
+
+// Tells the people a change concerns (F3): a new owner and new helpers are "assigned",
+// people newly @mentioned in the details get a "mention" with the details text.
+async function notifyAboutChanges(
+  db: Db,
+  before: Item,
+  wanted: ItemUpdate,
+  changed: (keyof ItemUpdate)[],
+  from: number,
+) {
+  const title = wanted.title ?? before.title;
+  if (changed.includes("owner") && wanted.owner != null) {
+    await notify(db, [wanted.owner], from, "assigned", before.id, `assigned you: ${title}`);
+  }
+  if (changed.includes("helpers")) {
+    const added = listAddedHelpers(before, wanted.helpers ?? []);
+    await notify(db, added, from, "assigned", before.id, `added you as a helper on: ${title}`);
+  }
+  if (changed.includes("desc")) {
+    const alreadyMentioned = findMentionedMemberIds(before.desc);
+    const added = findMentionedMemberIds(wanted.desc ?? "").filter((memberId) => !alreadyMentioned.includes(memberId));
+    await notify(db, added, from, "mention", before.id, wanted.desc ?? "");
+  }
+}
+
+// Tells the reviewers (active admins and ops, legacy `reviewers`) that work went to review (F4).
+// The artifact's text says "submitted for review" when a member's close was turned into a review,
+// and "sent for review" when the status was set to Review (legacy `submitReview`, `moveField`).
+async function notifyReviewers(db: Db, itemId: number, title: string, submittedForReview: boolean, from: number) {
+  const reviewers = await db.query("SELECT id FROM team_members WHERE role IN ('admin', 'ops') AND active");
+  const verb = submittedForReview ? "submitted for review" : "sent for review";
+  await notify(db, reviewers.rows.map((row) => Number(row.id)), from, "review", itemId, `${verb}: ${title}`);
+}
+
+// Finds the member ids mentioned in text, written `@{memberId}` (F52).
+function findMentionedMemberIds(text: string): number[] {
+  return [...text.matchAll(/@\{(\d{1,9})\}/g)].map((match) => Number(match[1]));
+}
+
+// Writes one notification about an item to each listed member, leaving out the sender and anyone who is
+// not an active team member, as the artifact's `notify` does. The text is cut to 600 characters like the artifact's.
+async function notify(
+  db: Db,
+  to: number[],
+  from: number,
+  kind: "assigned" | "mention" | "review",
+  itemId: number,
+  text: string,
+) {
+  await db.query(
+    `INSERT INTO notifications (to_member, from_member, kind, ref_type, ref_id, text, at)
+     SELECT id, $2, $3, 'items', $4, $5, now() FROM team_members WHERE id = ANY($1::int[]) AND id <> $2 AND active`,
+    [to, from, kind, itemId, text.slice(0, 600)],
+  );
+}
+
+// Turns an items row into the Item contract. Empty text becomes "", "not set" stays null.
+function toItem(row: Record<string, unknown>): Item {
+  return ItemSchema.parse({
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    status: row.status,
+    health: row.health,
+    priority: row.priority,
+    owner: row.owner_id,
+    helpers: row.helpers,
+    type: row.work_type,
+    brand: row.brand,
+    goalId: row.is_ad_hoc ? "_adhoc" : row.goal_id,
+    initId: row.initiative,
+    cadence: row.cadence,
+    when: row.when,
+    active: row.active,
+    start: row.start_date,
+    due: row.due_date,
+    dueOrig: row.due_original,
+    estHours: row.est_hours,
+    desc: row.description ?? "",
+    deliverables: row.deliverables ?? "",
+    contentType: row.content_type,
+    channel: row.channel,
+    publishDate: row.publish_date,
+    cstage: row.content_stage,
+    publishedUrl: row.published_url,
+    publishedOn: row.published_on,
+    requestId: row.request_id,
+    template: row.template,
+    actType: row.activity_type,
+    qty: row.quantity,
+    reviewAsk: row.review_ask ?? "",
+    reviewNote: row.review_note ?? "",
+    reviewAt: toTimestamp(row.review_at),
+    reviewBy: row.review_by,
+    approvedAt: toTimestamp(row.approved_at),
+    approvedBy: row.approved_by,
+    doneAt: toTimestamp(row.done_at),
+    blocked: row.blocked,
+    blockedSince: toTimestamp(row.blocked_since),
+    blockNote: row.block_note ?? "",
+    blockWho: row.block_who,
+    blockDept: row.block_dept,
+    blockEta: row.block_eta,
+    escalatedAt: toTimestamp(row.escalated_at),
+    archived: row.archived,
+    demo: row.demo,
+    source: row.source,
+    order: Number(row.sort_order),
+    createdAt: toTimestamp(row.created_at),
+    createdBy: row.created_by,
+    updatedAt: toTimestamp(row.updated_at),
+    updatedBy: row.updated_by,
+  });
+}
+
+// Turns a timestamp read from PostgreSQL into an ISO 8601 string, or null when it is not set.
+function toTimestamp(value: unknown): string | null {
+  return value instanceof Date ? value.toISOString() : null;
+}

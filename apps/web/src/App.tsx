@@ -1,28 +1,92 @@
 import { useEffect, useState } from "react";
 import type { Me, User } from "@platform/shared";
-import { fetchDevUsers, fetchMe } from "./api";
+import { fetchDevUsers, fetchMe, findItemIdByLegacyId } from "./api";
+import { ItemListPage } from "./ItemListPage";
 import { PageHeader } from "./PageHeader";
-import { homeOpenPage, SideMenu, type OpenPage } from "./SideMenu";
+import { findOpenPage, homeOpenPage, SideMenu, type OpenPage } from "./SideMenu";
 import { TeamPage } from "./TeamPage";
 import { ThemeSwitch } from "./ThemeSwitch";
 
+// The pages that list items and so can show an item's drawer, and the one an item link opens on otherwise.
+const itemListPageIds = ["work-plan", "projects"];
+const workPlanPage = findOpenPage("work-plan")!;
+
+// Reads the address after "#", for example "work-plan", "item-12" or "item-it-abc".
+// A malformed address such as "#%E0" cannot be decoded, so it is read as empty: an unknown address.
+function readAddress(): string {
+  try {
+    return decodeURIComponent(location.hash.slice(1));
+  } catch {
+    return "";
+  }
+}
+
+// Chooses the page for an address (F49): #<page> is that page; #item-… stays on the open page when it lists items,
+// otherwise it opens the Work plan; anything else keeps the open page.
+function choosePage(address: string, current: OpenPage): OpenPage {
+  const page = findOpenPage(address);
+  if (page) return page;
+  if (!address.startsWith("item-") || itemListPageIds.includes(current.page.id)) return current;
+  return workPlanPage;
+}
+
 // The app shell from the legacy page: the left menu, the top bar and the open page.
 // Choose a test user in "Dev user" to sign in; the account status from the server decides what shows.
-// Pages not built yet show "Coming soon".
+// The address names the page (#work-plan) and the open item (#item-12), so links and reloads keep both.
 export function App() {
   const [users, setUsers] = useState<User[]>([]);
   const [me, setMe] = useState<Me | null>(null);
   const [signInError, setSignInError] = useState("");
-  const [openPage, setOpenPage] = useState<OpenPage>(homeOpenPage);
+  const [address, setAddress] = useState(readAddress);
+  const [openPage, setOpenPage] = useState(() => choosePage(readAddress(), homeOpenPage));
+  const [openItemId, setOpenItemId] = useState<number | null>(null);
+  const [itemLinkError, setItemLinkError] = useState("");
 
   // Loads the test users once when the page opens.
   useEffect(() => {
     fetchDevUsers().then(setUsers);
   }, []);
 
-  // Signs in as the chosen user by asking the server for their details, starting on Home.
+  // Follows the address whenever it changes: a menu link, a row, the drawer's arrows or the browser's back button.
+  useEffect(() => {
+    // Reads the new address and opens its page.
+    function followAddress() {
+      const newAddress = readAddress();
+      setAddress(newAddress);
+      setOpenPage((current) => choosePage(newAddress, current));
+    }
+    addEventListener("hashchange", followAddress);
+    return () => removeEventListener("hashchange", followAddress);
+  }, []);
+
+  // Opens the item an #item-… address names once a linked account is signed in. A number is the item's id;
+  // other text is an old artifact id, found through the lookup route, and the address is then rewritten
+  // to #item-<id> (F49, Q45). An answer that comes back after the address or the user changed is ignored.
+  useEffect(() => {
+    let cancelled = false;
+    setItemLinkError("");
+    const reference = /^item-(.+)$/.exec(address)?.[1];
+    if (!reference || me?.status !== "linked") {
+      setOpenItemId(null);
+    } else if (/^\d+$/.test(reference)) {
+      setOpenItemId(Number(reference));
+    } else {
+      setOpenItemId(null);
+      findItemIdByLegacyId(me.user.id, reference)
+        .then((itemId) => {
+          if (!cancelled) location.replace(`#item-${itemId}`);
+        })
+        .catch((error: Error) => {
+          if (!cancelled) setItemLinkError(error.message);
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [address, me]);
+
+  // Signs in as the chosen user by asking the server for their details. The address stays, so a link opened first still works.
   async function signInAs(userId: number) {
-    setOpenPage(homeOpenPage);
     setSignInError("");
     try {
       setMe(await fetchMe(userId));
@@ -32,9 +96,44 @@ export function App() {
     }
   }
 
+  // Opens an item by putting it in the address.
+  function openItem(itemId: number) {
+    location.hash = `item-${itemId}`;
+  }
+
+  // Closes the drawer by putting the open page back in the address.
+  function closeItem() {
+    location.hash = openPage.page.id;
+  }
+
+  // Draws the open page for a linked account. Team & permissions is for admins only; others see Home instead.
+  function renderPage(me: Me) {
+    const isAdmin = me.role === "admin";
+    const shownPage = openPage.page.adminOnly && !isAdmin ? homeOpenPage : openPage;
+    if (shownPage.page.id === "perms") return <TeamPage userId={me.user.id} ownMemberId={me.memberId!} />;
+    if (itemListPageIds.includes(shownPage.page.id)) {
+      return (
+        <ItemListPage
+          key={`${me.user.id}-${shownPage.page.id}`}
+          me={me}
+          isProjects={shownPage.page.id === "projects"}
+          openItemId={openItemId}
+          onOpenItem={openItem}
+          onCloseItem={closeItem}
+        />
+      );
+    }
+    return (
+      <section>
+        <PageHeader kicker={shownPage.section} title={shownPage.page.title} />
+        <p className="empty-state">Coming soon</p>
+      </section>
+    );
+  }
+
   return (
     <div className="shell">
-      <SideMenu me={me} currentPageId={openPage.page.id} onOpenPage={setOpenPage} />
+      <SideMenu me={me} currentPageId={openPage.page.id} />
       <main className="page">
         <div className="top-bar">
           {/* Brand filter placeholder (F29): it lists only "All brands" and changes nothing; slice 4 wires it up. */}
@@ -67,13 +166,12 @@ export function App() {
         )}
         {me?.status === "unlinked" && <p className="banner">No team member is linked to this email.</p>}
         {me?.status === "inactive" && <p className="banner">Your access is turned off. Please contact an admin.</p>}
-        {me?.status === "linked" && openPage.page.id === "perms" && <TeamPage userId={me.user.id} ownMemberId={me.memberId!} />}
-        {me?.status === "linked" && openPage.page.id !== "perms" && (
-          <section>
-            <PageHeader kicker={openPage.section} title={openPage.page.title} />
-            <p className="empty-state">Coming soon</p>
-          </section>
+        {me?.status === "linked" && itemLinkError && (
+          <p className="banner" role="alert">
+            {itemLinkError}
+          </p>
         )}
+        {me?.status === "linked" && renderPage(me)}
       </main>
     </div>
   );

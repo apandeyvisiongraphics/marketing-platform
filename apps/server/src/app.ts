@@ -1,7 +1,27 @@
 import Fastify from "fastify";
-import { MemberListQuerySchema, MemberUpdateSchema } from "@platform/shared";
+import type { FastifyReply } from "fastify";
+import {
+  ItemCreateSchema,
+  ItemListQuerySchema,
+  ItemUpdateSchema,
+  LegacyLookupParamsSchema,
+  MemberListQuerySchema,
+  MemberUpdateSchema,
+  type ItemDetail,
+  type LegacyLookup,
+  type Me,
+} from "@platform/shared";
 import type { DbWithTransactions } from "./db";
 import { requireAdmin, requireSignedIn, requireUser } from "./auth";
+import {
+  createItem,
+  findItemDetail,
+  findItemIdByLegacyId,
+  listItems,
+  updateItem,
+  type Actor,
+  type ItemRefusal,
+} from "./items";
 import { resolveMe } from "./me";
 import { listMembers, updateMember } from "./members";
 import { readSettings } from "./settings";
@@ -84,7 +104,95 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean }) 
     },
   );
 
+  // Lists the work items for the Work plan List view, in creation order.
+  // `?kind=`, `?archived=true|false` and `?brand=` narrow the list.
+  app.get("/api/items", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const query = ItemListQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
+    }
+    return listItems(options.db, query.data);
+  });
+
+  // Returns one item with its history, newest first, for the drawer.
+  app.get<{ Params: { id: string } }>(
+    "/api/items/:id",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const item = await findItemDetail(options.db, id);
+      if (!item) {
+        return reply.code(404).send({ error: "Item not found." });
+      }
+      return item;
+    },
+  );
+
+  // Creates a routine, one-off task, content piece or project (F2). It starts Assigned, Medium priority,
+  // entered by hand; the owner is notified when it is someone else. Work for someone else needs `reassign`.
+  app.post("/api/items", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const body = ItemCreateSchema.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+    }
+    return sendItemResult(reply, await createItem(options.db, body.data, toActor(request.me!)), 201);
+  });
+
+  // Changes only the sent fields of an item (F3, F4), under the owner rule and the field rules
+  // of spec section 6. History and notifications are written in the same transaction.
+  app.patch<{ Params: { id: string } }>(
+    "/api/items/:id",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const changes = ItemUpdateSchema.safeParse(request.body);
+      if (!changes.success) {
+        return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
+      }
+      return sendItemResult(reply, await updateItem(options.db, id, changes.data, toActor(request.me!)), 200);
+    },
+  );
+
+  // Finds a record's new id from its old artifact id, so old links like #item-it-… keep working (F49, Q45).
+  // Goals and requests have no table until slices 6 and 5, so their old ids are not found yet.
+  app.get<{ Params: { type: string; legacyId: string } }>(
+    "/api/legacy/:type/:legacyId",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const params = LegacyLookupParamsSchema.safeParse(request.params);
+      if (!params.success) {
+        return reply.code(400).send({ error: describeInvalidInput(params.error.issues) });
+      }
+      const { type, legacyId } = params.data;
+      const id = type === "items" ? await findItemIdByLegacyId(options.db, legacyId) : null;
+      if (id === null) {
+        return reply.code(404).send({ error: "No record has this old id." });
+      }
+      const found: LegacyLookup = { type, id };
+      return found;
+    },
+  );
+
   return app;
+}
+
+// The caller of an item write. requireUser has already made sure they are a linked, active member.
+function toActor(me: Me): Actor {
+  return { memberId: me.memberId!, can: me.can };
+}
+
+// Answers an item write: the item with the success status, or the refusal's status and message.
+function sendItemResult(reply: FastifyReply, result: ItemDetail | ItemRefusal, successCode: 200 | 201) {
+  if ("statusCode" in result) {
+    return reply.code(result.statusCode).send({ error: result.error });
+  }
+  return reply.code(successCode).send(result);
 }
 
 // Reads a record id from the URL. Returns null unless it is a positive whole number PostgreSQL can store.

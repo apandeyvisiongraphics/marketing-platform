@@ -1,0 +1,528 @@
+import { useEffect, useRef, useState, type FocusEvent } from "react";
+import type { Item, ItemDetail, ItemUpdate, Me, Member, Settings } from "@platform/shared";
+import { fetchItem, updateItem } from "./api";
+import { formatMoment } from "./dates";
+import { adHocGoalLabel, cadenceLabels, kindLabels, priorityLabels, statusLabels } from "./itemLabels";
+import { activityTypeOptions, listOptions, memberOptions } from "./options";
+import { RichTextField } from "./RichTextField";
+
+// The legacy hint on a status button the person cannot use (legacy line 3733), and the ask that ends refusals.
+const approverHint = "Priyanka or Amit approves, closes or sends back work";
+const askApprovers = " Ask Priyanka or Amit.";
+
+// Tells whether a status closes the work.
+function isClosed(status: Item["status"]): boolean {
+  return status === "done" || status === "dropped";
+}
+
+// The legacy owner rule, for display only (the server decides): you own it, or nobody does and you made it,
+// or you may edit others' work (legacy canEditItem, line 3651; helpers may not edit, Q5).
+function canEditItem(item: Item, me: Me): boolean {
+  const ownsItem = item.owner === me.memberId || (item.owner === null && item.createdBy === me.memberId);
+  return ownsItem || me.can.editOthers;
+}
+
+// Tells whether a status button is locked for this person (legacy statusRow, line 3729):
+// without `approve`, they cannot close, drop or send back work, nor move it out of a closed status.
+function isStatusLocked(status: Item["status"], item: Item, me: Me, canEdit: boolean): boolean {
+  if (!canEdit) return true;
+  if (me.can.approve || status === item.status) return false;
+  return status === "done" || status === "dropped" || status === "revise" || isClosed(item.status);
+}
+
+// Reads a select or text value as a code, null when it is empty ("not set" is null, spec section 5).
+function readCode(value: string): string | null {
+  return value.trim() === "" ? null : value.trim();
+}
+
+// The legacy item drawer (F3, F4; legacy itemForm, line 1912, with the vg-consistency-v2 header, line 5268):
+// every field saves when it changes, with "Saves as you go" / "✓ Saved"; the status row; Output; details and
+// deliverables with the formatting bar; helpers; history; ‹ › through the items on the list; and "Copy link".
+// Someone else's item opens view-only with the legacy banner. The server decides; refusals show as toasts.
+export function ItemDrawer({
+  userId,
+  me,
+  members,
+  settings,
+  itemId,
+  stepItemIds,
+  onOpenItem,
+  onClose,
+  onSaved,
+  showToast,
+}: {
+  userId: number;
+  me: Me;
+  members: Member[];
+  settings: Settings;
+  itemId: number;
+  stepItemIds: number[];
+  onOpenItem: (itemId: number) => void;
+  onClose: () => void;
+  onSaved: (item: Item) => void;
+  showToast: (message: string) => void;
+}) {
+  const [item, setItem] = useState<ItemDetail | null>(null);
+  const [loadError, setLoadError] = useState("");
+  // Counts refusals. Each field is keyed by it, so only a refusal redraws the fields with the saved values;
+  // a successful save leaves them, their focus and their caret as they are.
+  const [resetCount, setResetCount] = useState(0);
+  const [savedFlash, setSavedFlash] = useState<object | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
+  // The saves wait in line: the newest one in the queue, how many are still on their way, and whether one was refused.
+  const saveQueue = useRef(Promise.resolve());
+  const savesOnTheirWay = useRef(0);
+  const refusedSinceRedraw = useRef(false);
+
+  // Loads the item and its history whenever another item is opened. An answer that comes back after
+  // another item was opened is ignored, so the drawer never shows one item while saving to another.
+  useEffect(() => {
+    let cancelled = false;
+    setItem(null);
+    setLoadError("");
+    fetchItem(userId, itemId)
+      .then((loaded) => {
+        if (!cancelled) setItem(loaded);
+      })
+      .catch((error: Error) => {
+        if (!cancelled) setLoadError(error.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, itemId]);
+
+  // Saves the field being edited before the drawer closes or moves to another item, like legacy closeDrawer
+  // (line 1748), which blurs the focused field first. Close, Escape, the scrim, ‹ › and Back all change the
+  // address, and this runs on that change before the drawer is redrawn, so the field's leave-field save still runs.
+  useEffect(() => {
+    // Blurs the focused field when it is inside the drawer.
+    function leaveFocusedField() {
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && drawerRef.current?.contains(focused)) focused.blur();
+    }
+    addEventListener("hashchange", leaveFocusedField);
+    return () => removeEventListener("hashchange", leaveFocusedField);
+  }, []);
+
+  // Closes the drawer with Escape, like the legacy page.
+  useEffect(() => {
+    // Closes on Escape.
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [onClose]);
+
+  // Shows "✓ Saved" for 2 seconds after a save, then "Saves as you go" again (legacy flash, line 4968).
+  useEffect(() => {
+    if (!savedFlash) return;
+    const timer = setTimeout(() => setSavedFlash(null), 2000);
+    return () => clearTimeout(timer);
+  }, [savedFlash]);
+
+  // Queues one change behind the saves already on their way, so the server gets them in order
+  // and every answer is newer than the one before it.
+  function save(changes: ItemUpdate) {
+    savesOnTheirWay.current++;
+    saveQueue.current = saveQueue.current.then(() => sendChange(changes));
+  }
+
+  // Sends one change. On success the drawer and the list show what the server saved; on refusal the server's
+  // message is a toast. Once no save is on its way any more, a refusal redraws the fields from the newest
+  // answer, so no field ever shows a value older than the server's.
+  async function sendChange(changes: ItemUpdate) {
+    try {
+      const saved = await updateItem(userId, itemId, changes);
+      setItem(saved);
+      onSaved(saved);
+      setSavedFlash({});
+    } catch (error) {
+      showToast((error as Error).message);
+      refusedSinceRedraw.current = true;
+    }
+    savesOnTheirWay.current--;
+    if (savesOnTheirWay.current === 0 && refusedSinceRedraw.current) {
+      refusedSinceRedraw.current = false;
+      setResetCount((count) => count + 1);
+    }
+  }
+
+  // Copies the item's direct link (F49), or shows it to copy by hand, with the legacy toasts.
+  async function copyLink() {
+    setMenuOpen(false);
+    const link = `${location.origin}${location.pathname}#item-${itemId}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      showToast("Link copied");
+    } catch {
+      showToast(`Copy this link: ${link}`);
+    }
+  }
+
+  // Finds a member's first name, or the given fallback like the legacy mname().
+  function findName(memberId: number | null, fallback: string): string {
+    return members.find((member) => member.id === memberId)?.name ?? fallback;
+  }
+
+  const stepIndex = stepItemIds.indexOf(itemId);
+  return (
+    <>
+      <div className="scrim" onClick={onClose} />
+      <aside ref={drawerRef} className="drawer" role="dialog" aria-modal="true" aria-label="Edit">
+        {!item && (
+          <div className="drawer-head">
+            <div className="drawer-bar">
+              <span className="drawer-crumb" />
+              <button type="button" className="icon-button" aria-label="Close" title="Close (Esc)" onClick={onClose}>
+                ✕
+              </button>
+            </div>
+            {loadError ? (
+              <p className="banner" role="alert">
+                {loadError}
+              </p>
+            ) : (
+              <p className="muted">Loading…</p>
+            )}
+          </div>
+        )}
+        {item && renderItem(item)}
+      </aside>
+    </>
+  );
+
+  // Draws the loaded item: header, status row, fields, Output, texts, helpers and history.
+  function renderItem(item: ItemDetail) {
+    const canEdit = canEditItem(item, me);
+    const isRoutine = item.kind === "routine";
+    const outputLocked = item.status === "done" && !me.can.approve;
+    const kicker = kindLabels[item.kind] + (item.archived ? " · Archived" : "");
+    // Helpers offered: active members who are not managers, not helpers already and not the owner (legacy helpersF, line 1833,
+    // with members() leaving managers out, line 4559).
+    const helperChoices = members.filter((member) => member.active && !member.mgr && !item.helpers.includes(member.id) && member.id !== item.owner);
+
+    // Saves the trimmed title when it is left changed; an empty title goes back to the saved one.
+    function saveTitle(event: FocusEvent<HTMLInputElement>) {
+      const title = event.target.value.trim();
+      event.target.value = title || item.title;
+      if (title && title !== item.title) save({ title });
+    }
+
+    // Saves the estimate in hours when it is left changed; an empty field clears it.
+    function saveEstimate(event: FocusEvent<HTMLInputElement>) {
+      const hours = event.target.value === "" ? null : Number(event.target.value);
+      if (hours !== item.estHours) save({ estHours: hours });
+    }
+
+    // Saves the quantity as a whole number when it is left changed; empty counts as 1. Anything below 1 goes back
+    // to the saved quantity with the legacy message.
+    function saveQuantity(event: FocusEvent<HTMLInputElement>) {
+      const quantity = event.target.value === "" ? 1 : Math.floor(Number(event.target.value));
+      if (!(quantity >= 1)) {
+        event.target.value = String(item.qty);
+        showToast("Quantity is a whole number, 1 or more.");
+        return;
+      }
+      event.target.value = String(quantity);
+      if (quantity !== item.qty) save({ qty: quantity });
+    }
+
+    return (
+      <>
+        <div className="drawer-head">
+          <div className="drawer-bar">
+            <nav className="drawer-crumb" aria-label="Breadcrumb">
+              <span>Marketing Desk</span>
+              <i>›</i>
+              <span>{kicker}</span>
+              <i>›</i>
+              <b>{item.title.length > 48 ? `${item.title.slice(0, 47)}…` : item.title}</b>
+            </nav>
+            <button type="button" className="icon-button" aria-label="Previous" title="Previous" disabled={stepIndex <= 0} onClick={() => onOpenItem(stepItemIds[stepIndex - 1])}>
+              ‹
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Next"
+              title="Next"
+              disabled={stepIndex < 0 || stepIndex >= stepItemIds.length - 1}
+              onClick={() => onOpenItem(stepItemIds[stepIndex + 1])}
+            >
+              ›
+            </button>
+            <span className="saved-note" aria-live="polite">
+              {savedFlash ? "✓ Saved" : "Saves as you go"}
+            </span>
+            <div className="menu-anchor">
+              <button type="button" className="icon-button" aria-label="More actions" title="More actions" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+                ⋯
+              </button>
+              {menuOpen && (
+                <div className="menu" role="menu">
+                  <button type="button" role="menuitem" onClick={copyLink}>
+                    Copy link
+                  </button>
+                </div>
+              )}
+            </div>
+            <button type="button" className="icon-button" aria-label="Close" title="Close (Esc)" onClick={onClose}>
+              ✕
+            </button>
+          </div>
+          <input
+            key={resetCount}
+            className="drawer-title"
+            type="text"
+            aria-label="Title"
+            defaultValue={item.title}
+            readOnly={!canEdit}
+            onBlur={saveTitle}
+          />
+        </div>
+        <div className="drawer-body">
+          {!canEdit && (
+            <p className="banner info">
+              View only. This is {findName(item.owner, "unassigned work")}'s work. You can comment below.{askApprovers}
+            </p>
+          )}
+          {!isRoutine && (
+            <section className="drawer-section">
+              <h3>Status</h3>
+              <div className="button-row" role="group" aria-label="Status">
+                {(Object.keys(statusLabels) as Item["status"][])
+                  .filter((status) => status !== "dropped" || item.status === "dropped" || me.can.approve)
+                  .map((status) => {
+                    const locked = isStatusLocked(status, item, me, canEdit);
+                    return (
+                      <button
+                        key={status}
+                        type="button"
+                        aria-pressed={item.status === status}
+                        disabled={locked}
+                        title={locked ? (canEdit ? approverHint : "View only") : undefined}
+                        onClick={() => status !== item.status && save({ status })}
+                      >
+                        {statusLabels[status]}
+                      </button>
+                    );
+                  })}
+              </div>
+            </section>
+          )}
+          <section className="drawer-section">
+            <div className="field-grid quick">
+              <label className="field">
+                Owner
+                <select
+                  key={resetCount}
+                  defaultValue={item.owner ?? ""}
+                  disabled={!canEdit || !me.can.reassign}
+                  title={me.can.reassign ? undefined : "Priyanka or Amit assigns work"}
+                  onChange={(event) => save({ owner: event.target.value === "" ? null : Number(event.target.value) })}
+                >
+                  <option value="">No owner</option>
+                  {memberOptions(members, item.owner)}
+                </select>
+              </label>
+              <label className="field">
+                Priority
+                <select key={resetCount} defaultValue={item.priority} disabled={!canEdit} onChange={(event) => save({ priority: event.target.value as Item["priority"] })}>
+                  {Object.entries(priorityLabels).map(([priority, label]) => (
+                    <option key={priority} value={priority}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!isRoutine && (
+                <label className="field">
+                  Start
+                  <input key={resetCount} type="date" defaultValue={item.start ?? ""} readOnly={!canEdit} onBlur={(event) => event.target.value !== (item.start ?? "") && save({ start: readCode(event.target.value) })} />
+                </label>
+              )}
+              {isRoutine ? (
+                <label className="field">
+                  Cadence
+                  <select key={resetCount} defaultValue={item.cadence ?? ""} disabled={!canEdit} onChange={(event) => save({ cadence: readCode(event.target.value) as Item["cadence"] })}>
+                    {Object.entries(cadenceLabels).map(([cadence, label]) => (
+                      <option key={cadence} value={cadence}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <label className="field">
+                  Due
+                  <input key={resetCount} type="date" defaultValue={item.due ?? ""} readOnly={!canEdit} onBlur={(event) => event.target.value !== (item.due ?? "") && save({ due: readCode(event.target.value) })} />
+                </label>
+              )}
+              <label className="field">
+                Work type
+                <select key={resetCount} defaultValue={item.type ?? ""} disabled={!canEdit} onChange={(event) => save({ type: readCode(event.target.value) })}>
+                  <option value="">No work type</option>
+                  {listOptions(settings.workTypes, item.type)}
+                </select>
+              </label>
+              <label className="field">
+                Brand
+                <select key={resetCount} defaultValue={item.brand ?? ""} disabled={!canEdit} onChange={(event) => save({ brand: readCode(event.target.value) })}>
+                  <option value="">No brand</option>
+                  {listOptions(settings.brands, item.brand)}
+                </select>
+              </label>
+              {/* Copies legacy goalSel (line 3756): no choice clears the goal once one is set. Until slice 6 the only
+                  choice is Ad hoc; an imported item's real goal is never sent and shows as "Goal <id>", a placeholder
+                  that matches the History text until slice 6 brings goal titles. */}
+              <label className="field">
+                <span>
+                  Goal {item.goalId === null && <span className="hint required">required</span>}
+                </span>
+                <select key={resetCount} defaultValue={item.goalId ?? ""} disabled={!canEdit} onChange={(event) => event.target.value === "_adhoc" && save({ goalId: "_adhoc" })}>
+                  {item.goalId === null && <option value="">Not linked yet (required)</option>}
+                  <option value="_adhoc">{adHocGoalLabel}</option>
+                  {typeof item.goalId === "number" && <option value={item.goalId}>Goal {item.goalId}</option>}
+                </select>
+              </label>
+              {isRoutine && (
+                <label className="field">
+                  When
+                  <input
+                    key={resetCount}
+                    type="text"
+                    defaultValue={item.when ?? ""}
+                    placeholder="e.g. Every Monday, by 11 AM"
+                    readOnly={!canEdit}
+                    onBlur={(event) => readCode(event.target.value) !== item.when && save({ when: readCode(event.target.value) })}
+                  />
+                </label>
+              )}
+              <label className="field">
+                Estimate (hours)
+                <input
+                  key={resetCount}
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  defaultValue={item.estHours ?? ""}
+                  readOnly={!canEdit}
+                  onBlur={saveEstimate}
+                />
+              </label>
+              {isRoutine && (
+                <label className="field">
+                  Active
+                  <select key={resetCount} defaultValue={item.active ? "1" : "0"} disabled={!canEdit} onChange={(event) => save({ active: event.target.value === "1" })}>
+                    <option value="1">Active</option>
+                    <option value="0">Paused</option>
+                  </select>
+                </label>
+              )}
+            </div>
+          </section>
+          <section className="drawer-section">
+            <RichTextField
+              key={resetCount}
+              label="Details"
+              value={item.desc}
+              placeholder="What needs to happen, links, specs. Type @ to mention someone."
+              members={members}
+              myMemberId={me.memberId!}
+              readOnly={!canEdit}
+              onSave={(desc) => save({ desc })}
+            />
+          </section>
+          <section className="drawer-section">
+            <h3>
+              Output {!item.actType && <span className="tag bad">Activity type required</span>}
+            </h3>
+            <div className="field-grid">
+              <label className="field">
+                Activity type
+                <select
+                  key={resetCount}
+                  defaultValue={item.actType ?? ""}
+                  disabled={!canEdit || (outputLocked && item.actType !== null)}
+                  onChange={(event) => event.target.value !== "" && save({ actType: event.target.value })}
+                >
+                  {!item.actType && <option value="">Choose (required)</option>}
+                  {activityTypeOptions(settings.activityTypes, item.actType)}
+                </select>
+              </label>
+              <label className="field">
+                <span>
+                  Quantity <span className="hint">{isRoutine ? "per tick" : "batch count"}</span>
+                </span>
+                <input
+                  key={resetCount}
+                  type="number"
+                  min="1"
+                  step="1"
+                  placeholder="1"
+                  defaultValue={item.qty}
+                  readOnly={!canEdit || outputLocked}
+                  onBlur={saveQuantity}
+                />
+              </label>
+              <p className="muted output-note">
+                {isRoutine ? "Each time this routine is ticked done it counts as " : "Counts as "}
+                {item.qty} {item.qty === 1 ? "activity" : "activities"} on the Output dashboard{isRoutine ? "." : " once approved."}
+              </p>
+            </div>
+          </section>
+          {!isRoutine && (
+            <section className="drawer-section">
+              <RichTextField
+                key={resetCount}
+                label="Deliverables"
+                value={item.deliverables}
+                placeholder="One per line: what will be handed over (e.g. 3 reels, landing page live, sell sheet PDF)."
+                members={members}
+                myMemberId={me.memberId!}
+                readOnly={!canEdit}
+                onSave={(deliverables) => save({ deliverables })}
+              />
+            </section>
+          )}
+          <section className="drawer-section">
+            <div className="field">
+              Helpers
+              <div className="chips">
+                {item.helpers.map((helperId) => (
+                  <span key={helperId} className="chip">
+                    {findName(helperId, "someone")}
+                    {canEdit && (
+                      <button type="button" className="link-button" aria-label={`Remove helper ${findName(helperId, "someone")}`} onClick={() => save({ helpers: item.helpers.filter((each) => each !== helperId) })}>
+                        ×
+                      </button>
+                    )}
+                  </span>
+                ))}
+                {canEdit && (
+                  <select aria-label="Add helper" value="" onChange={(event) => save({ helpers: [...item.helpers, Number(event.target.value)] })}>
+                    <option value="">+ Add</option>
+                    {memberOptions(helperChoices, null)}
+                  </select>
+                )}
+              </div>
+            </div>
+          </section>
+          <details className="history">
+            <summary>History ({item.history.length})</summary>
+            <ul>
+              {item.history.map((entry) => (
+                <li key={entry.id}>
+                  <b>{findName(entry.by, "Someone")}</b> · {entry.t} · {formatMoment(entry.at)}
+                </li>
+              ))}
+            </ul>
+          </details>
+        </div>
+      </>
+    );
+  }
+}
