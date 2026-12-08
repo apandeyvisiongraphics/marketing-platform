@@ -104,3 +104,46 @@ export function needsCheckin(item: Item): boolean {
 export function isCheckedInToday(item: Item): boolean {
   return item.lastCheck?.date === findIndiaDay();
 }
+
+// Gives the "YYYY-MM-DD" day that many days after a day (before it when negative).
+function addDays(day: string, days: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, date + days)).toISOString().slice(0, 10);
+}
+
+// Lists the last `count` work days up to today in India, oldest first, looking back at most 60 days (legacy workDays, line 1215).
+export function findWorkDays(count: number, workDays: number[]): string[] {
+  const found: string[] = [];
+  let day = findIndiaDay();
+  for (let looked = 0; found.length < count && looked < 60; looked++) {
+    if (isWorkDay(day, workDays)) found.unshift(day);
+    day = addDays(day, -1);
+  }
+  return found;
+}
+
+// Gives the work day before a day, looking back at most 10 days (legacy prevWork, line 1216).
+export function findPreviousWorkDay(day: string, workDays: number[]): string {
+  let previous = addDays(day, -1);
+  for (let looked = 0; !isWorkDay(previous, workDays) && looked < 10; looked++) previous = addDays(previous, -1);
+  return previous;
+}
+
+// Shows a day as "Tuesday, Dec 8" (legacy longDay, line 1206).
+export function formatLongDay(day: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, date)).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric" });
+}
+
+// Shows a day as "8-Dec", with "-2025" when it is not this year (legacy dd, line 4958).
+export function formatDayMonth(day: string): string {
+  const [year, month, date] = day.split("-");
+  const monthName = new Date(Date.UTC(2000, Number(month) - 1, 1)).toLocaleDateString("en-US", { timeZone: "UTC", month: "short" });
+  return `${Number(date)}-${monthName}${year === findIndiaDay().slice(0, 4) ? "" : `-${year}`}`;
+}
+
+// Shows a day's short weekday name, "Mo" or "Tu", for the check-in grid's column heads.
+export function formatShortWeekday(day: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, date)).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" }).slice(0, 2);
+}

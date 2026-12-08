@@ -15,7 +15,7 @@ const typedMentionPattern = /(^|\s)@([A-Za-z-]*)$/;
 type MentionPicker = { members: Member[]; highlighted: number; start: number };
 
 // Turns stored mentions @{memberId} into @Name for typing (legacy toDisplay).
-function showMentionsAsNames(text: string, members: Member[]): string {
+export function showMentionsAsNames(text: string, members: Member[]): string {
   return text.replace(/@\{(\d+)\}/g, (_mention, memberId) => `@${findMemberName(members, Number(memberId))}`);
 }
 

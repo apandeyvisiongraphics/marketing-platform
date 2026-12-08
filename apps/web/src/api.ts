@@ -2,6 +2,7 @@
 import type {
   ApiError,
   Attachment,
+  Checkin,
   CheckinCreate,
   CheckinResult,
   DateChange,
@@ -20,6 +21,7 @@ import type {
   MilestoneCreate,
   MilestoneUpdate,
   OkResult,
+  SameAsYesterdayResult,
   Settings,
   Subtask,
   SubtaskUpdate,
@@ -253,6 +255,22 @@ export async function createCheckins(userId: number, checkin: CheckinCreate): Pr
     method: "POST",
     headers: { ...devUserHeaders(userId), "content-type": "application/json" },
     body: JSON.stringify(checkin),
+  });
+  return readResponse(response);
+}
+
+// Gets every member's check-ins from one India day to another, both included (at most 62 days apart).
+export async function fetchCheckins(userId: number, from: string, to: string): Promise<Checkin[]> {
+  const response = await fetch(`/api/checkins?from=${from}&to=${to}`, { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Copies the previous work day's light and note to each of my items not checked in today ("Same as yesterday").
+export async function copyYesterdayCheckins(userId: number): Promise<SameAsYesterdayResult> {
+  const response = await fetch("/api/checkins/same-as-yesterday", {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: "{}",
   });
   return readResponse(response);
 }
