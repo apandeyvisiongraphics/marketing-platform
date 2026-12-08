@@ -1,4 +1,13 @@
-import type { Checkin, CheckinCreate, CheckinListQuery, CheckinResult, Health, Item, SameAsYesterdayResult } from "@platform/shared";
+import {
+  CheckinSchema,
+  type Checkin,
+  type CheckinCreate,
+  type CheckinListQuery,
+  type CheckinResult,
+  type Health,
+  type Item,
+  type SameAsYesterdayResult,
+} from "@platform/shared";
 import { runInTransaction, type Db, type DbWithTransactions } from "./db";
 import { healthLabels } from "./item-history";
 import {
@@ -43,13 +52,15 @@ export async function listCheckins(db: Db, query: CheckinListQuery): Promise<Che
      ORDER BY daily.date, daily.member_id`,
     [query.from, query.to],
   );
-  return result.rows.map((row) => ({
-    date: String(row.date),
-    member: Number(row.member_id),
-    by: Number(row.by),
-    at: (row.at as Date).toISOString(),
-    entries: (row.entries as Checkin["entries"]).map((entry) => ({ ...entry, at: new Date(entry.at).toISOString() })),
-  }));
+  return result.rows.map((row) =>
+    CheckinSchema.parse({
+      date: row.date,
+      member: row.member_id,
+      by: row.by,
+      at: (row.at as Date).toISOString(),
+      entries: (row.entries as Checkin["entries"]).map((entry) => ({ ...entry, at: new Date(entry.at).toISOString() })),
+    }),
+  );
 }
 
 // Saves the caller's check-in for today, India time (F6, F7), all or nothing in one transaction: every entry is
