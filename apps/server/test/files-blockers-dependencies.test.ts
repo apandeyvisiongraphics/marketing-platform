@@ -1,9 +1,13 @@
+import { mkdtempSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type pg from "pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
 import { escalateBlockers, hasRunTimeCome } from "../src/blocker-escalation";
 import { createPool, type Db, type DbWithTransactions } from "../src/db";
 import { defaultAppSettings } from "../src/defaults";
+import { createLocalFileStorage, type FileStorage } from "../src/file-storage";
 import { createTestStorage } from "./test-storage";
 
 // These tests need the local PostgreSQL with the migrations applied (`pnpm migrate`), like items.test.ts.
@@ -49,6 +53,34 @@ async function addPerson(name: string, role: string, active = true) {
 // Sends one request as the given login to a fresh app on the test database.
 function requestAs(userId: number, method: "GET" | "POST" | "PATCH", url: string, payload?: object) {
   return buildApp({ db, devAuth: true, storage }).inject({ method, url, payload, headers: { "x-dev-user-id": String(userId) } });
+}
+
+// One part of a multipart form: a field name, and for a file its file name, content type and bytes.
+type FormPart = { field: string; filename?: string; type?: string; content: Buffer | string };
+
+// Uploads a multipart form as the given login to POST /api/items/:id/files, on the given storage
+// (the test storage by default). The body is built by hand, the way a browser sends it.
+function uploadAs(userId: number, itemId: number | string, parts: FormPart[], fileStorage: FileStorage = storage) {
+  const boundary = "----testboundary";
+  const chunks = parts.flatMap((part) => {
+    const fileName = part.filename === undefined ? "" : `; filename="${part.filename}"`;
+    const type = part.type === undefined ? "" : `\r\nContent-Type: ${part.type}`;
+    const head = `--${boundary}\r\nContent-Disposition: form-data; name="${part.field}"${fileName}${type}\r\n\r\n`;
+    return [Buffer.from(head), Buffer.from(part.content), Buffer.from("\r\n")];
+  });
+  const payload = Buffer.concat([...chunks, Buffer.from(`--${boundary}--\r\n`)]);
+  return buildApp({ db, devAuth: true, storage: fileStorage }).inject({
+    method: "POST",
+    url: `/api/items/${itemId}/files`,
+    payload,
+    headers: { "x-dev-user-id": String(userId), "content-type": `multipart/form-data; boundary=${boundary}` },
+  });
+}
+
+// Counts the attachment rows of an item, removed ones included.
+async function countAttachmentRows(itemId: number): Promise<number> {
+  const result = await client.query("SELECT count(*)::int AS total FROM attachments WHERE record_type = 'items' AND record_id = $1", [itemId]);
+  return result.rows[0].total;
 }
 
 // Creates an item as the given login and returns it as the API answered.
@@ -223,6 +255,94 @@ describe("POST /api/items/:id/links", () => {
     const id = await createOwnTask();
     const response = await requestAs(team.ops.user, "POST", `/api/items/${id}/links`, { url: "https://example.com" });
     expect(response.statusCode).toBe(201);
+  });
+});
+
+describe("POST /api/items/:id/files", () => {
+  // The file is stored, listed and counted on the item, written to history, and downloads with the same bytes.
+  it("uploads a file", async () => {
+    const id = await createOwnTask();
+    const response = await uploadAs(team.member.user, id, [{ field: "file", filename: "brief.pdf", type: "application/pdf", content: "pdf bytes" }]);
+    expect(response.statusCode).toBe(201);
+    const file = response.json();
+    expect(file).toMatchObject({
+      kind: "file",
+      url: `/api/files/${file.id}`,
+      label: null,
+      name: "brief.pdf",
+      size: 9,
+      type: "application/pdf",
+      by: team.member.member,
+    });
+    const item = await readItem(id);
+    expect(item).toMatchObject({ attachmentCount: 1, attachments: [file] });
+    expect(item.history[0].t).toBe("File added: brief.pdf");
+    const download = await requestAs(otherMember.user, "GET", file.url);
+    expect(download.statusCode).toBe(200);
+    expect(download.body).toBe("pdf bytes");
+  });
+
+  // A content type that is not a plain "type/subtype" is stored as application/octet-stream.
+  it("stores an odd content type as application/octet-stream", async () => {
+    const id = await createOwnTask();
+    const response = await uploadAs(team.member.user, id, [{ field: "file", filename: "a.bin", type: "nonsense", content: "x" }]);
+    expect(response.json().type).toBe("application/octet-stream");
+  });
+
+  // A request without a file in the "file" field is refused, and nothing is stored.
+  it.each([
+    ["only a text field", [{ field: "note", content: "hello" }]],
+    ["a file in another field", [{ field: "upload", filename: "a.txt", type: "text/plain", content: "a" }]],
+    ["a file with no name", [{ field: "file", filename: "", type: "text/plain", content: "a" }]],
+  ])("refuses %s with 400", async (_, parts) => {
+    const id = await createOwnTask();
+    const response = await uploadAs(team.member.user, id, parts);
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "Choose a file to upload." });
+    expect(await countAttachmentRows(id)).toBe(0);
+  });
+
+  // A body that is not multipart form data is refused.
+  it("refuses a JSON body with 400", async () => {
+    const id = await createOwnTask();
+    const response = await requestAs(team.member.user, "POST", `/api/items/${id}/files`, { name: "brief.pdf" });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "Choose a file to upload." });
+  });
+
+  // A file over 20 MB is refused with the artifact's message and leaves nothing in the storage or the database;
+  // exactly 20 MB is accepted.
+  it("refuses a file over 20 MB without storing any of it", async () => {
+    const id = await createOwnTask();
+    const folder = mkdtempSync(join(tmpdir(), "marketing-files-"));
+    const emptyStorage = createLocalFileStorage(folder);
+    const tooBig = Buffer.alloc(20 * 1024 * 1024 + 1, 97);
+    const response = await uploadAs(team.member.user, id, [{ field: "file", filename: "big.mov", type: "video/quicktime", content: tooBig }], emptyStorage);
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "That file is over 20 MB. Upload it to Drive or OneDrive and add the link." });
+    expect(readdirSync(folder)).toEqual([]);
+    expect(await countAttachmentRows(id)).toBe(0);
+    const justFits = Buffer.alloc(20 * 1024 * 1024, 97);
+    const accepted = await uploadAs(team.member.user, id, [{ field: "file", filename: "fits.mov", type: "video/quicktime", content: justFits }], emptyStorage);
+    expect(accepted.statusCode).toBe(201);
+    expect(readdirSync(folder)).toHaveLength(1);
+  });
+
+  // The owner rule applies; unknown and malformed item ids are refused; nothing is stored for them.
+  it("refuses someone else's work with 403, an unknown item with 404 and a malformed id with 400", async () => {
+    const id = await createOwnTask();
+    const folder = mkdtempSync(join(tmpdir(), "marketing-files-"));
+    const emptyStorage = createLocalFileStorage(folder);
+    const parts = [{ field: "file", filename: "a.txt", type: "text/plain", content: "a" }];
+    const forbidden = await uploadAs(otherMember.user, id, parts, emptyStorage);
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json()).toEqual({ error: "You can change your own work only. This belongs to Filesmember. Ask Priyanka or Amit." });
+    const unknown = await uploadAs(team.member.user, 999999999, parts, emptyStorage);
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.json()).toEqual({ error: "Item not found." });
+    expect((await uploadAs(team.member.user, "abc", parts, emptyStorage)).statusCode).toBe(400);
+    expect(readdirSync(folder)).toEqual([]);
+    expect(await countAttachmentRows(id)).toBe(0);
   });
 });
 

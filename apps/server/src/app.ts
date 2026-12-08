@@ -1,3 +1,4 @@
+import multipart from "@fastify/multipart";
 import Fastify from "fastify";
 import type { FastifyReply } from "fastify";
 import {
@@ -27,7 +28,7 @@ import {
 import type { DbWithTransactions } from "./db";
 import { requireAdmin, requirePermission, requireSignedIn, requireUser } from "./auth";
 import type { FileStorage } from "./file-storage";
-import { addLink, findDownloadableFile, updateAttachment } from "./item-attachments";
+import { addFile, addLink, findDownloadableFile, updateAttachment } from "./item-attachments";
 import { approveDateRequest, changeItemDate, declineDateRequest } from "./item-dates";
 import { readItemHistoryFeed } from "./item-history";
 import { addMilestones, updateMilestone } from "./item-milestones";
@@ -53,6 +54,7 @@ import { listUsers } from "./users";
 // Uploaded files are kept in the given storage (Q14).
 export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; storage: FileStorage }) {
   const app = Fastify({ logger: process.env.NODE_ENV !== "test" });
+  app.register(multipart, { limits: { fileSize: maximumFileBytes, files: 1 } });
 
   // Health check: answers "ok" so we know the server is up.
   app.get("/api/health", async () => ({ status: "ok" }));
@@ -396,6 +398,34 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     },
   );
 
+  // Uploads one file to an item (F25), under the owner rule: multipart form data with the file in the field
+  // named "file", up to 20 MB. The whole file is read first, so a file that is too large stores nothing.
+  app.post<{ Params: { id: string } }>(
+    "/api/items/:id/files",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const part = request.isMultipart() ? await request.file() : undefined;
+      if (!part || part.fieldname !== "file" || part.filename.trim() === "") {
+        return reply.code(400).send({ error: "Choose a file to upload." });
+      }
+      let content: Buffer;
+      try {
+        content = await part.toBuffer();
+      } catch (error) {
+        if (error instanceof app.multipartErrors.RequestFileTooLargeError) {
+          return reply.code(400).send({ error: "That file is over 20 MB. Upload it to Drive or OneDrive and add the link." });
+        }
+        throw error;
+      }
+      const file = { name: part.filename.trim(), type: part.mimetype, content };
+      return sendItemResult(reply, await addFile(options.db, options.storage, id, file, toActor(request.me!)), 201);
+    },
+  );
+
   // Removes or restores a link or file (F25), under the owner rule of its item.
   app.patch<{ Params: { attachmentId: string } }>(
     "/api/attachments/:attachmentId",
@@ -467,6 +497,9 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
 
   return app;
 }
+
+// The largest file an item accepts: 20 MB, as in the artifact.
+const maximumFileBytes = 20 * 1024 * 1024;
 
 // The caller of an item write. requireUser has already made sure they are a linked, active member.
 function toActor(me: Me): Actor {
