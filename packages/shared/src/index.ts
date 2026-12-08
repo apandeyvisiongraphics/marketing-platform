@@ -187,6 +187,9 @@ const PrioritySchema = z.enum(["urgent", "high", "medium", "low"]);
 // How often a routine repeats.
 const CadenceSchema = z.enum(["daily", "weekly", "monthly", "quarterly"]);
 
+// Where a content piece is, from Planned to Published (F33).
+const ContentStageSchema = z.enum(["planned", "inprogress", "submitted", "revise", "approved", "published"]);
+
 // A settings list code or other short text. "Not set" is null, never "" (spec section 5).
 const CodeSchema = z.string().min(1, "Send null instead of an empty value.");
 
@@ -253,7 +256,32 @@ const DueRequestSchema = z.object({
   at: TimestampSchema,
 });
 
-// A work item as the API returns it (spec section 5), with the fields slices 2a and 2b have tables for.
+// One sub-task of an item (F12). Removed sub-tasks are not listed.
+export const SubtaskSchema = z.object({
+  id: z.number().int(),
+  text: z.string(),
+  done: z.boolean(),
+  doneAt: TimestampSchema.nullable(),
+  owner: z.number().int().nullable(),
+  due: DaySchema.nullable(),
+  order: z.number(),
+});
+export type Subtask = z.infer<typeof SubtaskSchema>;
+
+// One milestone of a project (F11). `off` is the template's days after the start. Removed milestones are not listed.
+export const MilestoneSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  date: DaySchema.nullable(),
+  off: z.number().int().nullable(),
+  done: z.boolean(),
+  doneAt: TimestampSchema.nullable(),
+  order: z.number(),
+});
+export type Milestone = z.infer<typeof MilestoneSchema>;
+
+// A work item as the API returns it (spec section 5), with the fields slices 2a to 2c have tables for.
+// Sub-tasks come in their saved order; milestones by date (undated last), then their saved order.
 // goalId is "_adhoc" for Ad hoc / business as usual. Not set is null; text fields are "" when empty.
 export const ItemSchema = z.object({
   id: z.number().int(),
@@ -280,7 +308,7 @@ export const ItemSchema = z.object({
   contentType: z.string().nullable(),
   channel: z.string().nullable(),
   publishDate: DaySchema.nullable(),
-  cstage: z.enum(["planned", "inprogress", "submitted", "revise", "approved", "published"]).nullable(),
+  cstage: ContentStageSchema.nullable(),
   publishedUrl: z.string().nullable(),
   publishedOn: DaySchema.nullable(),
   requestId: z.number().int().nullable(),
@@ -303,6 +331,8 @@ export const ItemSchema = z.object({
   escalatedAt: TimestampSchema.nullable(),
   dueReq: DueRequestSchema.nullable(),
   dueHist: z.array(DueChangeSchema),
+  subtasks: z.array(SubtaskSchema),
+  milestones: z.array(MilestoneSchema),
   archived: z.boolean(),
   demo: z.boolean(),
   source: z.enum(["manual", "pipeline", "starter", "email", "teams", "vector"]),
@@ -335,8 +365,14 @@ const ActivityTypeSchema = z
   .string({ error: "Pick an activity type. It is what the Output dashboard counts." })
   .min(1, "Pick an activity type. It is what the Output dashboard counts.");
 
-// The body of POST /api/items in slice 2a. The goal must be chosen, and until goals exist (slice 6)
+// A link to published content (F33): http or https only, so a link can never run script when clicked.
+const PublishedUrlSchema = z
+  .url({ protocol: /^https?$/, error: "Enter a link that starts with http:// or https://." })
+  .max(2000, describeTooLong(2000));
+
+// The body of POST /api/items. The goal must be chosen, and until goals exist (slice 6)
 // the only goal is "_adhoc". The activity type is required (F31). Messages are the artifact's toasts.
+// A project may name a template (templateId), which adds its milestones dated from the start (F2).
 export const ItemCreateSchema = z.strictObject({
   kind: ItemKindSchema,
   title: TitleSchema,
@@ -351,14 +387,15 @@ export const ItemCreateSchema = z.strictObject({
   due: DaySchema.nullish(),
   contentType: CodeSchema.nullish(),
   publishDate: DaySchema.nullish(),
+  templateId: CodeSchema.optional(),
   start: DaySchema.nullish(),
   initId: ShortTextSchema.nullish(),
   priority: PrioritySchema.optional(),
 });
 export type ItemCreate = z.infer<typeof ItemCreateSchema>;
 
-// The body of PATCH /api/items/:id in slice 2a: only the sent fields change.
-// Fields of later slices (content, blockers, dependencies, kind, archive, DEMO) are refused until built.
+// The body of PATCH /api/items/:id: only the sent fields change.
+// Fields of later slices (blockers, dependencies, kind, archive, DEMO) are refused until built.
 export const ItemUpdateSchema = z.strictObject({
   title: TitleSchema.optional(),
   owner: z.number().int().nullable().optional(),
@@ -376,11 +413,79 @@ export const ItemUpdateSchema = z.strictObject({
   estHours: z.number().min(0).nullable().optional(),
   desc: LongTextSchema.optional(),
   deliverables: LongTextSchema.optional(),
+  contentType: CodeSchema.nullable().optional(),
+  channel: CodeSchema.nullable().optional(),
+  publishDate: DaySchema.nullable().optional(),
+  cstage: ContentStageSchema.nullable().optional(),
+  publishedUrl: PublishedUrlSchema.nullable().optional(),
+  publishedOn: DaySchema.nullable().optional(),
   actType: ActivityTypeSchema.optional(),
   qty: QuantitySchema.optional(),
   status: StatusSchema.optional(),
 });
 export type ItemUpdate = z.infer<typeof ItemUpdateSchema>;
+
+// The text of a sub-task: required, at most 200 characters like other short item text (spec Q57).
+const SubtaskTextSchema = z
+  .string({ error: "Write the sub-task first." })
+  .trim()
+  .min(1, "Write the sub-task first.")
+  .max(200, describeTooLong(200));
+
+// The body of POST /api/items/:id/subtasks (F12): one or more new sub-tasks, added at the end.
+export const SubtaskCreateSchema = z.strictObject({
+  texts: z.array(SubtaskTextSchema).min(1, "Write the sub-task first."),
+});
+
+// The body of PATCH /api/items/:id/subtasks/:subtaskId (F12): only the sent fields change.
+// deleted true removes the sub-task, false restores it.
+export const SubtaskUpdateSchema = z.strictObject({
+  text: SubtaskTextSchema.optional(),
+  done: z.boolean().optional(),
+  owner: z.number().int().nullable().optional(),
+  due: DaySchema.nullable().optional(),
+  deleted: z.boolean().optional(),
+});
+export type SubtaskUpdate = z.infer<typeof SubtaskUpdateSchema>;
+
+// The body of PUT /api/items/:id/subtasks/order (F12): every sub-task of the item, in the new order.
+export const SubtaskOrderSchema = z.strictObject({
+  ids: z.array(z.number().int()),
+});
+
+// A milestone name: required, at most 200 characters (spec Q57). The message is the artifact's toast.
+const MilestoneNameSchema = z
+  .string({ error: "Name the milestone." })
+  .trim()
+  .min(1, "Name the milestone.")
+  .max(200, describeTooLong(200));
+
+// The body of POST /api/items/:id/milestones (F11), one of three forms:
+// { name, date? } adds one milestone; { templateId } adds a template's milestones next to the existing ones;
+// { fromStart: true } dates the undated milestones from the project start.
+export const MilestoneCreateSchema = z
+  .strictObject({
+    name: MilestoneNameSchema.optional(),
+    date: DaySchema.nullish(),
+    templateId: CodeSchema.optional(),
+    fromStart: z.literal(true).optional(),
+  })
+  .refine(
+    (body) => [body.name, body.templateId, body.fromStart].filter((value) => value !== undefined).length === 1,
+    "Send a name, a templateId or fromStart: true.",
+  )
+  .refine((body) => body.date == null || body.name !== undefined, "Send a date only with a name.");
+export type MilestoneCreate = z.infer<typeof MilestoneCreateSchema>;
+
+// The body of PATCH /api/items/:id/milestones/:milestoneId (F11): only the sent fields change.
+// A set date moves here only with `dates`; deleted true removes the milestone, false restores it.
+export const MilestoneUpdateSchema = z.strictObject({
+  name: MilestoneNameSchema.optional(),
+  done: z.boolean().optional(),
+  deleted: z.boolean().optional(),
+  date: DaySchema.nullable().optional(),
+});
+export type MilestoneUpdate = z.infer<typeof MilestoneUpdateSchema>;
 
 // The body of POST /api/items/:id/submit-review (F5): what the reviewer should check, optional.
 export const SubmitReviewSchema = z.strictObject({
@@ -400,16 +505,18 @@ export const SendBackSchema = z.strictObject({
     .min(1, "Add a note so the owner knows what to change."),
 });
 
+// The reason for a new date: required; the message is the artifact's toast.
+const DateReasonSchema = z
+  .string({ error: "Add a reason for the new date." })
+  .trim()
+  .min(1, "Add a reason for the new date.");
+
 // The body of POST /api/items/:id/date-change (F19): which existing date moves, to when, and why.
-// The reason is required; the message is the artifact's toast. Milestone dates come with milestones (slice 2c).
-export const DateChangeSchema = z.strictObject({
-  field: z.enum(["due", "publishDate"]),
-  to: DaySchema,
-  reason: z
-    .string({ error: "Add a reason for the new date." })
-    .trim()
-    .min(1, "Add a reason for the new date."),
-});
+// A milestone date names the milestone with milestoneId.
+export const DateChangeSchema = z.discriminatedUnion("field", [
+  z.strictObject({ field: z.enum(["due", "publishDate"]), to: DaySchema, reason: DateReasonSchema }),
+  z.strictObject({ field: z.literal("milestone"), milestoneId: z.number().int(), to: DaySchema, reason: DateReasonSchema }),
+]);
 export type DateChange = z.infer<typeof DateChangeSchema>;
 
 // The answer of POST /api/items/:id/date-change: applied is false when a request was stored instead.
