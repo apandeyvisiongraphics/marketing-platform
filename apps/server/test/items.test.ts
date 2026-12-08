@@ -189,7 +189,7 @@ describe("POST /api/items", () => {
     [{ brand: "nope" }, "brand: This code is not in the brands list."],
     [{ type: "nope" }, "type: This code is not in the workTypes list."],
     [{ brand: "" }, "brand: Send null instead of an empty value."],
-    [{ templateId: "website" }, 'Unrecognized key: "templateId"'],
+    [{ templateId: "website" }, "templateId: Only projects use a template."],
   ])("refuses %j with 400", async (fields, error) => {
     const response = await requestAs(team.member.user, "POST", "/api/items", { ...taskBody, ...fields });
     expect(response.statusCode).toBe(400);

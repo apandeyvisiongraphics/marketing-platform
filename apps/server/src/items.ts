@@ -10,6 +10,7 @@ import {
 } from "@platform/shared";
 import { runInTransaction, type Db, type DbWithTransactions } from "./db";
 import { readItemHistory } from "./item-history";
+import { addDays, addTemplateMilestones, findProjectTemplate, type ProjectTemplate } from "./project-templates";
 
 // A refused item write: the HTTP status and the message the web app shows.
 export type ItemRefusal = { statusCode: 400 | 403 | 404 | 409; error: string };
@@ -39,6 +40,21 @@ export const refusals = {
     statusCode: 403,
     error: "Approved work is locked. Ask Priyanka or Amit to change its activity type or quantity.",
   },
+  movePublishDate: { statusCode: 409, error: "Publish dates move by request. Open the card and request a new date." },
+  publishedLinkNeeded: { statusCode: 400, error: "Add the published link first, then mark it Published." },
+  publishedLinkKept: { statusCode: 400, error: "Published content needs its published link. Change the link instead of clearing it." },
+  approveContent: {
+    statusCode: 403,
+    error: "Only Priyanka or Amit can approve content. Set it to Submitted and it goes to them for review.",
+  },
+  publishBeforeApproval: {
+    statusCode: 403,
+    error: "Content can be marked Published only after Priyanka or Amit approves it.",
+  },
+  approvedContentLocked: {
+    statusCode: 403,
+    error: "Approved content can only move to Published. Ask Priyanka or Amit to reopen it.",
+  },
 } satisfies Record<string, ItemRefusal>;
 
 // The items columns that make up an Item. Dates are read as "YYYY-MM-DD" text, helpers from item_helpers.
@@ -58,7 +74,13 @@ const itemColumns = `id, kind, title, status, health, priority, owner_id,
   (SELECT COALESCE(json_agg(json_build_object('id', id, 'field', field_label, 'from', from_date::text,
      'to', to_date::text, 'by', "by", 'approvedBy', approved_by, 'at', at, 'reason', COALESCE(reason, ''))
      ORDER BY at, id), '[]')
-   FROM due_changes WHERE item_id = items.id) AS due_history`;
+   FROM due_changes WHERE item_id = items.id) AS due_history,
+  (SELECT COALESCE(json_agg(json_build_object('id', id, 'text', text, 'done', done, 'doneAt', done_at,
+     'owner', owner_id, 'due', due_date::text, 'order', sort_order) ORDER BY sort_order, id), '[]')
+   FROM subtasks WHERE item_id = items.id AND NOT deleted) AS subtasks,
+  (SELECT COALESCE(json_agg(json_build_object('id', id, 'name', name, 'date', date::text, 'off', offset_days,
+     'done', done, 'doneAt', done_at, 'order', sort_order) ORDER BY date NULLS LAST, sort_order, id), '[]')
+   FROM milestones WHERE item_id = items.id AND NOT deleted) AS milestones`;
 
 // The items column of each field that is saved as sent.
 const columnOfField: Partial<Record<keyof ItemUpdate, string>> = {
@@ -74,6 +96,12 @@ const columnOfField: Partial<Record<keyof ItemUpdate, string>> = {
   due: "due_date",
   desc: "description",
   deliverables: "deliverables",
+  contentType: "content_type",
+  channel: "channel",
+  publishDate: "publish_date",
+  cstage: "content_stage",
+  publishedUrl: "published_url",
+  publishedOn: "published_on",
   actType: "activity_type",
   qty: "quantity",
   status: "status",
@@ -88,6 +116,7 @@ const listOfField = {
   brand: "brands",
   actType: "activityTypes",
   contentType: "contentTypes",
+  channel: "channels",
 } as const;
 
 // Lists the items that are not deleted, in the artifact's order (creation order).
@@ -119,6 +148,7 @@ export async function findItemIdByLegacyId(db: Db, legacyId: string): Promise<nu
 
 // Creates an item (F2) with its "created" history line and, when the owner is someone else,
 // an "assigned" notification, all in one transaction. Work owned by someone else needs `reassign`.
+// A project made from a template gets the template's milestones (legacy create with tplMilestones).
 export async function createItem(
   db: DbWithTransactions,
   body: ItemCreate,
@@ -126,14 +156,30 @@ export async function createItem(
 ): Promise<ItemDetail | ItemRefusal> {
   const owner = body.owner ?? null;
   if (owner !== null && owner !== actor.memberId && !actor.can.reassign) return refusals.createForOthers;
+  if (body.templateId !== undefined && body.kind !== "project") {
+    return { statusCode: 400, error: "templateId: Only projects use a template." };
+  }
   return runInTransaction(db, async (transaction) => {
     const unknownReference = await findUnknownReference(transaction, body);
     if (unknownReference) return { statusCode: 400, error: unknownReference };
-    const id = await insertItem(transaction, body, actor.memberId);
+    const template = body.templateId === undefined ? null : await findProjectTemplate(transaction, body.templateId);
+    if (body.templateId !== undefined && !template) {
+      return { statusCode: 400, error: "templateId: No project template has this code." };
+    }
+    const id = await insertItem(transaction, template ? withTemplateDefaults(body, template) : body, actor.memberId);
+    if (template) await addTemplateMilestones(transaction, id, template.code, body.start ?? null);
     await writeHistory(transaction, id, actor.memberId, "created", null, null, null);
     if (owner !== null) await notify(transaction, [owner], actor.memberId, "assigned", id, `assigned you: ${body.title}`);
     return (await findItemDetail(transaction, id)) as ItemDetail;
   });
+}
+
+// Fills what a template gives a new project when the form leaves it empty (legacy create): the template's
+// work type, and a due date that many days after the start as the template's last milestone.
+function withTemplateDefaults(body: ItemCreate, template: ProjectTemplate): ItemCreate {
+  const daysToLastMilestone = template.lastDaysAfterStart;
+  const dueFromTemplate = body.start && daysToLastMilestone !== null ? addDays(body.start, daysToLastMilestone) : null;
+  return { ...body, type: body.type ?? template.workType, due: body.due ?? dueFromTemplate };
 }
 
 // Adds the item row. Every item made in slice 2a is Ad hoc (goals come in slice 6), starts Assigned
@@ -161,7 +207,7 @@ async function insertItem(db: Db, body: ItemCreate, createdBy: number): Promise<
       body.actType,
       body.qty ?? 1,
       body.priority ?? "medium",
-      JSON.stringify(body.when ? { when: body.when } : {}),
+      JSON.stringify({ ...(body.when && { when: body.when }), ...(body.templateId && { template: body.templateId }) }),
       createdBy,
     ],
   );
@@ -183,7 +229,7 @@ export async function updateItem(
     if (ownerRefusal) return ownerRefusal;
     const unknownReference = await findUnknownReference(transaction, keepNewPeople(before, changes));
     if (unknownReference) return { statusCode: 400, error: unknownReference };
-    const wanted = sendClosingToReview(before, changes, actor);
+    const wanted = fillPublishedOn(before, sendClosingToReview(before, changes, actor));
     const changed = listChangedFields(before, wanted);
     const fieldRefusal = findFieldRefusal(before, wanted, changed, actor);
     if (fieldRefusal) return fieldRefusal;
@@ -214,6 +260,14 @@ export async function lockItemById(db: Db, id: number): Promise<Item | null> {
   return result.rows.length > 0 ? toItem(result.rows[0]) : null;
 }
 
+// Locks an item and applies the owner rule, for the writes on its sub-tasks and milestones.
+// Returns the item, or the refusal.
+export async function lockOwnItem(db: Db, id: number, actor: Actor): Promise<Item | ItemRefusal> {
+  const item = await lockItemById(db, id);
+  if (!item) return refusals.notFound;
+  return (await checkOwnerRule(db, item, actor)) ?? item;
+}
+
 // The owner rule (spec section 5): the caller owns the item, or it has no owner and the caller made it,
 // or the caller has `editOthers`. Helpers may not edit (Q5). Otherwise the artifact's toast names the owner.
 export async function checkOwnerRule(db: Db, item: Item, actor: Actor): Promise<ItemRefusal | null> {
@@ -234,7 +288,7 @@ async function findMemberName(db: Db, memberId: number): Promise<string> {
 
 // Checks that the people are active team members and the codes are in their settings lists.
 // Returns the 400 message for the first one that is not, or null when all are known.
-async function findUnknownReference(
+export async function findUnknownReference(
   db: Db,
   fields: Partial<Record<"owner" | keyof typeof listOfField, string | number | null>> & { helpers?: number[] },
 ): Promise<string | null> {
@@ -288,6 +342,14 @@ function sendClosingToReview(before: Item, changes: ItemUpdate, actor: Actor): I
   return { ...changes, status: "review" };
 }
 
+// F33: marking content Published fills "published on" with today (India) when it is empty (legacy setf).
+function fillPublishedOn(before: Item, changes: ItemUpdate): ItemUpdate {
+  const publishes = changes.cstage === "published" && before.cstage !== "published";
+  const publishedOn = "publishedOn" in changes ? changes.publishedOn : before.publishedOn;
+  if (!publishes || publishedOn != null) return changes;
+  return { ...changes, publishedOn: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()) };
+}
+
 // Tells whether a status closes the work.
 export function isClosed(status: Item["status"] | undefined): boolean {
   return status === "done" || status === "dropped";
@@ -332,6 +394,25 @@ function findFieldRefusal(
   }
   const changesOutput = changed.includes("qty") || (changed.includes("actType") && before.actType !== null);
   if (before.status === "done" && !actor.can.approve && changesOutput) return refusals.approvedLocked;
+  // A set publish date moves only with `dates`; others request it (legacy "Priyanka test" Nov 16).
+  if (changed.includes("publishDate") && before.publishDate !== null && !actor.can.dates) return refusals.movePublishDate;
+  // Published content keeps a published link (F33); the link itself may still be corrected, even after approval.
+  const clearsPublishedLink = changed.includes("publishedUrl") && !wanted.publishedUrl;
+  if (clearsPublishedLink && before.cstage === "published" && !changed.includes("cstage")) return refusals.publishedLinkKept;
+  if (changed.includes("cstage")) return findContentStageRefusal(before, wanted, actor);
+  return null;
+}
+
+// The content stage rules (F33, legacy setf and "Priyanka test" Nov 12): Published needs a published link;
+// without `approve` a caller cannot set Approved, can set Published only after Approved, and cannot move
+// approved or published content back.
+function findContentStageRefusal(before: Item, wanted: ItemUpdate, actor: Actor): ItemRefusal | null {
+  const publishedUrl = "publishedUrl" in wanted ? wanted.publishedUrl : before.publishedUrl;
+  if (wanted.cstage === "published" && !publishedUrl) return refusals.publishedLinkNeeded;
+  if (actor.can.approve) return null;
+  if (wanted.cstage === "approved") return refusals.approveContent;
+  if (wanted.cstage === "published") return before.cstage === "approved" ? null : refusals.publishBeforeApproval;
+  if (before.cstage === "approved" || before.cstage === "published") return refusals.approvedContentLocked;
   return null;
 }
 
@@ -384,7 +465,8 @@ async function replaceHelpers(db: Db, itemId: number, helpers: number[]) {
   ]);
 }
 
-// The actions an item's history line can record. The review and date actions are slice 2b's.
+// The actions an item's history line can record. The review and date actions are slice 2b's,
+// the sub-task, milestone and template actions slice 2c's.
 type HistoryAction =
   | "created"
   | "updated"
@@ -394,7 +476,14 @@ type HistoryAction =
   | "date_changed"
   | "date_change_requested"
   | "date_request_approved"
-  | "date_request_declined";
+  | "date_request_declined"
+  | "subtasks_added"
+  | "subtask_updated"
+  | "subtasks_reordered"
+  | "milestone_added"
+  | "milestone_updated"
+  | "template_applied"
+  | "milestones_dated";
 
 // Records one line of an item's history: who, what action, and for a change the field, old and new value.
 export async function writeHistory(
@@ -435,6 +524,11 @@ async function notifyAboutChanges(
     const added = findMentionedMemberIds(wanted.desc ?? "").filter((memberId) => !alreadyMentioned.includes(memberId));
     await notify(db, added, from, "mention", before.id, wanted.desc ?? "");
   }
+}
+
+// Marks an item as changed now by the given member, after a change to one of its sub-tasks or milestones.
+export async function markItemChanged(db: Db, itemId: number, memberId: number) {
+  await db.query("UPDATE items SET updated_at = now(), updated_by = $2 WHERE id = $1", [itemId, memberId]);
 }
 
 // Tells the reviewers (active admins and ops, legacy `reviewers`) about work sent to review (F4, F5)
@@ -516,6 +610,8 @@ function toItem(row: Record<string, unknown>): Item {
     escalatedAt: toTimestamp(row.escalated_at),
     dueReq: row.due_request === null ? null : withIsoTime(row.due_request as { at: string }),
     dueHist: (row.due_history as { at: string }[]).map(withIsoTime),
+    subtasks: (row.subtasks as { doneAt: string | null }[]).map(withIsoDoneAt),
+    milestones: (row.milestones as { doneAt: string | null }[]).map(withIsoDoneAt),
     archived: row.archived,
     demo: row.demo,
     source: row.source,
@@ -530,6 +626,11 @@ function toItem(row: Record<string, unknown>): Item {
 // Turns a timestamp read from PostgreSQL into an ISO 8601 string, or null when it is not set.
 function toTimestamp(value: unknown): string | null {
   return value instanceof Date ? value.toISOString() : null;
+}
+
+// Turns the `doneAt` of a sub-task or milestone, read as JSON, into the same ISO 8601 form as every other timestamp.
+function withIsoDoneAt<Entry extends { doneAt: string | null }>(entry: Entry): Entry {
+  return { ...entry, doneAt: entry.doneAt === null ? null : new Date(entry.doneAt).toISOString() };
 }
 
 // Turns the `at` of a due change or due request, read as JSON, into the same ISO 8601 form as every other timestamp.

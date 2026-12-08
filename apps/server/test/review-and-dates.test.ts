@@ -407,7 +407,8 @@ describe("POST /api/items/:id/date-change without dates", () => {
     [{ field: "due", to: "2026-12-31" }, "reason: Add a reason for the new date."],
     [{ field: "due", to: "2026-12-31", reason: "  " }, "reason: Add a reason for the new date."],
     [{ field: "due", to: "2026-02-30", reason: "x" }, "to: Invalid ISO date"],
-    [{ field: "milestone", to: "2026-12-31", reason: "x" }, 'field: Invalid option: expected one of "due"|"publishDate"'],
+    [{ field: "milestone", to: "2026-12-31", reason: "x" }, "milestoneId: Invalid input: expected number, received undefined"],
+    [{ field: "start", to: "2026-12-31", reason: "x" }, "field: Invalid discriminator value. Expected 'due' | 'publishDate' | 'milestone'"],
     [{ field: "due", to: "2026-12-31", reason: "x", milestoneId: 1 }, 'Unrecognized key: "milestoneId"'],
   ])("refuses %j with 400", async (payload, error) => {
     const id = await createItemAs(team.member.user);

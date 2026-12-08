@@ -1,5 +1,10 @@
 import type { ListValue, Member } from "@platform/shared";
 
+// Reads a select or text value as a code, null when it is empty ("not set" is null, spec section 5).
+export function readCode(value: string): string | null {
+  return value.trim() === "" ? null : value.trim();
+}
+
 // The activity type areas in the legacy order (legacy line 4227). A type without a known area goes under Other.
 const activityAreas = [
   { code: "content", label: "Content" },

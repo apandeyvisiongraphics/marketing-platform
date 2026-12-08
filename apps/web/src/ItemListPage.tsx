@@ -108,9 +108,9 @@ export function ItemListPage({
     onOpenItem(created.id);
   }
 
-  // Shows a message in the toast.
-  function showToast(message: string) {
-    setToast({ message });
+  // Shows a message in the toast, with Undo when the drawer passes a way to take the change back.
+  function showToast(message: string, undo?: () => void) {
+    setToast({ message, undo });
   }
 
   // Finds a member's first name, or "No owner" like the legacy list.
