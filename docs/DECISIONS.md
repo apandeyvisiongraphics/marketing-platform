@@ -20,3 +20,4 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-08 | Text when declining a publish-date request. | "<title> keeps its publish date <date>." | Legacy says "stays due" for publish dates too, which is wrong. |
 | 2026-12-08 | Which rows go in "Reviewed in the last 14 days"? | Each item's newest approval or send-back, newest first, not archived. | Q34 fixes legacy leaving out sent-back items. |
 | 2026-12-08 | Undo after approving on the queue. | Not yet. | Undo arrives in 2e. |
+| 2026-12-08 | Server test files deadlocked in CI (they write the same app_settings and list_values rows in open transactions, run in parallel on one database). | Run server test files one at a time (`vitest run --no-file-parallelism`). | Smallest dependable fix; the suite still takes about 2.5 s. |
