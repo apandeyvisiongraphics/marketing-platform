@@ -122,3 +122,6 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-08 | Helper rows on the check-in page. | Shown with no controls and the text "Only the owner can check in."; they are not sent. | Legacy shows working buttons that then fail with the owner toast (a bug). The server refuses helpers (Q5). |
 | 2026-12-08 | Re-submitting the check-in page. | Only rows that changed from my entry today are sent. | Legacy re-sends every row, which writes duplicate comments and notifications. |
 | 2026-12-08 | Late on the grid pop-up and phone buttons. | Only Green/Yellow/Red (on/risk/blocked), and Red shows pressed for Late. | Copies legacy (L:5322). |
+| 2026-12-08 | Which items Same as yesterday covers for Ops (editOthers). | Items the caller owns or helps on that also pass the owner rule, not everyone's items. | Copies legacy ckList (owner or helper, L:2294). |
+| 2026-12-08 | A missing or deleted item in a check-in. | 400 "Only open projects and tasks can be checked in." | One message for every item that cannot be checked in. Nothing is revealed about deleted items. |
+| 2026-12-08 | Same as yesterday with an imported entry that breaks the text rules (At risk with no note). | Skipped. | Every write follows the same rules as a typed check-in. |
