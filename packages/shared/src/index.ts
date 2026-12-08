@@ -417,45 +417,57 @@ export const ItemCreateSchema = z.strictObject({
 });
 export type ItemCreate = z.infer<typeof ItemCreateSchema>;
 
+// The fields an undo (F48) may send: the change it takes back, and the updatedAt it saw.
+const undoFields = ["status", "cstage", "archived", "expectedUpdatedAt"];
+
 // The body of PATCH /api/items/:id: only the sent fields change.
 // blockWho is the team member who can clear the blocker (F26); dependsOn lists every item this one waits on (F27).
 // The ⋯ menu (F28): kind turns a one-off task into a project or back (never a routine), archived needs `delete`,
 // and demo (the DEMO / placeholder label) is admin only.
-export const ItemUpdateSchema = z.strictObject({
-  title: TitleSchema.optional(),
-  owner: RecordIdSchema.nullable().optional(),
-  helpers: z.array(RecordIdSchema).optional(),
-  priority: PrioritySchema.optional(),
-  type: CodeSchema.nullable().optional(),
-  brand: CodeSchema.nullable().optional(),
-  goalId: AdHocGoalSchema.optional(),
-  initId: ShortTextSchema.nullable().optional(),
-  cadence: CadenceSchema.nullable().optional(),
-  when: ShortTextSchema.nullable().optional(),
-  active: z.boolean().optional(),
-  start: DaySchema.nullable().optional(),
-  due: DaySchema.nullable().optional(),
-  estHours: z.number().min(0).nullable().optional(),
-  desc: LongTextSchema.optional(),
-  deliverables: LongTextSchema.optional(),
-  contentType: CodeSchema.nullable().optional(),
-  channel: CodeSchema.nullable().optional(),
-  publishDate: DaySchema.nullable().optional(),
-  cstage: ContentStageSchema.nullable().optional(),
-  publishedUrl: WebUrlSchema.nullable().optional(),
-  publishedOn: DaySchema.nullable().optional(),
-  actType: ActivityTypeSchema.optional(),
-  qty: QuantitySchema.optional(),
-  status: StatusSchema.optional(),
-  blockNote: LongTextSchema.optional(),
-  blockWho: RecordIdSchema.nullable().optional(),
-  blockDept: ShortTextSchema.nullable().optional(),
-  blockEta: DaySchema.nullable().optional(),
-  dependsOn: z.array(RecordIdSchema).max(100, "An item can wait on at most 100 items.").optional(),
-  kind: ItemKindSchema.optional(),
-  archived: z.boolean().optional(),
-  demo: z.boolean().optional(),
-});
+// An undo (F48, Q44) also sends expectedUpdatedAt, the updatedAt of the answer to the change it undoes;
+// the server refuses it with 409 when the item changed since. An undo may change only the status,
+// the content stage or the archive, so it cannot hide other changes from history and notifications.
+export const ItemUpdateSchema = z
+  .strictObject({
+    title: TitleSchema.optional(),
+    owner: RecordIdSchema.nullable().optional(),
+    helpers: z.array(RecordIdSchema).optional(),
+    priority: PrioritySchema.optional(),
+    type: CodeSchema.nullable().optional(),
+    brand: CodeSchema.nullable().optional(),
+    goalId: AdHocGoalSchema.optional(),
+    initId: ShortTextSchema.nullable().optional(),
+    cadence: CadenceSchema.nullable().optional(),
+    when: ShortTextSchema.nullable().optional(),
+    active: z.boolean().optional(),
+    start: DaySchema.nullable().optional(),
+    due: DaySchema.nullable().optional(),
+    estHours: z.number().min(0).nullable().optional(),
+    desc: LongTextSchema.optional(),
+    deliverables: LongTextSchema.optional(),
+    contentType: CodeSchema.nullable().optional(),
+    channel: CodeSchema.nullable().optional(),
+    publishDate: DaySchema.nullable().optional(),
+    cstage: ContentStageSchema.nullable().optional(),
+    publishedUrl: WebUrlSchema.nullable().optional(),
+    publishedOn: DaySchema.nullable().optional(),
+    actType: ActivityTypeSchema.optional(),
+    qty: QuantitySchema.optional(),
+    status: StatusSchema.optional(),
+    blockNote: LongTextSchema.optional(),
+    blockWho: RecordIdSchema.nullable().optional(),
+    blockDept: ShortTextSchema.nullable().optional(),
+    blockEta: DaySchema.nullable().optional(),
+    dependsOn: z.array(RecordIdSchema).max(100, "An item can wait on at most 100 items.").optional(),
+    kind: ItemKindSchema.optional(),
+    archived: z.boolean().optional(),
+    demo: z.boolean().optional(),
+    expectedUpdatedAt: TimestampSchema.optional(),
+  })
+  .refine(
+    (body) => body.expectedUpdatedAt === undefined || Object.keys(body).every((field) => undoFields.includes(field)),
+    "An undo can only change the status, content stage or archive.",
+  );
 export type ItemUpdate = z.infer<typeof ItemUpdateSchema>;
 
 // The body of POST /api/items/:id/duplicate (F28): nothing to send. The answer is the new copy, an ItemDetail.

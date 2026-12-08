@@ -17,6 +17,9 @@ import { addDays, addTemplateMilestones, findProjectTemplate, type ProjectTempla
 // A refused item write: the HTTP status and the message the web app shows.
 export type ItemRefusal = { statusCode: 400 | 403 | 404 | 409; error: string };
 
+// The fields of an item PATCH, without the undo's expectedUpdatedAt, which is a check and not a field.
+type ItemChanges = Omit<ItemUpdate, "expectedUpdatedAt">;
+
 // Who is writing: their team member id, what their role may do, and whether they are an admin.
 export type Actor = { memberId: number; can: Me["can"]; isAdmin: boolean };
 
@@ -60,6 +63,7 @@ export const refusals = {
   turnIntoRoutine: { statusCode: 400, error: "kind: Only a one-off task and a project can be turned into each other." },
   archive: { statusCode: 403, error: "Only Priyanka or Amit can archive work." },
   demoLabel: { statusCode: 403, error: "Only Amit can change DEMO labels." },
+  changedSinceUndo: { statusCode: 409, error: "This was changed by someone else after your change, so it cannot be undone." },
 } satisfies Record<string, ItemRefusal>;
 
 // The items columns that make up an Item. Dates are read as "YYYY-MM-DD" text, helpers from item_helpers,
@@ -95,7 +99,7 @@ const itemColumns = `id, kind, title, status, health, priority, owner_id,
    FROM milestones WHERE item_id = items.id AND NOT deleted) AS milestones`;
 
 // The items column of each field that is saved as sent.
-const columnOfField: Partial<Record<keyof ItemUpdate, string>> = {
+const columnOfField: Partial<Record<keyof ItemChanges, string>> = {
   title: "title",
   owner: "owner_id",
   priority: "priority",
@@ -127,7 +131,7 @@ const columnOfField: Partial<Record<keyof ItemUpdate, string>> = {
 };
 
 // The fields kept in the extra JSON column, because no report uses them (spec section 4.2).
-const extraFields: (keyof ItemUpdate)[] = ["when", "estHours"];
+const extraFields: (keyof ItemChanges)[] = ["when", "estHours"];
 
 // The settings list each list-coded field must come from.
 const listOfField = {
@@ -254,45 +258,83 @@ async function insertItem(db: Db, body: ItemCreate, createdBy: number): Promise<
 
 // Changes only the sent fields of an item (F3, F4) in one transaction: the row, its history,
 // and the notifications. A value equal to the stored one is not a change and writes nothing.
+// An undo (F48) sends expectedUpdatedAt: it is refused when the item changed since, writes "<Label> undone"
+// history, and, as the artifact's undo, notifies no one. An undo that leaves Done takes back the approval
+// (legacy rvok's undo); an undo into Done is a new approval and needs `approve`, so it is not sent to review.
 export async function updateItem(
   db: DbWithTransactions,
   id: number,
-  changes: ItemUpdate,
+  { expectedUpdatedAt, ...changes }: ItemUpdate,
   actor: Actor,
 ): Promise<ItemDetail | ItemRefusal> {
+  const isUndo = expectedUpdatedAt !== undefined;
   return runInTransaction(db, async (transaction) => {
     const before = await lockItemById(transaction, id);
     if (!before) return refusals.notFound;
     const ownerRefusal = await checkOwnerRule(transaction, before, actor);
     if (ownerRefusal) return ownerRefusal;
+    const undoRefusal = isUndo && (await checkUndoConflict(transaction, id, expectedUpdatedAt));
+    if (undoRefusal) return undoRefusal;
     const unknownReference = await findUnknownReference(transaction, keepNewPeople(before, changes));
     if (unknownReference) return { statusCode: 400, error: unknownReference };
     const dependencyRefusal = changes.dependsOn && (await checkNewDependencies(transaction, before, changes.dependsOn));
     if (dependencyRefusal) return { statusCode: 400, error: dependencyRefusal };
-    const wanted = fillPublishedOn(before, sendClosingToReview(before, changes, actor));
+    const wanted = fillPublishedOn(before, isUndo ? changes : sendClosingToReview(before, changes, actor));
     const changed = listChangedFields(before, wanted);
     const fieldRefusal = findFieldRefusal(before, wanted, changed, actor);
     if (fieldRefusal) return fieldRefusal;
     // A member's close turned into a review is the artifact's Submit for review (legacy `submitReview`).
     const submittedForReview = changed.includes("status") && wanted.status !== changes.status;
+    const undoesApproval = isUndo && changed.includes("status") && before.status === "done";
     if (changed.length > 0) {
-      await updateItemRow(transaction, before, wanted, changed, actor.memberId, submittedForReview);
+      await updateItemRow(transaction, before, wanted, changed, actor.memberId, submittedForReview, undoesApproval);
       if (changed.includes("helpers")) await replaceHelpers(transaction, id, wanted.helpers ?? []);
       if (changed.includes("dependsOn")) await replaceDependencies(transaction, id, wanted.dependsOn ?? []);
       for (const field of changed) {
         const [oldValue, newValue] = await describeForHistory(transaction, field, before, wanted);
-        await writeHistory(transaction, id, actor.memberId, "updated", field, oldValue, newValue);
+        const action = findHistoryAction(field, isUndo, undoesApproval && wanted.status === "review");
+        await writeHistory(transaction, id, actor.memberId, action, field, oldValue, newValue);
       }
-      await notifyAboutChanges(transaction, before, wanted, changed, actor.memberId);
-      if (changed.includes("status") && wanted.status === "review") {
-        // The artifact says "submitted for review" when a member's close was turned into a review,
-        // and "sent for review" when the status was set to Review (legacy `submitReview`, `moveField`).
-        const verb = submittedForReview ? "submitted for review" : "sent for review";
-        await notifyReviewers(transaction, id, `${verb}: ${wanted.title ?? before.title}`, actor.memberId);
-      }
+      if (!isUndo) await notifyAboutUpdate(transaction, before, wanted, changed, actor.memberId, submittedForReview);
     }
     return (await findItemDetail(transaction, id)) as ItemDetail;
   });
+}
+
+// The undo check (F48, Q44): refuses with 409 when the item's stored updated_at is not the one the undo saw.
+// It runs after the row lock, so no one can write in between. PostgreSQL keeps microseconds and the API sends
+// milliseconds, so the stored time is cut to milliseconds before comparing.
+async function checkUndoConflict(db: Db, id: number, expectedUpdatedAt: string): Promise<ItemRefusal | null> {
+  const result = await db.query(
+    "SELECT date_trunc('milliseconds', updated_at) = $2::timestamptz AS unchanged FROM items WHERE id = $1",
+    [id, expectedUpdatedAt],
+  );
+  return result.rows[0].unchanged ? null : refusals.changedSinceUndo;
+}
+
+// The history action of one changed field: "updated" for a normal change; for an undo "undone",
+// or "approval_undone" for the status of approved work taken back to review.
+function findHistoryAction(field: keyof ItemChanges, isUndo: boolean, undoesApprovalToReview: boolean): HistoryAction {
+  if (!isUndo) return "updated";
+  return field === "status" && undoesApprovalToReview ? "approval_undone" : "undone";
+}
+
+// Sends the notifications of a change (F3, F4): the people it concerns, and the reviewers when the work
+// moved to Review. The artifact says "submitted for review" when a member's close was turned into a review,
+// and "sent for review" when the status was set to Review (legacy `submitReview`, `moveField`).
+async function notifyAboutUpdate(
+  db: Db,
+  before: Item,
+  wanted: ItemChanges,
+  changed: (keyof ItemChanges)[],
+  from: number,
+  submittedForReview: boolean,
+) {
+  await notifyAboutChanges(db, before, wanted, changed, from);
+  if (changed.includes("status") && wanted.status === "review") {
+    const verb = submittedForReview ? "submitted for review" : "sent for review";
+    await notifyReviewers(db, before.id, `${verb}: ${wanted.title ?? before.title}`, from);
+  }
 }
 
 // Reads one item that is not deleted and locks its row until the transaction ends,
@@ -355,7 +397,7 @@ export async function findUnknownReference(
 // Narrows a change to the people who are new to the item: the owner and the blocker owner only when they change,
 // and only the added helpers. Only they must be active, so someone who has since left the team stays on the item
 // and does not block later changes.
-function keepNewPeople(item: Item, changes: ItemUpdate): ItemUpdate {
+function keepNewPeople(item: Item, changes: ItemChanges): ItemChanges {
   const owner = changes.owner === item.owner ? undefined : changes.owner;
   const blockWho = changes.blockWho === item.blockWho ? undefined : changes.blockWho;
   const helpers = changes.helpers && listAddedHelpers(item, changes.helpers);
@@ -398,14 +440,14 @@ async function isListCode(db: Db, list: string, code: string): Promise<boolean> 
 }
 
 // F4: a caller without `approve` who tries to close open work (done or dropped) sends it for review instead.
-function sendClosingToReview(before: Item, changes: ItemUpdate, actor: Actor): ItemUpdate {
+function sendClosingToReview(before: Item, changes: ItemChanges, actor: Actor): ItemChanges {
   const closing = changes.status === "done" || changes.status === "dropped";
   if (!closing || actor.can.approve || isClosed(before.status)) return changes;
   return { ...changes, status: "review" };
 }
 
 // F33: marking content Published fills "published on" with today (India) when it is empty (legacy setf).
-function fillPublishedOn(before: Item, changes: ItemUpdate): ItemUpdate {
+function fillPublishedOn(before: Item, changes: ItemChanges): ItemChanges {
   const publishes = changes.cstage === "published" && before.cstage !== "published";
   const publishedOn = "publishedOn" in changes ? changes.publishedOn : before.publishedOn;
   if (!publishes || publishedOn != null) return changes;
@@ -418,15 +460,15 @@ export function isClosed(status: Item["status"] | undefined): boolean {
 }
 
 // Lists the sent fields whose value differs from the stored one.
-function listChangedFields(before: Item, wanted: ItemUpdate): (keyof ItemUpdate)[] {
-  return (Object.keys(wanted) as (keyof ItemUpdate)[]).filter(
+function listChangedFields(before: Item, wanted: ItemChanges): (keyof ItemChanges)[] {
+  return (Object.keys(wanted) as (keyof ItemChanges)[]).filter(
     (field) => JSON.stringify(comparable(field, before[field])) !== JSON.stringify(comparable(field, wanted[field])),
   );
 }
 
 // Puts a value in the form it is compared and written to history in:
 // helpers and dependencies as sorted ids without repeats, empty text as null.
-function comparable(field: keyof ItemUpdate, value: unknown): unknown {
+function comparable(field: keyof ItemChanges, value: unknown): unknown {
   if (field === "helpers" || field === "dependsOn") return [...new Set(value as number[])].sort((a, b) => a - b);
   return value === "" || value === undefined ? null : value;
 }
@@ -434,8 +476,8 @@ function comparable(field: keyof ItemUpdate, value: unknown): unknown {
 // The field rules of spec section 6 for the fields that really change, in the artifact's order (legacy `denied`).
 function findFieldRefusal(
   before: Item,
-  wanted: ItemUpdate,
-  changed: (keyof ItemUpdate)[],
+  wanted: ItemChanges,
+  changed: (keyof ItemChanges)[],
   actor: Actor,
 ): ItemRefusal | null {
   const statusChanges = changed.includes("status");
@@ -468,7 +510,7 @@ function findFieldRefusal(
 
 // The rules of the ⋯ menu fields (F28): only a one-off task and a project turn into each other (legacy tokind),
 // archiving needs `delete` (legacy denied), and the DEMO label is admin only (spec section 6).
-function findMenuRefusal(before: Item, wanted: ItemUpdate, changed: (keyof ItemUpdate)[], actor: Actor): ItemRefusal | null {
+function findMenuRefusal(before: Item, wanted: ItemChanges, changed: (keyof ItemChanges)[], actor: Actor): ItemRefusal | null {
   if (changed.includes("kind") && (before.kind === "routine" || wanted.kind === "routine")) return refusals.turnIntoRoutine;
   if (changed.includes("archived") && !actor.can.delete) return refusals.archive;
   if (changed.includes("demo") && !actor.isAdmin) return refusals.demoLabel;
@@ -478,7 +520,7 @@ function findMenuRefusal(before: Item, wanted: ItemUpdate, changed: (keyof ItemU
 // The content stage rules (F33, legacy setf and "Priyanka test" Nov 12): Published needs a published link;
 // without `approve` a caller cannot set Approved, can set Published only after Approved, and cannot move
 // approved or published content back.
-function findContentStageRefusal(before: Item, wanted: ItemUpdate, actor: Actor): ItemRefusal | null {
+function findContentStageRefusal(before: Item, wanted: ItemChanges, actor: Actor): ItemRefusal | null {
   const publishedUrl = "publishedUrl" in wanted ? wanted.publishedUrl : before.publishedUrl;
   if (wanted.cstage === "published" && !publishedUrl) return refusals.publishedLinkNeeded;
   if (actor.can.approve) return null;
@@ -490,14 +532,16 @@ function findContentStageRefusal(before: Item, wanted: ItemUpdate, actor: Actor)
 
 // Saves the changed fields, updatedAt and updatedBy, and the effects of a status change.
 // Work submitted for review records when and by whom, as legacy `submitReview` does; a plain move
-// to Review does not (legacy `moveField`).
+// to Review does not (legacy `moveField`). An undone approval clears when and by whom it was approved and
+// closed, so Output no longer counts it (legacy left them set, a bug).
 async function updateItemRow(
   db: Db,
   before: Item,
-  wanted: ItemUpdate,
-  changed: (keyof ItemUpdate)[],
+  wanted: ItemChanges,
+  changed: (keyof ItemChanges)[],
   changedBy: number,
   submittedForReview: boolean,
+  undoesApproval: boolean,
 ) {
   const values: unknown[] = [before.id, changedBy];
   const assignments = ["updated_at = now()", "updated_by = $2"];
@@ -515,12 +559,13 @@ async function updateItemRow(
   }
   if (changed.includes("status")) assignments.push(...statusEffects(before.status, wanted.status));
   if (submittedForReview) assignments.push("review_at = now()", "review_by = $2");
+  if (undoesApproval) assignments.push("approved_at = NULL", "approved_by = NULL", "done_at = NULL");
   await db.query(`UPDATE items SET ${assignments.join(", ")} WHERE id = $1`, values);
 }
 
 // The columns a status change also sets (F4): Done records when and by whom ($2) it was approved;
 // Waiting marks the item blocked; leaving Waiting clears blocked, blockedSince and escalatedAt.
-export function statusEffects(oldStatus: Item["status"], newStatus: ItemUpdate["status"]): string[] {
+export function statusEffects(oldStatus: Item["status"], newStatus: ItemChanges["status"]): string[] {
   const effects: string[] = [];
   if (newStatus === "done") effects.push("done_at = now()", "approved_at = now()", "approved_by = $2");
   if (newStatus === "waiting") effects.push("blocked = true", "blocked_since = COALESCE(blocked_since, now())");
@@ -554,7 +599,7 @@ async function replaceDependencies(db: Db, itemId: number, dependsOn: number[]) 
 
 // The old and new value of a changed field as its history line keeps them. The items an item waits on
 // are kept with their titles, so the line still reads well after an item is renamed or deleted.
-async function describeForHistory(db: Db, field: keyof ItemUpdate, before: Item, wanted: ItemUpdate): Promise<[unknown, unknown]> {
+async function describeForHistory(db: Db, field: keyof ItemChanges, before: Item, wanted: ItemChanges): Promise<[unknown, unknown]> {
   const oldValue = comparable(field, before[field]);
   const newValue = comparable(field, wanted[field]);
   if (field !== "dependsOn") return [oldValue, newValue];
@@ -570,7 +615,7 @@ async function listItemTitles(db: Db, ids: number[]): Promise<{ id: number; titl
 
 // The actions an item's history line can record. The review and date actions are slice 2b's,
 // the sub-task, milestone and template actions slice 2c's, the attachment and escalation actions slice 2d's,
-// the duplicate and trash actions slice 2e's.
+// the duplicate, trash and undo actions slice 2e's.
 type HistoryAction =
   | "created"
   | "updated"
@@ -595,7 +640,9 @@ type HistoryAction =
   | "escalated"
   | "duplicated"
   | "deleted"
-  | "restored";
+  | "restored"
+  | "undone"
+  | "approval_undone";
 
 // Records one line of an item's history: who (null for a server job), what action, and for a change
 // the field, old and new value.
@@ -621,8 +668,8 @@ export async function writeHistory(
 async function notifyAboutChanges(
   db: Db,
   before: Item,
-  wanted: ItemUpdate,
-  changed: (keyof ItemUpdate)[],
+  wanted: ItemChanges,
+  changed: (keyof ItemChanges)[],
   from: number,
 ) {
   const title = wanted.title ?? before.title;

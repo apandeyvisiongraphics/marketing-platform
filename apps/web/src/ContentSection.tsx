@@ -1,17 +1,8 @@
 import type { FocusEvent } from "react";
 import type { Item, ItemUpdate, Settings } from "@platform/shared";
 import { findIndiaDay } from "./dates";
+import { contentStageLabels } from "./itemLabels";
 import { listOptions, readCode } from "./options";
-
-// The content stages and their legacy labels, in the legacy order (legacy CSTAGE, line 3404).
-const contentStageLabels: Record<NonNullable<Item["cstage"]>, string> = {
-  planned: "Planned",
-  inprogress: "In progress",
-  submitted: "Submitted",
-  revise: "Revision required",
-  approved: "Approved",
-  published: "Published",
-};
 
 // Tells whether a content piece missed its publish date (legacy contentLate, line 3767).
 function isContentLate(item: Item): boolean {
@@ -21,18 +12,23 @@ function isContentLate(item: Item): boolean {
 // The drawer's "Content (for the calendar and KPIs)" section (F33, legacy itemForm, line 1926): content type, channel
 // and publish date; for a content piece also the stage buttons, the published link and "Actually published on",
 // and a red note when the publish date passed. The server decides who may set which stage and fills
-// "Actually published on" when it is marked Published; its refusals show as toasts.
+// "Actually published on" when it is marked Published; its refusals show as toasts. A stage button goes to
+// onChangeStage, which offers Undo; the stage buttons stay disabled while changingStage says a change is on its way.
 export function ContentSection({
   item,
   settings,
   canEdit,
+  changingStage,
   onSave,
+  onChangeStage,
   onChangePublishDate,
 }: {
   item: Item;
   settings: Settings;
   canEdit: boolean;
+  changingStage: boolean;
   onSave: (changes: ItemUpdate) => void;
+  onChangeStage: (stage: NonNullable<Item["cstage"]>) => void;
   onChangePublishDate: (day: string) => void;
 }) {
   const currentStage = item.cstage ?? "planned";
@@ -72,7 +68,7 @@ export function ContentSection({
             Content stage
             <div className="button-row" role="group" aria-label="Content stage">
               {(Object.keys(contentStageLabels) as NonNullable<Item["cstage"]>[]).map((stage) => (
-                <button key={stage} type="button" aria-pressed={currentStage === stage} disabled={!canEdit} onClick={() => stage !== currentStage && onSave({ cstage: stage })}>
+                <button key={stage} type="button" aria-pressed={currentStage === stage} disabled={!canEdit || changingStage} onClick={() => stage !== currentStage && onChangeStage(stage)}>
                   {contentStageLabels[stage]}
                 </button>
               ))}
