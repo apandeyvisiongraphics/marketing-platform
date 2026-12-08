@@ -86,7 +86,7 @@ async function openWorkPlanView(page: Page, userName: string, view: "Checklist" 
 // The Checklist box of the routine for the current week.
 function currentWeekBox(page: Page, title: string) {
   const name = new RegExp(`^${escapeForRegex(title)}, (Week of )?${shortDay(currentMonday())}: `);
-  return page.getByRole("region", { name: "Routine checklist" }).getByRole("button", { name });
+  return page.getByRole("button", { name });
 }
 
 // Opens the drawer of an item by its address.
