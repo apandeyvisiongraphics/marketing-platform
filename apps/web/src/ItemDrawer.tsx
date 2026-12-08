@@ -23,7 +23,7 @@ import { DeclineDateModal } from "./DeclineDateModal";
 import { DueChangesSection } from "./DueChangesSection";
 import { adHocGoalLabel, cadenceLabels, kindLabels, priorityLabels, statusLabels } from "./itemLabels";
 import { MilestonesSection } from "./MilestonesSection";
-import { activityTypeOptions, listOptions, memberOptions } from "./options";
+import { activityTypeOptions, listOptions, memberOptions, readCode } from "./options";
 import { ReviewSection } from "./ReviewSection";
 import { RichTextField } from "./RichTextField";
 import { SubtasksSection } from "./SubtasksSection";
@@ -72,11 +72,6 @@ function describeProgress(item: Item): string | null {
   if (steps.length === 0) return null;
   const percent = Math.round((steps.filter((step) => step.done).length / steps.length) * 100);
   return `Progress ${percent}% (from ${fromMilestones ? "milestones" : "sub-tasks"})`;
-}
-
-// Reads a select or text value as a code, null when it is empty ("not set" is null, spec section 5).
-function readCode(value: string): string | null {
-  return value.trim() === "" ? null : value.trim();
 }
 
 // The legacy item drawer (F3, F4; legacy itemForm, line 1912, with the vg-consistency-v2 header, line 5268):

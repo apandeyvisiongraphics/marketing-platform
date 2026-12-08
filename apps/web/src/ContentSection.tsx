@@ -1,7 +1,7 @@
 import type { FocusEvent } from "react";
 import type { Item, ItemUpdate, Settings } from "@platform/shared";
 import { findIndiaDay } from "./dates";
-import { listOptions } from "./options";
+import { listOptions, readCode } from "./options";
 
 // The content stages and their legacy labels, in the legacy order (legacy CSTAGE, line 3404).
 const contentStageLabels: Record<NonNullable<Item["cstage"]>, string> = {
@@ -16,11 +16,6 @@ const contentStageLabels: Record<NonNullable<Item["cstage"]>, string> = {
 // Tells whether a content piece missed its publish date (legacy contentLate, line 3767).
 function isContentLate(item: Item): boolean {
   return item.contentType !== null && !item.archived && item.publishDate !== null && item.publishDate < findIndiaDay() && item.cstage !== "published" && item.status !== "dropped";
-}
-
-// Reads a text or select value as a code, null when it is empty ("not set" is null, spec section 5).
-function readCode(value: string): string | null {
-  return value.trim() === "" ? null : value.trim();
 }
 
 // The drawer's "Content (for the calendar and KPIs)" section (F33, legacy itemForm, line 1926): content type, channel
