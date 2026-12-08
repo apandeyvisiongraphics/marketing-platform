@@ -30,10 +30,11 @@ function findMissing(form: FormData): { message: string; field: string } | null 
 }
 
 // Builds the create request from the form: the fields every kind has, plus the kind's own fields.
-// Until goals arrive in slice 6 the goal is always Ad hoc (Q55); projects have no template in 2a.
+// Until goals arrive in slice 6 the goal is always Ad hoc (Q55). A project sends its template only when one is chosen.
 function buildItem(form: FormData, kind: Item["kind"]): ItemCreate {
   const owner = readText(form, "owner");
   const quantity = readText(form, "qty");
+  const templateId = readText(form, "templateId");
   return {
     kind,
     title: readText(form, "title")!,
@@ -45,13 +46,13 @@ function buildItem(form: FormData, kind: Item["kind"]): ItemCreate {
     qty: quantity === null ? 1 : Math.floor(Number(quantity)),
     ...(kind === "routine" && { cadence: readText(form, "cadence") as Item["cadence"], when: readText(form, "when") }),
     ...(kind === "task" && { due: readText(form, "due"), contentType: readText(form, "contentType"), publishDate: readText(form, "publishDate") }),
-    ...(kind === "project" && { start: readText(form, "start"), due: readText(form, "due") }),
+    ...(kind === "project" && { start: readText(form, "start"), due: readText(form, "due"), ...(templateId && { templateId }) }),
   };
 }
 
 // The legacy "New one-off task / routine / project" modal (F2, legacy newItem, line 1999). The kind can be switched
 // and the shared fields keep what was typed. The owner is you, or no one for a manager (legacy line 4586);
-// others are offered only with `reassign`.
+// others are offered only with `reassign`. A project may start from a template, which adds its milestones (legacy line 2008).
 // "Create and open" saves the item and opens it in the drawer.
 export function CreateItemModal({
   userId,
@@ -185,6 +186,17 @@ export function CreateItemModal({
           )}
           {kind === "project" && (
             <>
+              <label className="field">
+                Template
+                <select name="templateId">
+                  <option value="">No template</option>
+                  {settings.templates.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="field">
                 Start
                 <input name="start" type="date" defaultValue={findIndiaDay()} />

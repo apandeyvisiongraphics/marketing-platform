@@ -12,7 +12,12 @@ import type {
   Me,
   Member,
   MemberUpdate,
+  Milestone,
+  MilestoneCreate,
+  MilestoneUpdate,
   Settings,
+  Subtask,
+  SubtaskUpdate,
   User,
 } from "@platform/shared";
 
@@ -142,6 +147,41 @@ export async function approveDateRequest(userId: number, itemId: number): Promis
 // Declines an item's pending date change request (F19), with an optional note for the person who asked.
 export async function declineDateRequest(userId: number, itemId: number, note: string): Promise<ItemDetail> {
   return postItemAction(userId, itemId, "date-request/decline", { note });
+}
+
+// Sends a JSON body to a sub-task or milestone route of an item and reads the answer.
+async function sendItemChildChange<Body>(userId: number, itemId: number, method: "POST" | "PATCH" | "PUT", path: string, body: object): Promise<Body> {
+  const response = await fetch(`/api/items/${itemId}/${path}`, {
+    method,
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return readResponse(response);
+}
+
+// Adds sub-tasks at the end of an item's list (F12) and returns the new ones.
+export async function addSubtasks(userId: number, itemId: number, texts: string[]): Promise<Subtask[]> {
+  return sendItemChildChange(userId, itemId, "POST", "subtasks", { texts });
+}
+
+// Saves only the given fields of one sub-task (F12); deleted true removes it and false restores it.
+export async function updateSubtask(userId: number, itemId: number, subtaskId: number, changes: SubtaskUpdate): Promise<Subtask> {
+  return sendItemChildChange(userId, itemId, "PATCH", `subtasks/${subtaskId}`, changes);
+}
+
+// Saves a new order of an item's sub-tasks (F12). The ids must list every sub-task that is not removed.
+export async function reorderSubtasks(userId: number, itemId: number, ids: number[]): Promise<Subtask[]> {
+  return sendItemChildChange(userId, itemId, "PUT", "subtasks/order", { ids });
+}
+
+// Adds milestones to a project (F11): one named milestone, a template's milestones, or dates for the undated ones.
+export async function addMilestones(userId: number, itemId: number, body: MilestoneCreate): Promise<Milestone[]> {
+  return sendItemChildChange(userId, itemId, "POST", "milestones", body);
+}
+
+// Saves only the given fields of one milestone (F11); deleted true removes it and false restores it.
+export async function updateMilestone(userId: number, itemId: number, milestoneId: number, changes: MilestoneUpdate): Promise<Milestone> {
+  return sendItemChildChange(userId, itemId, "PATCH", `milestones/${milestoneId}`, changes);
 }
 
 // Gets the history lines written since a moment, newest first, each with the record it belongs to.

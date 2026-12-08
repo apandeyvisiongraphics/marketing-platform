@@ -123,9 +123,9 @@ export function ReviewQueuePage({
     setItems((current) => (current ?? []).map((item) => (item.id === saved.id ? saved : item)));
   }
 
-  // Shows a message in the toast.
-  function showToast(message: string) {
-    setToast({ message });
+  // Shows a message in the toast, with Undo when the drawer passes a way to take the change back.
+  function showToast(message: string, undo?: () => void) {
+    setToast({ message, undo });
   }
 
   // Runs a review from a card. Once saved it shows the legacy toast and loads the queue and history again;

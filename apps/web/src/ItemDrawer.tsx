@@ -1,31 +1,48 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react";
-import type { DateChange, Item, ItemDetail, ItemUpdate, Me, Member, Settings } from "@platform/shared";
+import type { DateChange, Item, ItemDetail, ItemUpdate, Me, Member, Milestone, Settings } from "@platform/shared";
 import {
+  addMilestones,
+  addSubtasks,
   approveDateRequest,
   approveItem,
   changeItemDate,
   declineDateRequest,
   fetchItem,
+  reorderSubtasks,
   sendItemBack,
   submitItemForReview,
   updateItem,
+  updateMilestone,
+  updateSubtask,
 } from "./api";
-import { DateChangeModal } from "./DateChangeModal";
+import { ContentSection } from "./ContentSection";
+import { DateChangeModal, type DateTarget, type ItemDateField } from "./DateChangeModal";
 import { DateRequestSection } from "./DateRequestSection";
 import { findQuickDay, formatMoment, quickDueChoices } from "./dates";
 import { DeclineDateModal } from "./DeclineDateModal";
 import { DueChangesSection } from "./DueChangesSection";
 import { adHocGoalLabel, cadenceLabels, kindLabels, priorityLabels, statusLabels } from "./itemLabels";
+import { MilestonesSection } from "./MilestonesSection";
 import { activityTypeOptions, listOptions, memberOptions } from "./options";
 import { ReviewSection } from "./ReviewSection";
 import { RichTextField } from "./RichTextField";
+import { SubtasksSection } from "./SubtasksSection";
 
 // The legacy hint on a status button the person cannot use (legacy line 3733), and the ask that ends refusals.
 const approverHint = "Priyanka or Amit approves, closes or sends back work";
 const askApprovers = " Ask Priyanka or Amit.";
 
 // The modal open over the drawer: moving a set date to a new day (F19), or declining a date change request.
-type DateModal = { kind: "change"; field: DateChange["field"]; to: string } | { kind: "decline" } | null;
+type DateModal = { kind: "change"; target: DateTarget; to: string } | { kind: "decline" } | null;
+
+// The name of each date in the toast after it moved.
+const changedDateNames: Record<DateTarget["field"], string> = { due: "Due date", publishDate: "Publish date", milestone: "Milestone date" };
+
+// Builds the date-change body for a target: a milestone is named by its id.
+function buildDateChange(target: DateTarget, to: string, reason: string): DateChange {
+  if (target.field === "milestone") return { field: "milestone", milestoneId: target.milestone.id, to, reason };
+  return { field: target.field, to, reason };
+}
 
 // Tells whether a status closes the work.
 function isClosed(status: Item["status"]): boolean {
@@ -45,6 +62,16 @@ function isStatusLocked(status: Item["status"], item: Item, me: Me, canEdit: boo
   if (!canEdit) return true;
   if (me.can.approve || status === item.status) return false;
   return status === "done" || status === "dropped" || status === "revise" || isClosed(item.status);
+}
+
+// Describes an open item's progress like legacy reviewRec (line 3736): done milestones of a project that has them,
+// else done sub-tasks, as "Progress 50% (from milestones)". Null when there is nothing to count.
+function describeProgress(item: Item): string | null {
+  const fromMilestones = item.kind === "project" && item.milestones.length > 0;
+  const steps = fromMilestones ? item.milestones : item.subtasks;
+  if (steps.length === 0) return null;
+  const percent = Math.round((steps.filter((step) => step.done).length / steps.length) * 100);
+  return `Progress ${percent}% (from ${fromMilestones ? "milestones" : "sub-tasks"})`;
 }
 
 // Reads a select or text value as a code, null when it is empty ("not set" is null, spec section 5).
@@ -77,7 +104,7 @@ export function ItemDrawer({
   onOpenItem: (itemId: number) => void;
   onClose: () => void;
   onSaved: (item: Item) => void;
-  showToast: (message: string) => void;
+  showToast: (message: string, undo?: () => void) => void;
 }) {
   const [item, setItem] = useState<ItemDetail | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -87,8 +114,8 @@ export function ItemDrawer({
   const [savedFlash, setSavedFlash] = useState<object | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [dateModal, setDateModal] = useState<DateModal>(null);
-  // Counts redraws of the Due field alone after a date modal closes, so it drops the day typed for the modal.
-  const [dueFieldCount, setDueFieldCount] = useState(0);
+  // Counts redraws of the Due, Publish date and milestone date fields after a date modal closes, so they drop the day typed for the modal.
+  const [dateFieldCount, setDateFieldCount] = useState(0);
   const [decidingDate, setDecidingDate] = useState(false);
   const drawerRef = useRef<HTMLElement>(null);
   // The saves wait in line: the newest one in the queue, how many are still on their way, and whether one was refused.
@@ -183,6 +210,29 @@ export function ItemDrawer({
     return wasSaved;
   }
 
+  // Queues a sub-task or milestone write, then reloads the item: those routes answer with the changed sub-tasks or
+  // milestones only, and the reload also brings the new history and, after a template, the work type.
+  function saveChild(write: () => Promise<unknown>): Promise<boolean> {
+    return queueWrite(async () => {
+      await write();
+      return fetchItem(userId, itemId);
+    });
+  }
+
+  // Removes a sub-task and offers Undo in the toast, which restores it (legacy subdel, line 1852).
+  async function removeSubtask(subtaskId: number) {
+    if (await saveChild(() => updateSubtask(userId, itemId, subtaskId, { deleted: true }))) {
+      showToast("Sub-task removed", () => saveChild(() => updateSubtask(userId, itemId, subtaskId, { deleted: false })));
+    }
+  }
+
+  // Removes a milestone and offers Undo in the toast, which restores it (legacy msdel, line 1869).
+  async function removeMilestone(milestoneId: number) {
+    if (await saveChild(() => updateMilestone(userId, itemId, milestoneId, { deleted: true }))) {
+      showToast("Milestone removed", () => saveChild(() => updateMilestone(userId, itemId, milestoneId, { deleted: false })));
+    }
+  }
+
   // Runs a review or date step through the queue and shows its legacy toast once the server saved it.
   async function runAction(write: () => Promise<ItemDetail>, successMessage: string): Promise<boolean> {
     const saved = await queueWrite(write);
@@ -190,23 +240,24 @@ export function ItemDrawer({
     return saved;
   }
 
-  // Closes the date modal and redraws the Due field, so it shows the saved due date again (legacy refreshDrawer).
+  // Closes the date modal and redraws the Due, Publish date and milestone date fields, so they show the saved dates again
+  // (legacy refreshDrawer).
   function closeDateModal() {
     setDateModal(null);
-    setDueFieldCount((count) => count + 1);
+    setDateFieldCount((count) => count + 1);
   }
 
   // Moves a set date or asks for it to move (F19). The server decides which, so the toast follows its answer:
   // "Due date changed" or "Request sent to Priyanka and Amit". The modal closes once it is saved.
-  async function sendDateChange(field: DateChange["field"], to: string, reason: string): Promise<boolean> {
+  async function sendDateChange(target: DateTarget, to: string, reason: string): Promise<boolean> {
     const outcome = { applied: false };
     const saved = await queueWrite(async () => {
-      const result = await changeItemDate(userId, itemId, { field, to, reason });
+      const result = await changeItemDate(userId, itemId, buildDateChange(target, to, reason));
       outcome.applied = result.applied;
       return result.item;
     });
     if (!saved) return false;
-    showToast(outcome.applied ? `${field === "due" ? "Due date" : "Publish date"} changed` : "Request sent to Priyanka and Amit");
+    showToast(outcome.applied ? `${changedDateNames[target.field]} changed` : "Request sent to Priyanka and Amit");
     closeDateModal();
     return true;
   }
@@ -269,10 +320,10 @@ export function ItemDrawer({
       {item && dateModal?.kind === "change" && (
         <DateChangeModal
           item={item}
-          field={dateModal.field}
+          target={dateModal.target}
           to={dateModal.to}
           canChangeDirectly={me.can.dates}
-          onSend={(reason) => sendDateChange(dateModal.field, dateModal.to, reason)}
+          onSend={(reason) => sendDateChange(dateModal.target, dateModal.to, reason)}
           onCancel={closeDateModal}
           showToast={showToast}
         />
@@ -289,6 +340,7 @@ export function ItemDrawer({
     const isRoutine = item.kind === "routine";
     const outputLocked = item.status === "done" && !me.can.approve;
     const kicker = kindLabels[item.kind] + (item.archived ? " · Archived" : "");
+    const progress = describeProgress(item);
     // Helpers offered: active members who are not managers, not helpers already and not the owner (legacy helpersF, line 1833,
     // with members() leaving managers out, line 4559).
     const helperChoices = members.filter((member) => member.active && !member.mgr && !item.helpers.includes(member.id) && member.id !== item.owner);
@@ -300,12 +352,25 @@ export function ItemDrawer({
       if (title && title !== item.title) save({ title });
     }
 
-    // Saves a new due date. A due date that is already set moves only through the date modal, with a reason
-    // (F19, legacy CHG.fld and qdate, lines 1811 and 1820); setting a first due date or clearing it is a normal save.
-    function changeDue(day: string) {
-      if (day === (item.due ?? "")) return;
-      if (item.due && day) setDateModal({ kind: "change", field: "due", to: day });
-      else save({ due: readCode(day) });
+    // Saves a new due or publish date. A set due date moves only through the date modal, with a reason (F19, legacy
+    // CHG.fld and qdate, lines 1811 and 1820). A set publish date moves straight away with `dates` and otherwise
+    // opens the request modal (legacy patch wrapper and askDate, lines 4161-4176). Setting a first date or clearing
+    // it is a normal save, which the server may refuse.
+    function changeDate(field: ItemDateField, day: string) {
+      if (day === (item[field] ?? "")) return;
+      const needsModal = item[field] !== null && day !== "" && (field === "due" || !me.can.dates);
+      if (needsModal) setDateModal({ kind: "change", target: { field }, to: day });
+      else save({ [field]: readCode(day) });
+    }
+
+    // Saves a milestone's new date. Without `dates` a set date opens the request modal (legacy askDate, line 4179);
+    // otherwise it is a normal save, which the server may refuse.
+    function changeMilestoneDate(milestone: Milestone, day: string) {
+      if (milestone.date !== null && day !== "" && !me.can.dates) {
+        setDateModal({ kind: "change", target: { field: "milestone", milestone }, to: day });
+        return;
+      }
+      saveChild(() => updateMilestone(userId, itemId, milestone.id, { date: readCode(day) }));
     }
 
     // Saves the estimate in hours when it is left changed; an empty field clears it.
@@ -411,6 +476,7 @@ export function ItemDrawer({
               {!me.can.approve && canEdit && item.status !== "done" && item.status !== "dropped" && item.status !== "review" && (
                 <p className="muted status-hint">When it is ready, use Submit for review at the bottom. Priyanka or Amit approves and closes it.</p>
               )}
+              {progress && item.status !== "done" && <p className="muted status-hint">{progress}</p>}
             </section>
           )}
           <section className="drawer-section">
@@ -460,17 +526,17 @@ export function ItemDrawer({
                   <label className="field">
                     Due
                     <input
-                      key={`${resetCount}-${dueFieldCount}-${item.due}`}
+                      key={`${resetCount}-${dateFieldCount}-${item.due}`}
                       type="date"
                       defaultValue={item.due ?? ""}
                       readOnly={!canEdit}
-                      onBlur={(event) => changeDue(event.target.value)}
+                      onBlur={(event) => changeDate("due", event.target.value)}
                     />
                   </label>
                   {canEdit && (
                     <span className="quick-dates" role="group" aria-label="Quick due dates">
                       {quickDueChoices.map(({ choice, label }) => (
-                        <button key={choice} type="button" onClick={() => changeDue(findQuickDay(choice))}>
+                        <button key={choice} type="button" onClick={() => changeDate("due", findQuickDay(choice))}>
                           {label}
                         </button>
                       ))}
@@ -480,7 +546,7 @@ export function ItemDrawer({
               )}
               <label className="field">
                 Work type
-                <select key={resetCount} defaultValue={item.type ?? ""} disabled={!canEdit} onChange={(event) => save({ type: readCode(event.target.value) })}>
+                <select key={`${resetCount}-${item.type}`} defaultValue={item.type ?? ""} disabled={!canEdit} onChange={(event) => save({ type: readCode(event.target.value) })}>
                   <option value="">No work type</option>
                   {listOptions(settings.workTypes, item.type)}
                 </select>
@@ -553,6 +619,16 @@ export function ItemDrawer({
               onSave={(desc) => save({ desc })}
             />
           </section>
+          <SubtasksSection
+            item={item}
+            members={members}
+            canEdit={canEdit}
+            resetCount={resetCount}
+            onAdd={(text) => saveChild(() => addSubtasks(userId, itemId, [text]))}
+            onUpdate={(subtaskId, changes) => saveChild(() => updateSubtask(userId, itemId, subtaskId, changes))}
+            onRemove={removeSubtask}
+            onReorder={(ids) => saveChild(() => reorderSubtasks(userId, itemId, ids))}
+          />
           <section className="drawer-section">
             <h3>
               Output {!item.actType && <span className="tag bad">Activity type required</span>}
@@ -637,6 +713,26 @@ export function ItemDrawer({
             onDecline={() => setDateModal({ kind: "decline" })}
           />
           <DueChangesSection item={item} members={members} />
+          <ContentSection
+            key={`${resetCount}-${dateFieldCount}`}
+            item={item}
+            settings={settings}
+            canEdit={canEdit}
+            onSave={save}
+            onChangePublishDate={(day) => changeDate("publishDate", day)}
+          />
+          {item.kind === "project" && (
+            <MilestonesSection
+              key={`${resetCount}-${dateFieldCount}`}
+              item={item}
+              templates={settings.templates}
+              canEdit={canEdit}
+              onAdd={(body) => saveChild(() => addMilestones(userId, itemId, body))}
+              onUpdate={(milestoneId, changes) => saveChild(() => updateMilestone(userId, itemId, milestoneId, changes))}
+              onChangeDate={changeMilestoneDate}
+              onRemove={removeMilestone}
+            />
+          )}
           {!isRoutine && (
             <ReviewSection
               item={item}

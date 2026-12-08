@@ -217,6 +217,48 @@ select, input[type="email"], input[type="text"], input[type="date"], input[type=
 .history ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 12px; color: var(--ink-3); }
 .history b { color: var(--ink-2); font-weight: 600; }
 
+/* Sub-tasks: count, progress bar, rows with a ≡ handle and a tick, and the open sub-task (lines 877-878 and 901-912). */
+.section-count { font: 600 12px var(--font-body); letter-spacing: 0; text-transform: none; }
+.section-note { margin: 0; font-size: 13px; }
+.progress-bar { height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.progress-bar i { display: block; height: 100%; background: var(--green); }
+.subtask-list { display: grid; gap: 6px; }
+.subtask-row { display: grid; grid-template-columns: 18px 20px minmax(0, 1fr) 14px; gap: 6px; align-items: start; border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: var(--surface); }
+.subtask-row.dragging { opacity: 0.45; }
+.subtask-drop { height: 3px; border-radius: 3px; background: var(--green); }
+.grip { color: var(--ink-3); margin-top: 1px; cursor: grab; touch-action: none; display: inline-flex; font-size: 15px; line-height: 1; user-select: none; }
+.grip:focus-visible { outline: 2px solid var(--green); border-radius: 4px; }
+.tick { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 5px; border: 1.5px solid #8a8a8f; background: transparent; padding: 0; display: grid; place-items: center; }
+.tick.on { background: var(--green); border-color: var(--green); }
+.tick.on::after { content: ""; width: 5px; height: 9px; border: solid var(--green-ink); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px); }
+.tick:disabled { cursor: default; }
+.subtask-open { display: grid; gap: 3px; min-width: 0; border: 0; background: none; padding: 0; text-align: left; color: var(--ink); }
+.subtask-title { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.subtask-row.done .subtask-title { text-decoration: line-through; color: var(--ink-3); }
+.subtask-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11.5px; color: var(--ink-3); }
+.subtask-state { background: var(--col); border-radius: 999px; padding: 1px 7px; color: var(--ink); }
+.subtask-meta .late { color: var(--bad); font-weight: 700; }
+.chevron { color: var(--ink-3); margin-top: 1px; }
+.subtask-panel { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 10px; background: var(--col-2); }
+.check-field { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.button-line { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn.danger { color: var(--bad); }
+.add-row input[type="date"] { flex: 0 0 150px; }
+/* Milestones: done, name, date and remove on one line; a missed date is red (lines 513-514 and 524-526, 717-718). */
+.milestone-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.milestone-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 140px 28px; gap: 6px; align-items: center; }
+.milestone-row input[type="checkbox"] { accent-color: #3f6b00; width: 17px; height: 17px; }
+.milestone-row.past input[type="date"] { border-color: var(--bad); color: var(--bad); }
+.milestone-row.done .inline-text { text-decoration: line-through; color: var(--ink-3); }
+input.inline-text { width: 100%; font-weight: 600; background: transparent; border-color: transparent; padding: 4px 6px; }
+input.inline-text:hover, input.inline-text:focus { border-color: var(--line); background: var(--surface); }
+@media (max-width: 700px) {
+  .milestone-row { grid-template-columns: 20px minmax(0, 1fr) 28px; }
+  .milestone-row input[type="date"] { grid-column: 2 / 3; }
+}
+/* Content: the overdue note (line 1926). */
+.late-note { grid-column: 1 / -1; margin: 0; color: var(--bad); font-size: 12.5px; font-weight: 600; }
+
 /* Rich text: formatting bar, @ picker, mentions and the six text colours (lines 5-8, 23-27, 177, 342-343 and 549-551). */
 .format-bar { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 /* In the drawer each field shows its bar only while you are in it, as in the legacy page (lines 1023-1024). */
@@ -262,9 +304,10 @@ select, input[type="email"], input[type="text"], input[type="date"], input[type=
 .row-link b { font-size: 13.5px; overflow-wrap: anywhere; }
 .row-link small { color: var(--ink-3); font-size: 12px; }
 
-/* Toast (lines 552 and 1007). */
-.toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); margin: 0; background: #0e0d0f; color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 13px; z-index: 70; max-width: calc(100% - 32px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); }
+/* Toast with its Undo button (lines 552-553 and 1007-1008). */
+.toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); margin: 0; background: #0e0d0f; color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 13px; z-index: 70; max-width: calc(100% - 32px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); display: flex; gap: 14px; align-items: center; }
 .toast:empty { display: none; }
+.toast button { border: 0; background: none; color: #8ac202; font-weight: 700; padding: 0; }
 
 /* Phones and small tablets: the menu sits above the page (the legacy menu becomes a drawer here, lines 957-970). */
 @media (max-width: 820px) {
