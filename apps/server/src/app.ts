@@ -150,6 +150,7 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean }) 
 
   // Creates a routine, one-off task, content piece or project (F2). It starts Assigned, Medium priority,
   // entered by hand; the owner is notified when it is someone else. Work for someone else needs `reassign`.
+  // A project may start from a template, which adds its milestones.
   app.post("/api/items", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
     const body = ItemCreateSchema.safeParse(request.body);
     if (!body.success) {
