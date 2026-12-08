@@ -201,7 +201,7 @@ test.describe("Top-bar Brand filter (F29)", () => {
 
 test.describe("GET and PUT /api/me/prefs", () => {
   test("PUT replaces the whole object, GET returns it, and a body over 64 KB is refused", async ({ request }) => {
-    const headers = await headersFor(request, "Abhishek Pandey");
+    const headers = await headersFor(request, "Mira Member");
     const before = await (await request.get("/api/me/prefs", { headers })).json();
 
     const first = await request.put("/api/me/prefs", { headers, data: { prefs: { wpView: "list", wpSort: "title" } } });
