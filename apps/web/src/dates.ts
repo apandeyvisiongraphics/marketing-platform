@@ -196,3 +196,34 @@ export function findLastPeriods(cadence: Cadence, workDays: number[]): string[] 
   }
   return periods;
 }
+
+// The Kanban due-date columns of a day (legacy dueBucket, line 5023): "past" before today, "week" up to this Sunday,
+// "next" up to next Sunday, "later" after that, and "none" with no day.
+export type DueBucket = "past" | "week" | "next" | "later" | "none";
+
+// Gives the due-date column a day falls in (legacy dueBucket, line 5023).
+export function findDueBucket(day: string | null): DueBucket {
+  if (!day) return "none";
+  const today = findIndiaDay();
+  const monday = findMonday(today);
+  if (day < today) return "past";
+  if (day <= addDays(monday, 6)) return "week";
+  if (day <= addDays(monday, 13)) return "next";
+  return "later";
+}
+
+// Gives the day a card dropped on a due-date column gets (legacy dueFor, line 5024): this Friday (today once Friday
+// is past), next week's Friday, or the Friday after.
+export function findBucketDay(bucket: "week" | "next" | "later"): string {
+  const today = findIndiaDay();
+  const monday = findMonday(today);
+  if (bucket === "next") return addDays(monday, 11);
+  if (bucket === "later") return addDays(monday, 18);
+  const friday = addDays(monday, 4);
+  return friday >= today ? friday : today;
+}
+
+// Counts the days from today in India to a day, negative when the day is past (legacy dbet, used by dueChip).
+export function countDaysUntil(day: string): number {
+  return Math.round((Date.parse(day) - Date.parse(findIndiaDay())) / 864e5);
+}

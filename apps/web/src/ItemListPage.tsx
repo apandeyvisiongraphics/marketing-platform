@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import type { Item, ItemDetail, Me, Member, Prefs, RoutineLogEntry, Settings } from "@platform/shared";
-import { fetchItems, fetchMembers, fetchSettings, saveRoutineLog } from "./api";
-import { CreateItemModal } from "./CreateItemModal";
+import type { Item, ItemDetail, Me, Member, Prefs, Settings } from "@platform/shared";
+import { fetchItems, fetchMembers, fetchSettings } from "./api";
+import { CreateItemModal, type ItemPrefill } from "./CreateItemModal";
 import { FilterBar } from "./FilterBar";
 import { ItemDrawer } from "./ItemDrawer";
 import { emptyFilters, isListed, passesFilters, type ItemFilters } from "./itemFilters";
 import { ItemListTable, sortListItems } from "./ItemListTable";
+import { buildKanbanBoard } from "./kanbanColumns";
+import { KanbanView } from "./KanbanView";
 import { PageHeader } from "./PageHeader";
 import { RoutineChecklist } from "./RoutineChecklist";
-import { describeRoutineTick } from "./routineLog";
 import { Toast, type ToastMessage } from "./Toast";
 import { readTextPref } from "./usePrefs";
+import { useRoutineTick } from "./useRoutineTick";
 import { ViewSwitch } from "./ViewSwitch";
 
 // How often the list is fetched again, so other people's changes show up (spec section 5, Q9).
@@ -23,8 +25,8 @@ const workPlanViews = [
   { value: "list", label: "List" },
 ];
 // The views built so far on each page.
-const workPlanBuiltViews = ["matrix", "list"];
-const projectBuiltViews = ["list"];
+const workPlanBuiltViews = ["kanban", "matrix", "list"];
+const projectBuiltViews = ["kanban", "list"];
 const projectViews = [
   { value: "timeline", label: "Timeline" },
   { value: "kanban", label: "Kanban" },
@@ -32,8 +34,8 @@ const projectViews = [
   { value: "list", label: "List" },
 ];
 
-// The Work plan (routines and one-off tasks) or Projects page in its basic List view (part of F9, slice 2a):
-// title, owner, status and due date, a create button, and a click on a row opens the drawer.
+// The Work plan (routines and one-off tasks) or Projects page (F9, F10): the Kanban (the legacy default), Checklist or
+// List view, the filters, the create buttons, and the drawer, whose ‹ › follow the shown board or list order.
 // The list is fetched again every 15 seconds.
 export function ItemListPage({
   me,
@@ -58,16 +60,17 @@ export function ItemListPage({
   const prefsKey = isProjects ? "pj" : "wp";
   const sortKey = readTextPref(prefs, `${prefsKey}Sort`, "");
   const sortDirection = readTextPref(prefs, `${prefsKey}Dir`, "asc");
-  const savedView = readTextPref(prefs, `${prefsKey}View`, "list");
-  const currentView = (isProjects ? projectBuiltViews : workPlanBuiltViews).includes(savedView) ? savedView : "list";
+  const savedView = readTextPref(prefs, `${prefsKey}View`, "kanban");
+  const currentView = (isProjects ? projectBuiltViews : workPlanBuiltViews).includes(savedView) ? savedView : "kanban";
   const [items, setItems] = useState<Item[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [newItemKind, setNewItemKind] = useState<Item["kind"] | null>(null);
+  const [newItem, setNewItem] = useState<{ kind: Item["kind"]; prefill: ItemPrefill } | null>(null);
   const [toast, setToast] = useState<ToastMessage>(null);
   const [filters, setFilters] = useState<ItemFilters>(emptyFilters);
   const newestLoad = useRef(0);
+  const tickRoutine = useRoutineTick(me, setItems, newestLoad, showToast);
 
   // Loads the team and the settings lists once, for names and pickers. A late answer for another user is ignored.
   useEffect(() => {
@@ -133,7 +136,7 @@ export function ItemListPage({
 
   // Closes the modal and opens the new item in the drawer, like "Create and open".
   function openCreatedItem(created: ItemDetail) {
-    setNewItemKind(null);
+    setNewItem(null);
     showSavedItem(created);
     onOpenItem(created.id);
   }
@@ -141,39 +144,6 @@ export function ItemListPage({
   // Shows a message in the toast, with Undo when the drawer passes a way to take the change back.
   function showToast(message: string, undo?: () => void) {
     setToast({ message, undo });
-  }
-
-  // Puts a routine's log entry for a period into the list, replacing the entry it had for that period.
-  // A list load already on its way was asked for before this change, so its answer is ignored.
-  function showLogEntry(itemId: number, entry: RoutineLogEntry) {
-    newestLoad.current++;
-    setItems((current) =>
-      (current ?? []).map((item) =>
-        item.id === itemId ? { ...item, log: [...item.log.filter((old) => old.periodKey !== entry.periodKey), entry] } : item,
-      ),
-    );
-  }
-
-  // Takes a routine's entry for one period off the list, so a refused first tick shows the box as it was.
-  function removeLogEntry(itemId: number, periodKey: string) {
-    setItems((current) =>
-      (current ?? []).map((item) => (item.id === itemId ? { ...item, log: item.log.filter((old) => old.periodKey !== periodKey) } : item)),
-    );
-  }
-
-  // Ticks a Checklist box: shows the new state at once, saves it through the log route and keeps the server's entry.
-  // A refusal puts back only that period's old entry and shows the server's message. The toast has no Undo (decision 4).
-  async function tickRoutine(item: Item, periodKey: string, state: RoutineLogEntry["s"]) {
-    const oldEntry = item.log.find((entry) => entry.periodKey === periodKey);
-    showLogEntry(item.id, { periodKey, s: state, by: me.memberId!, at: new Date().toISOString() });
-    try {
-      showLogEntry(item.id, await saveRoutineLog(userId, item.id, periodKey, state));
-      showToast(describeRoutineTick(item, periodKey, state));
-    } catch (error) {
-      removeLogEntry(item.id, periodKey);
-      if (oldEntry) showLogEntry(item.id, oldEntry);
-      showToast((error as Error).message);
-    }
   }
 
   // Sorts by a List column: ascending first, then flips the direction on each click of the same column (legacy ACT.sortby, line 2617).
@@ -194,6 +164,8 @@ export function ItemListPage({
     : [];
   const sortedListed = isReady ? sortListItems(listed, isProjects, members, settings, sortKey, sortDirection) : [];
   const initiativeCodes = [...new Set(brandItems.flatMap((item) => (item.initId ? [item.initId] : [])))].sort();
+  const board = isReady ? buildKanbanBoard(listed, isProjects, prefs, members, settings, initiativeCodes) : null;
+  const stepItems = currentView === "kanban" && board ? board.columns.flatMap((column) => column.items) : sortedListed;
   return (
     <section>
       <PageHeader
@@ -203,15 +175,15 @@ export function ItemListPage({
         actions={
           isReady &&
           (isProjects ? (
-            <button type="button" className="btn primary" onClick={() => setNewItemKind("project")}>
+            <button type="button" className="btn primary" onClick={() => setNewItem({ kind: "project", prefill: {} })}>
               + Project
             </button>
           ) : (
             <>
-              <button type="button" className="btn" onClick={() => setNewItemKind("task")}>
+              <button type="button" className="btn" onClick={() => setNewItem({ kind: "task", prefill: {} })}>
                 + Task
               </button>
-              <button type="button" className="btn primary" onClick={() => setNewItemKind("routine")}>
+              <button type="button" className="btn primary" onClick={() => setNewItem({ kind: "routine", prefill: {} })}>
                 + Routine
               </button>
             </>
@@ -252,7 +224,25 @@ export function ItemListPage({
               initiativeCodes={initiativeCodes}
             />
           </div>
-          {currentView === "matrix" ? (
+          {currentView === "kanban" && (
+            <KanbanView
+              me={me}
+              isProjects={isProjects}
+              groupBy={board!.groupBy}
+              boardKey={board!.boardKey}
+              columns={board!.columns}
+              prefs={prefs}
+              setPref={setPref}
+              members={members}
+              allItems={items}
+              onOpenItem={onOpenItem}
+              onSaved={showSavedItem}
+              onTickRoutine={tickRoutine}
+              onNewItem={(kind, prefill) => setNewItem({ kind, prefill })}
+              showToast={showToast}
+            />
+          )}
+          {currentView === "matrix" && (
             <RoutineChecklist
               routines={listed.filter((item) => item.kind === "routine")}
               members={members}
@@ -260,7 +250,8 @@ export function ItemListPage({
               workDays={settings.checkin.days}
               onTick={tickRoutine}
             />
-          ) : (
+          )}
+          {currentView === "list" && (
             <ItemListTable
               items={sortedListed}
               isProjects={isProjects}
@@ -274,15 +265,16 @@ export function ItemListPage({
           )}
         </>
       )}
-      {isReady && newItemKind && (
+      {isReady && newItem && (
         <CreateItemModal
           userId={userId}
           me={me}
           members={members}
           settings={settings}
-          initialKind={newItemKind}
+          initialKind={newItem.kind}
+          prefill={newItem.prefill}
           onCreated={openCreatedItem}
-          onClose={() => setNewItemKind(null)}
+          onClose={() => setNewItem(null)}
           showToast={showToast}
         />
       )}
@@ -295,7 +287,7 @@ export function ItemListPage({
           members={members}
           settings={settings}
           itemId={openItemId}
-          stepItemIds={sortedListed.map((item) => item.id)}
+          stepItemIds={stepItems.map((item) => item.id)}
           onOpenItem={onOpenItem}
           onClose={onCloseItem}
           onSaved={showSavedItem}

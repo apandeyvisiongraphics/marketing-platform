@@ -13,7 +13,7 @@ type ListColumn = {
 };
 
 // Finds the next milestone that is not done and has a date (legacy nextMs, line 1324).
-function findNextMilestone(item: Item) {
+export function findNextMilestone(item: Item) {
   return item.milestones.filter((milestone) => !milestone.done && milestone.date).sort((a, b) => (a.date! < b.date! ? -1 : 1))[0] ?? null;
 }
 

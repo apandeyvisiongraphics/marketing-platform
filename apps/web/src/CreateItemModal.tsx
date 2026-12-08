@@ -50,16 +50,20 @@ function buildItem(form: FormData, kind: Item["kind"]): ItemCreate {
   };
 }
 
+// The fields a Kanban column's "+" button fills in (legacy onAdd, lines 2692 and 2736), as the form's select values.
+export type ItemPrefill = Partial<Record<"owner" | "type" | "brand" | "goalId" | "cadence", string>>;
+
 // The legacy "New one-off task / routine / project" modal (F2, legacy newItem, line 1999). The kind can be switched
 // and the shared fields keep what was typed. The owner is you, or no one for a manager (legacy line 4586);
 // others are offered only with `reassign`. A project may start from a template, which adds its milestones (legacy line 2008).
-// "Create and open" saves the item and opens it in the drawer.
+// "Create and open" saves the item and opens it in the drawer. prefill sets the first choice of some selects.
 export function CreateItemModal({
   userId,
   me,
   members,
   settings,
   initialKind,
+  prefill,
   onCreated,
   onClose,
   showToast,
@@ -69,6 +73,7 @@ export function CreateItemModal({
   members: Member[];
   settings: Settings;
   initialKind: Item["kind"];
+  prefill: ItemPrefill;
   onCreated: (item: ItemDetail) => void;
   onClose: () => void;
   showToast: (message: string) => void;
@@ -121,28 +126,28 @@ export function CreateItemModal({
         <div className="field-grid two">
           <label className="field">
             Owner
-            <select name="owner" defaultValue={me.mgr ? "" : String(me.memberId)}>
+            <select name="owner" defaultValue={prefill.owner ?? (me.mgr ? "" : String(me.memberId))}>
               <option value="">No owner</option>
               {memberOptions(owners, null)}
             </select>
           </label>
           <label className="field">
             Goal
-            <select name="goalId" defaultValue="">
+            <select name="goalId" defaultValue={prefill.goalId ?? ""}>
               <option value="">Choose a goal (required)</option>
               <option value="_adhoc">{adHocGoalLabel}</option>
             </select>
           </label>
           <label className="field">
             Work type
-            <select name="type">
+            <select name="type" defaultValue={prefill.type ?? ""}>
               <option value="">No work type</option>
               {listOptions(settings.workTypes, null)}
             </select>
           </label>
           <label className="field">
             Brand
-            <select name="brand">
+            <select name="brand" defaultValue={prefill.brand ?? ""}>
               <option value="">No brand</option>
               {listOptions(settings.brands, null)}
             </select>
@@ -151,7 +156,7 @@ export function CreateItemModal({
             <>
               <label className="field">
                 Cadence
-                <select name="cadence" defaultValue="weekly">
+                <select name="cadence" defaultValue={prefill.cadence ?? "weekly"}>
                   {Object.entries(cadenceLabels).map(([cadence, label]) => (
                     <option key={cadence} value={cadence}>
                       {label}
