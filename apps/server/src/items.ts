@@ -42,6 +42,7 @@ export const refusals = {
   },
   movePublishDate: { statusCode: 409, error: "Publish dates move by request. Open the card and request a new date." },
   publishedLinkNeeded: { statusCode: 400, error: "Add the published link first, then mark it Published." },
+  publishedLinkKept: { statusCode: 400, error: "Published content needs its published link. Change the link instead of clearing it." },
   approveContent: {
     statusCode: 403,
     error: "Only Priyanka or Amit can approve content. Set it to Submitted and it goes to them for review.",
@@ -395,6 +396,9 @@ function findFieldRefusal(
   if (before.status === "done" && !actor.can.approve && changesOutput) return refusals.approvedLocked;
   // A set publish date moves only with `dates`; others request it (legacy "Priyanka test" Nov 16).
   if (changed.includes("publishDate") && before.publishDate !== null && !actor.can.dates) return refusals.movePublishDate;
+  // Published content keeps a published link (F33); the link itself may still be corrected, even after approval.
+  const clearsPublishedLink = changed.includes("publishedUrl") && !wanted.publishedUrl;
+  if (clearsPublishedLink && before.cstage === "published" && !changed.includes("cstage")) return refusals.publishedLinkKept;
   if (changed.includes("cstage")) return findContentStageRefusal(before, wanted, actor);
   return null;
 }

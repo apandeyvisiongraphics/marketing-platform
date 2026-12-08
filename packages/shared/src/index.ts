@@ -433,8 +433,9 @@ const SubtaskTextSchema = z
   .max(200, describeTooLong(200));
 
 // The body of POST /api/items/:id/subtasks (F12): one or more new sub-tasks, added at the end.
+// At most 100 at a time, which bounds the work of one request.
 export const SubtaskCreateSchema = z.strictObject({
-  texts: z.array(SubtaskTextSchema).min(1, "Write the sub-task first."),
+  texts: z.array(SubtaskTextSchema).min(1, "Write the sub-task first.").max(100, "Add at most 100 sub-tasks at a time."),
 });
 
 // The body of PATCH /api/items/:id/subtasks/:subtaskId (F12): only the sent fields change.
@@ -449,8 +450,9 @@ export const SubtaskUpdateSchema = z.strictObject({
 export type SubtaskUpdate = z.infer<typeof SubtaskUpdateSchema>;
 
 // The body of PUT /api/items/:id/subtasks/order (F12): every sub-task of the item, in the new order.
+// At most 500 ids, which bounds the work of one request.
 export const SubtaskOrderSchema = z.strictObject({
-  ids: z.array(z.number().int()),
+  ids: z.array(z.number().int()).max(500, "An item can be reordered with at most 500 sub-tasks."),
 });
 
 // A milestone name: required, at most 200 characters (spec Q57). The message is the artifact's toast.

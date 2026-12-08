@@ -73,7 +73,7 @@ export async function updateSubtask(
     const item = await lockOwnItem(transaction, itemId, actor);
     if ("statusCode" in item) return item;
     const before = await lockSubtask(transaction, itemId, subtaskId);
-    if (!before) return subtaskRefusals.notFound;
+    if (!before || (before.deleted && !isRestoreOnly(changes))) return subtaskRefusals.notFound;
     const changed = (Object.keys(changes) as (keyof SubtaskUpdate)[]).filter((field) => changes[field] !== before[field]);
     if (changed.length === 0) return withoutDeleted(before);
     if (changed.includes("owner")) {
@@ -122,6 +122,11 @@ export async function reorderSubtasks(
     }
     return listSubtasks(transaction, itemId);
   });
+}
+
+// Tells whether a change only restores a removed sub-task ({ deleted: false }), the one change a removed sub-task accepts.
+function isRestoreOnly(changes: SubtaskUpdate): boolean {
+  return Object.keys(changes).length === 1 && changes.deleted === false;
 }
 
 // Reads one sub-task of an item and locks its row until the transaction ends, or null when the item has no such sub-task.

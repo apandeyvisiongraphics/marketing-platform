@@ -121,7 +121,7 @@ export async function updateMilestone(
     const item = await lockOwnItem(transaction, itemId, actor);
     if ("statusCode" in item) return item;
     const before = await lockMilestone(transaction, itemId, milestoneId);
-    if (!before) return milestoneRefusals.notFound;
+    if (!before || (before.deleted && !isRestoreOnly(changes))) return milestoneRefusals.notFound;
     const changed = (Object.keys(changes) as (keyof MilestoneUpdate)[]).filter((field) => changes[field] !== before[field]);
     if (changed.length === 0) return MilestoneSchema.parse(before);
     if (changed.includes("date") && before.date !== null && !actor.can.dates) return milestoneRefusals.moveDate;
@@ -134,6 +134,11 @@ export async function updateMilestone(
     await markItemChanged(transaction, itemId, actor.memberId);
     return MilestoneSchema.parse(after);
   });
+}
+
+// Tells whether a change only restores a removed milestone ({ deleted: false }), the one change a removed milestone accepts.
+function isRestoreOnly(changes: MilestoneUpdate): boolean {
+  return Object.keys(changes).length === 1 && changes.deleted === false;
 }
 
 // Reads one milestone of an item and locks its row until the transaction ends, or null when the item has no such milestone.

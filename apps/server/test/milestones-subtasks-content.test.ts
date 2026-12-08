@@ -653,3 +653,96 @@ describe("sub-task and milestone routes and account states", () => {
     expect(asInactive.json()).toEqual({ error: "Your access is turned off. Please contact an admin." });
   });
 });
+
+describe("review fixes for slice 2c", () => {
+  // Two sub-tasks cannot share an artifact id, so a re-run import cannot copy one twice (spec 4.1, Q22).
+  it("refuses two sub-tasks with the same legacy id", async () => {
+    const item = await createItemAs(team.member.user, { ...taskBody, owner: team.member.member });
+    const insert = "INSERT INTO subtasks (legacy_id, item_id, text, sort_order) VALUES ('parts_legacy', $1, 'Draft', 1)";
+    await client.query(insert, [item.id]);
+    await expect(client.query(insert, [item.id])).rejects.toThrow(/subtasks_legacy_id_key/);
+  });
+
+  // Two milestones cannot share an artifact id either.
+  it("refuses two milestones with the same legacy id", async () => {
+    const item = await createItemAs(team.member.user, { ...projectBody, owner: team.member.member });
+    const insert = "INSERT INTO milestones (legacy_id, item_id, name, sort_order) VALUES ('parts_legacy', $1, 'Go-live', 1)";
+    await client.query(insert, [item.id]);
+    await expect(client.query(insert, [item.id])).rejects.toThrow(/milestones_legacy_id_key/);
+  });
+
+  // A removed milestone's date cannot be moved, requested or approved; its date stays as it was.
+  it("answers 404 for the date of a removed milestone", async () => {
+    const { id, milestoneId } = await createProjectWithMilestone();
+    const body = { field: "milestone", milestoneId, to: "2026-12-27", reason: "Printer delay" };
+    expect((await requestAs(team.member.user, "POST", `/api/items/${id}/date-change`, body)).statusCode).toBe(200);
+    await requestAs(team.member.user, "PATCH", `/api/items/${id}/milestones/${milestoneId}`, { deleted: true });
+    for (const userId of [team.member.user, team.ops.user]) {
+      const change = await requestAs(userId, "POST", `/api/items/${id}/date-change`, body);
+      expect(change.statusCode).toBe(404);
+      expect(change.json()).toEqual({ error: "Milestone not found." });
+    }
+    const approve = await requestAs(team.ops.user, "POST", `/api/items/${id}/date-request/approve`, {});
+    expect(approve.statusCode).toBe(404);
+    expect(approve.json()).toEqual({ error: "Milestone not found." });
+    const rows = await client.query("SELECT date::text AS date FROM milestones WHERE id = $1", [milestoneId]);
+    expect(rows.rows).toEqual([{ date: "2026-12-20" }]);
+  });
+
+  // A removed sub-task accepts only a restore; any other change is not found and saves nothing.
+  it("answers 404 for changes to a removed sub-task other than restoring it", async () => {
+    const { id, subtasks } = await createTaskWithSubtasks(["Draft"]);
+    const url = `/api/items/${id}/subtasks/${subtasks[0].id}`;
+    await requestAs(team.member.user, "PATCH", url, { deleted: true });
+    for (const changes of [{ done: true }, { deleted: true }, { deleted: false, text: "Edit" }]) {
+      const response = await requestAs(team.member.user, "PATCH", url, changes);
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "Sub-task not found." });
+    }
+    const restored = await requestAs(team.member.user, "PATCH", url, { deleted: false });
+    expect(restored.statusCode).toBe(200);
+    expect(restored.json()).toMatchObject({ text: "Draft", done: false });
+  });
+
+  // A removed milestone accepts only a restore; any other change is not found and saves nothing.
+  it("answers 404 for changes to a removed milestone other than restoring it", async () => {
+    const { id, milestoneId } = await createProjectWithMilestone();
+    const url = `/api/items/${id}/milestones/${milestoneId}`;
+    await requestAs(team.member.user, "PATCH", url, { deleted: true });
+    for (const changes of [{ done: true }, { deleted: true }, { deleted: false, name: "Launch" }]) {
+      const response = await requestAs(team.ops.user, "PATCH", url, changes);
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "Milestone not found." });
+    }
+    const restored = await requestAs(team.member.user, "PATCH", url, { deleted: false });
+    expect(restored.statusCode).toBe(200);
+    expect(restored.json()).toMatchObject({ name: "Go-live", done: false });
+  });
+
+  // Published content keeps its link for everyone; a member may still correct the link after approval.
+  it("refuses clearing the published link of published content with 400 and lets a member change it", async () => {
+    const item = await createItemAs(team.member.user, { ...taskBody, owner: team.member.member, contentType: "blog" });
+    const url = `/api/items/${item.id}`;
+    await requestAs(team.ops.user, "PATCH", url, { cstage: "published", publishedUrl: "https://example.com/post" });
+    for (const userId of [team.member.user, team.ops.user]) {
+      const response = await requestAs(userId, "PATCH", url, { publishedUrl: null });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "Published content needs its published link. Change the link instead of clearing it." });
+    }
+    const corrected = await requestAs(team.member.user, "PATCH", url, { publishedUrl: "https://example.com/final" });
+    expect(corrected.statusCode).toBe(200);
+    expect(corrected.json()).toMatchObject({ cstage: "published", publishedUrl: "https://example.com/final" });
+  });
+
+  // One add takes at most 100 sub-tasks and one reorder at most 500 ids.
+  it("refuses more than 100 new sub-tasks or 500 reorder ids with 400", async () => {
+    const { id } = await createTaskWithSubtasks(["Draft"]);
+    const tooMany = await requestAs(team.member.user, "POST", `/api/items/${id}/subtasks`, { texts: Array(101).fill("Step") });
+    expect(tooMany.statusCode).toBe(400);
+    expect(tooMany.json()).toEqual({ error: "texts: Add at most 100 sub-tasks at a time." });
+    const ids = Array.from({ length: 501 }, (_, position) => position + 1);
+    const longOrder = await requestAs(team.member.user, "PUT", `/api/items/${id}/subtasks/order`, { ids });
+    expect(longOrder.statusCode).toBe(400);
+    expect(longOrder.json()).toEqual({ error: "ids: An item can be reordered with at most 500 sub-tasks." });
+  });
+});

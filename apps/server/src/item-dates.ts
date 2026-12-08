@@ -117,13 +117,13 @@ export async function declineDateRequest(
 
 // Finds the date a change or request names, with its value now. A milestone date is labelled
 // "Milestone date (<name>)" as in the artifact; it is locked until the transaction ends.
-// Returns null when the item has no such milestone.
+// Returns null when the item has no such milestone or it was removed.
 async function findMovableDate(db: Db, item: Item, field: MovableField): Promise<MovableDate | null> {
   if (field === "due" || field === "publishDate") {
     return { field, label: itemDates[field].label, words: itemDates[field].words, value: item[field] };
   }
   const result = await db.query(
-    "SELECT name, date::text AS date FROM milestones WHERE id = $1 AND item_id = $2 FOR UPDATE",
+    "SELECT name, date::text AS date FROM milestones WHERE id = $1 AND item_id = $2 AND NOT deleted FOR UPDATE",
     [Number(field.slice(3)), item.id],
   );
   if (result.rows.length === 0) return null;

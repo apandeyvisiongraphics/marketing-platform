@@ -6,7 +6,7 @@
 -- The sub-tasks of an item (legacy subtasks{id: {text, done, doneAt, owner, due, order, del, at}}).
 CREATE TABLE subtasks (
   id SERIAL PRIMARY KEY,
-  legacy_id TEXT,
+  legacy_id TEXT UNIQUE,
   item_id INTEGER NOT NULL REFERENCES items(id),
   text TEXT NOT NULL,
   done BOOLEAN NOT NULL DEFAULT false,
@@ -23,7 +23,7 @@ CREATE TABLE subtasks (
 -- offset_days is the template's "days after start", kept to date undated milestones later.
 CREATE TABLE milestones (
   id SERIAL PRIMARY KEY,
-  legacy_id TEXT,
+  legacy_id TEXT UNIQUE,
   item_id INTEGER NOT NULL REFERENCES items(id),
   name TEXT NOT NULL,
   date DATE,
