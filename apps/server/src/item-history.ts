@@ -24,7 +24,8 @@ const valueLabels: Record<string, Record<string, string>> = {
   },
 };
 
-// The label of each item field in history text, as the artifact's drawer names it (legacy FLBL).
+// The label of each item field in history text, as the artifact's drawer names it (legacy FLBL),
+// and "Archive" for the archive flag, which only an undo line names ("Archive undone").
 const fieldLabels: Record<string, string> = {
   title: "Title",
   owner: "Owner",
@@ -55,6 +56,7 @@ const fieldLabels: Record<string, string> = {
   blockWho: "Blocker owner",
   blockDept: "Blocker department",
   blockEta: "Expected fix date",
+  archived: "Archive",
 };
 
 // The settings list that names the codes of each list-coded field.
@@ -118,7 +120,7 @@ async function readNames(db: Db): Promise<Names> {
   };
 }
 
-// Makes the display text of one history line, for example "Owner: Asha → Mira".
+// Makes the display text of one history line, for example "Owner: Asha → Mira", or "Status undone" for an undo (F48).
 // Imported lines keep the artifact's text; details, deliverables and the blocker text only say they were edited,
 // as in the artifact.
 function describeHistoryRow(row: Record<string, unknown>, names: Names): string {
@@ -128,6 +130,8 @@ function describeHistoryRow(row: Record<string, unknown>, names: Names): string 
   if (row.action === "milestone_updated") return describeMilestoneChange(String(row.field), row.old_value, row.new_value);
   if (row.action === "updated" && row.field === "dependsOn") return describeDependencyChange(row.old_value, row.new_value);
   if (row.action === "updated" && String(row.field) in menuChangeTexts) return describeMenuChange(String(row.field), row.new_value);
+  if (row.action === "undone") return `${fieldLabels[String(row.field)] ?? row.field} undone`;
+  if (row.action === "approval_undone") return "Approval undone";
   if (row.action !== "updated") return describeListOrDateAction(String(row.action), String(row.field), row.new_value);
   const field = String(row.field);
   const label = fieldLabels[field] ?? field;
