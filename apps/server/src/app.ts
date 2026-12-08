@@ -21,6 +21,7 @@ import {
   MilestoneCreateSchema,
   MilestoneUpdateSchema,
   PrefsSchema,
+  RoutineLogUpdateSchema,
   SameAsYesterdaySchema,
   SendBackSchema,
   SubmitReviewSchema,
@@ -56,6 +57,7 @@ import {
 import { resolveMe } from "./me";
 import { listMembers, updateMember } from "./members";
 import { readPrefs, savePrefs } from "./prefs";
+import { setRoutineState } from "./routine-log";
 import { readSettings } from "./settings";
 import { listUsers } from "./users";
 
@@ -216,6 +218,25 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
       }
       return sendItemResult(reply, await updateItem(options.db, id, changes.data, toActor(request.me!)), 200);
+    },
+  );
+
+  // Sets a routine's state for one period (F8), under the owner rule. The period must be one of the routine's
+  // cadence, not in the future and not before the routine was created. The answer is the saved log entry.
+  app.put<{ Params: { id: string; periodKey: string } }>(
+    "/api/items/:id/log/:periodKey",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const body = RoutineLogUpdateSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      const actor = toActor(request.me!);
+      return sendItemResult(reply, await setRoutineState(options.db, id, request.params.periodKey, body.data.s, actor), 200);
     },
   );
 

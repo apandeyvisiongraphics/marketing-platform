@@ -3,7 +3,7 @@ import type { FileStorage } from "./file-storage";
 
 // Purges the items deleted more than 30 days ago (F28, spec section 5 server jobs). In one transaction it deletes
 // their sub-tasks, milestones, links and files, dependency rows (both directions), helpers, due changes, date change
-// requests, check-in entries, comments and history, then the items. The days' check-in rows stay. Rows locked by a restore or by another server running the purge
+// requests, check-in entries, routine log rows, comments and history, then the items. The days' check-in rows stay. Rows locked by a restore or by another server running the purge
 // are skipped, so two servers never purge the same item. After the commit each stored file of a purged item is
 // removed, unless another attachment row still uses its key; a file that cannot be removed is logged and left, and
 // the others are still removed. Running it twice purges nothing the second time.
@@ -50,6 +50,7 @@ async function deleteItemsAndParts(db: Db, itemIds: number[]) {
     "DELETE FROM due_changes WHERE item_id = ANY($1::int[])",
     "DELETE FROM date_change_requests WHERE item_id = ANY($1::int[])",
     "DELETE FROM checkin_entries WHERE item_id = ANY($1::int[])",
+    "DELETE FROM routine_log WHERE item_id = ANY($1::int[])",
     "DELETE FROM comments WHERE record_type = 'items' AND record_id = ANY($1::int[])",
     "DELETE FROM record_history WHERE record_type = 'items' AND record_id = ANY($1::int[])",
     "DELETE FROM items WHERE id = ANY($1::int[])",
