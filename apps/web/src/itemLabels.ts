@@ -1,4 +1,4 @@
-import type { Health, Item } from "@platform/shared";
+import type { Health, Item, RoutineLogEntry } from "@platform/shared";
 
 // The legacy names of the item kinds, statuses, priorities and cadences (legacy lines 1075-1082).
 export const kindLabels: Record<Item["kind"], string> = { routine: "Routine", task: "One-off task", project: "Project" };
@@ -37,3 +37,6 @@ export const cadenceLabels: Record<NonNullable<Item["cadence"]>, string> = {
 
 // The only goal until goals arrive in slice 6 (Q55), with the legacy name.
 export const adHocGoalLabel = "Ad hoc / business as usual";
+
+// A routine's states for one period and their legacy names, in the legacy order (legacy RSTATE, line 1081).
+export const routineStateLabels: Record<RoutineLogEntry["s"], string> = { todo: "To do", doing: "In progress", done: "Done", skip: "Skipped" };

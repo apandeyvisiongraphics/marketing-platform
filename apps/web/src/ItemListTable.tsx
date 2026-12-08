@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import type { Item, Member, Settings } from "@platform/shared";
-import { findIndiaDay, formatDay, isOverdue } from "./dates";
-import { adHocGoalLabel, cadenceLabels, healthLabels, kindLabels, statusLabels } from "./itemLabels";
+import { findIndiaDay, findPeriodKey, formatDay, isOverdue } from "./dates";
+import { adHocGoalLabel, cadenceLabels, healthLabels, kindLabels, routineStateLabels, statusLabels } from "./itemLabels";
+import { findRoutineState } from "./routineLog";
 
 // One List column: its sort key, header, the value it sorts by and how a cell shows (legacy LCOL, lines 2645-2657).
 type ListColumn = {
@@ -23,8 +24,12 @@ function findProgress(item: Item): number | null {
   return item.status === "done" ? 100 : null;
 }
 
-// Builds every legacy List column. The routine state per period arrives with the routine log (slice 4-2),
-// so a routine shows "To do this period" until then.
+// Gives a routine's state for its current period (legacy rState, line 1317).
+function findCurrentRoutineState(item: Item) {
+  return findRoutineState(item, findPeriodKey(item.cadence ?? "daily"));
+}
+
+// Builds every legacy List column. A routine's Status is its state for the current period, from its log.
 function buildColumns(members: Member[], settings: Settings): Record<string, ListColumn> {
   // Finds a member's name, or the fallback.
   const findMemberName = (memberId: number | null, fallback: string) => members.find((member) => member.id === memberId)?.name ?? fallback;
@@ -49,11 +54,11 @@ function buildColumns(members: Member[], settings: Settings): Record<string, Lis
     status: {
       key: "status",
       label: "Status",
-      sortValue: (item) => (item.kind === "routine" ? "todo" : item.status),
+      sortValue: (item) => (item.kind === "routine" ? findCurrentRoutineState(item) : item.status),
       render: (item) =>
         item.kind === "routine" ? (
           <>
-            To do <span className="muted">this period</span>
+            {routineStateLabels[findCurrentRoutineState(item)]} <span className="muted">this period</span>
           </>
         ) : (
           statusLabels[item.status]

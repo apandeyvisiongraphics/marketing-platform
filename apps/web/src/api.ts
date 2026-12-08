@@ -22,6 +22,7 @@ import type {
   MilestoneUpdate,
   OkResult,
   Prefs,
+  RoutineLogEntry,
   SameAsYesterdayResult,
   Settings,
   Subtask,
@@ -134,6 +135,16 @@ export async function updateItem(userId: number, itemId: number, changes: ItemUp
     method: "PATCH",
     headers: { ...devUserHeaders(userId), "content-type": "application/json" },
     body: JSON.stringify(changes),
+  });
+  return readResponse(response);
+}
+
+// Sets a routine's state for one period (F8) and returns the saved log entry.
+export async function saveRoutineLog(userId: number, itemId: number, periodKey: string, state: RoutineLogEntry["s"]): Promise<RoutineLogEntry> {
+  const response = await fetch(`/api/items/${itemId}/log/${encodeURIComponent(periodKey)}`, {
+    method: "PUT",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify({ s: state }),
   });
   return readResponse(response);
 }

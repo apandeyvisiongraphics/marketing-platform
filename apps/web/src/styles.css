@@ -449,3 +449,23 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .toolbar { margin-bottom: 10px; }
 .filter-bar input[type="search"] { padding: 3px 8px; font-size: 12.5px; }
 .sort-button { border: 0; background: none; padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; }
+
+/* The routine Checklist and the drawer's period strip (legacy .mx and .ck-legend, lines 624-633). */
+.routine-scroll { overflow-x: auto; display: grid; gap: 14px; }
+.routine-grid { display: grid; gap: 3px; align-items: center; font-size: 12.5px; min-width: 560px; }
+.routine-strip { min-width: 0; margin-top: 8px; }
+.routine-cadence { grid-column: 1 / -1; margin: 6px 0 2px; font: 700 13px var(--font-body); color: var(--ink); }
+.routine-head { font-size: 10.5px; color: var(--ink-3); text-align: center; line-height: 1.15; }
+.routine-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 6px; color: var(--ink); }
+.routine-name small { color: var(--ink-3); }
+.routine-percent { font-weight: 700; text-align: right; }
+.routine-box { width: 26px; height: 26px; border-radius: 6px; border: 1.5px solid var(--line); background: var(--surface); display: inline-grid; place-items: center; font-size: 12px; font-weight: 700; color: transparent; padding: 0; vertical-align: middle; }
+.routine-legend .routine-box { width: 16px; height: 16px; }
+.routine-box.s-done { background: var(--ok-bar); border-color: var(--ok-bar); color: #0e0d0f; }
+.routine-box.s-doing { background: var(--risk-soft); border-color: var(--warning-bar); color: var(--risk); }
+.routine-box.s-skip { background: var(--col); border-style: dashed; color: var(--ink-3); }
+.routine-box.s-miss { border-color: var(--bad-bar); border-style: dashed; }
+.routine-box.s-none { opacity: 0.3; }
+.routine-box.cur { box-shadow: 0 0 0 2px var(--accent); }
+.routine-box:disabled { cursor: not-allowed; }
+.routine-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 10px; font-size: 12.5px; color: var(--ink-2); }
