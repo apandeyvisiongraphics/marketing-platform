@@ -47,6 +47,16 @@ export async function addLink(
   });
 }
 
+// Checks that an item exists and the owner rule lets the caller add a file to it, before the upload's bytes are
+// read, so a refused caller never makes the server read up to 20 MB. addFile checks again under the row lock.
+// Returns the refusal, or null when the upload may go on.
+export async function checkFileUploadAllowed(db: DbWithTransactions, itemId: number, actor: Actor): Promise<ItemRefusal | null> {
+  return runInTransaction(db, async (transaction) => {
+    const item = await lockOwnItem(transaction, itemId, actor);
+    return "statusCode" in item ? item : null;
+  });
+}
+
 // Adds an uploaded file to an item (F25, legacy upload), under the owner rule: the bytes go to the storage under
 // a new random key, then the row and its history line are saved in one transaction. A content type that is not
 // a plain "type/subtype" is stored as application/octet-stream.

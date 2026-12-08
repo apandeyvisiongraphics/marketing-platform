@@ -360,6 +360,15 @@ describe("POST /api/items/:id/files", () => {
     expect(readdirSync(folder)).toEqual([]);
     expect(await countAttachmentRows(id)).toBe(0);
   });
+
+  // The item and the owner rule are checked before the file is read: a caller who will be refused gets 403 or 404,
+  // not the over-20 MB message, so the server never reads their file.
+  it("refuses someone else's work and an unknown item before reading the file", async () => {
+    const id = await createOwnTask();
+    const parts = [{ field: "file", filename: "big.mov", type: "video/quicktime", content: Buffer.alloc(20 * 1024 * 1024 + 1, 97) }];
+    expect((await uploadAs(otherMember.user, id, parts)).statusCode).toBe(403);
+    expect((await uploadAs(team.member.user, 999999999, parts)).statusCode).toBe(404);
+  });
 });
 
 describe("attachments legacy_id", () => {

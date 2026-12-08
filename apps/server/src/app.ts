@@ -28,7 +28,7 @@ import {
 import type { DbWithTransactions } from "./db";
 import { requireAdmin, requirePermission, requireSignedIn, requireUser } from "./auth";
 import type { FileStorage } from "./file-storage";
-import { addFile, addLink, findDownloadableFile, updateAttachment } from "./item-attachments";
+import { addFile, addLink, checkFileUploadAllowed, findDownloadableFile, updateAttachment } from "./item-attachments";
 import { approveDateRequest, changeItemDate, declineDateRequest } from "./item-dates";
 import { readItemHistoryFeed } from "./item-history";
 import { addMilestones, updateMilestone } from "./item-milestones";
@@ -402,7 +402,7 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
 
   // Uploads one file to an item (F25), under the owner rule: multipart form data with the file in the field
   // named "file", up to 20 MB, with a name of at most 255 characters. The whole file is read first, so a file
-  // that is too large stores nothing.
+  // that is too large stores nothing. The item and the owner rule are checked before the bytes are read.
   app.post<{ Params: { id: string } }>(
     "/api/items/:id/files",
     { preHandler: requireUser(options.db, options.devAuth) },
@@ -419,6 +419,11 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
       if (name.length > 255) {
         return reply.code(400).send({ error: "Shorten the file name to 255 characters or fewer." });
       }
+      const actor = toActor(request.me!);
+      const refusal = await checkFileUploadAllowed(options.db, id, actor);
+      if (refusal) {
+        return reply.code(refusal.statusCode).send({ error: refusal.error });
+      }
       let content: Buffer;
       try {
         content = await part.toBuffer();
@@ -429,7 +434,7 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         throw error;
       }
       const file = { name, type: part.mimetype, content };
-      return sendItemResult(reply, await addFile(options.db, options.storage, id, file, toActor(request.me!)), 201);
+      return sendItemResult(reply, await addFile(options.db, options.storage, id, file, actor), 201);
     },
   );
 
