@@ -45,10 +45,10 @@ export async function submitItemForReview(
       "review_ask = $3",
       "review_at = now()",
       "review_by = $2",
-      moveContentStage("submitted", ["published"]),
       ...statusEffects(before.status, "review"),
     ];
-    await updateReviewedItem(transaction, id, actor.memberId, assignments, ask || null);
+    const stageMove = { stage: "submitted", keptStages: ["published"] };
+    await updateReviewedItem(transaction, id, actor.memberId, assignments, ask || null, stageMove);
     await writeHistory(transaction, id, actor.memberId, "submitted", "reviewAsk", before.reviewAsk || null, ask || null);
     await notifyReviewers(transaction, id, withNote(`submitted for review: ${before.title}`, ask), actor.memberId);
     return (await findItemDetail(transaction, id)) as ItemDetail;
@@ -71,10 +71,10 @@ export async function approveItem(
     const assignments = [
       "status = 'done'",
       "review_note = $3",
-      moveContentStage("approved", ["published", "approved"]),
       ...statusEffects(before.status, "done"),
     ];
-    await updateReviewedItem(transaction, id, actor.memberId, assignments, note || null);
+    const stageMove = { stage: "approved", keptStages: ["published", "approved"] };
+    await updateReviewedItem(transaction, id, actor.memberId, assignments, note || null, stageMove);
     await writeHistory(transaction, id, actor.memberId, "approved", "reviewNote", before.reviewNote || null, note || null);
     const toldPeople = [before.owner, before.reviewBy].filter((memberId) => memberId !== null);
     await notify(transaction, toldPeople, actor.memberId, "review", id, withNote(`approved: ${before.title}`, note));
@@ -94,8 +94,9 @@ export async function sendItemBack(
     const before = await lockItemById(transaction, id);
     if (!before) return refusals.notFound;
     if (before.status !== "review") return reviewRefusals.notInReview;
-    const assignments = ["status = 'revise'", "review_note = $3", moveContentStage("revise", ["published"])];
-    await updateReviewedItem(transaction, id, actor.memberId, assignments, note);
+    const assignments = ["status = 'revise'", "review_note = $3"];
+    const stageMove = { stage: "revise", keptStages: ["published"] };
+    await updateReviewedItem(transaction, id, actor.memberId, assignments, note, stageMove);
     await writeHistory(transaction, id, actor.memberId, "sent_back", "reviewNote", before.reviewNote || null, note);
     const toldPeople = [before.owner, before.reviewBy].filter((memberId) => memberId !== null);
     await addReviewComment(transaction, id, `Review: ${note}`, toldPeople, actor.memberId);
@@ -103,21 +104,30 @@ export async function sendItemBack(
   });
 }
 
-// Saves a review step on the item row: the given column assignments, where $1 is the item, $2 the person
-// acting and $3 the ask or note, plus updatedAt and updatedBy.
-async function updateReviewedItem(db: Db, id: number, actingMemberId: number, assignments: string[], text: string | null) {
-  await db.query(
-    `UPDATE items SET ${[...assignments, "updated_at = now()", "updated_by = $2"].join(", ")} WHERE id = $1`,
-    [id, actingMemberId, text],
-  );
-}
-
 // The SQL assignment that moves a content piece's stage along with its review (legacy askreview, afterDone,
-// sendback): only items with a content type change, and never from the kept stages.
-function moveContentStage(stage: string, keptStages: string[]): string {
-  const kept = keptStages.map((keptStage) => `'${keptStage}'`).join(", ");
-  return `content_stage = CASE WHEN content_type IS NOT NULL AND COALESCE(content_stage, '') NOT IN (${kept})
-    THEN '${stage}' ELSE content_stage END`;
+// sendback): only items with a content type change, and never from the kept stages. $4 is the new stage
+// and $5 the kept stages, both passed as query parameters.
+const moveContentStage = `content_stage = CASE WHEN content_type IS NOT NULL AND COALESCE(content_stage, '') <> ALL($5::text[])
+    THEN $4::text ELSE content_stage END`;
+
+// Saves a review step on the item row: the given column assignments, where $1 is the item, $2 the person
+// acting and $3 the ask or note, plus the content stage move, updatedAt and updatedBy.
+async function updateReviewedItem(
+  db: Db,
+  id: number,
+  actingMemberId: number,
+  assignments: string[],
+  text: string | null,
+  stageMove: { stage: string; keptStages: string[] },
+) {
+  const allAssignments = [...assignments, moveContentStage, "updated_at = now()", "updated_by = $2"];
+  await db.query(`UPDATE items SET ${allAssignments.join(", ")} WHERE id = $1`, [
+    id,
+    actingMemberId,
+    text,
+    stageMove.stage,
+    stageMove.keptStages,
+  ]);
 }
 
 // Adds the artifact's " · <note>" to a notification text when there is a note.
