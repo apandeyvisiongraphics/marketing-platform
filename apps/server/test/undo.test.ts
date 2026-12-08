@@ -143,6 +143,17 @@ const undoCases = [
   { name: "Restore from archive", by: "ops", change: { archived: false }, undo: { archived: true }, line: "Archive undone" },
 ] as const;
 
+// One valid value for each item field an undo may not send (decision of 2026-12-08: only status,
+// content stage and archive).
+const fieldsAnUndoMayNotSend = {
+  title: "Renamed", owner: 1, helpers: [], priority: "high", type: "undotype", brand: "undobrand", goalId: "_adhoc",
+  initId: "undoinit", cadence: "weekly", when: "Monday", active: true, start: "2026-12-01", due: "2026-12-31",
+  estHours: 2, desc: "Notes", deliverables: "One post", contentType: "undoblog", channel: "undochannel",
+  publishDate: "2026-12-20", publishedUrl: "https://example.com/post", publishedOn: "2026-12-20", actType: "u_case",
+  qty: 2, blockNote: "Waiting on legal", blockWho: 1, blockDept: "Legal", blockEta: "2026-12-15", dependsOn: [],
+  kind: "project", demo: false,
+};
+
 describe("PATCH /api/items/:id with expectedUpdatedAt (undo)", () => {
   // Each undo writes the old value back with its "<Label> undone" line when nothing changed in between.
   it.each(undoCases)("undoes a $name change", async ({ by, change, undo, line }) => {
@@ -215,9 +226,74 @@ describe("PATCH /api/items/:id with expectedUpdatedAt (undo)", () => {
     expect(refused.json().error).toMatch(/^expectedUpdatedAt: /);
     expect((await readItem(id)).status).toBe("todo");
   });
+
+  // Every field an undo may not carry is refused with 400, even next to an allowed one, and nothing is written.
+  it.each(Object.entries(fieldsAnUndoMayNotSend))("refuses %s with expectedUpdatedAt with 400", async (field, value) => {
+    const id = await createOwnTask();
+    await patchAs(team.member.user, id, { status: "doing" });
+    const expectedUpdatedAt = await moveLastChangeBack(id);
+    const before = await readItem(id);
+    const refused = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { status: "todo", [field]: value, expectedUpdatedAt });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toEqual({ error: "An undo can only change the status, content stage or archive." });
+    expect(await readItem(id)).toEqual(before);
+  });
+
+  // An undo back into Review notifies no one: not the reviewers, as a normal move to Review would.
+  it("sends no reviewer notification for an undo into review", async () => {
+    const id = await createOwnTask();
+    await patchAs(team.member.user, id, { status: "review" });
+    await patchAs(team.member.user, id, { status: "doing" });
+    const expectedUpdatedAt = await moveLastChangeBack(id);
+    const notificationsBefore = await countNotifications(id);
+    const undone = await patchAs(team.member.user, id, { status: "review", expectedUpdatedAt });
+    expect(undone.status).toBe("review");
+    expect(undone.history[0]).toMatchObject({ t: "Status undone", action: "undone" });
+    expect(await countNotifications(id)).toBe(notificationsBefore);
+  });
 });
 
 describe("PATCH /api/items/:id approval undo", () => {
+  // An approver's doing -> done, undone back to doing: the approval and done times are cleared, and the
+  // line stays "Status undone", as only done -> review is an approval undo by name.
+  it("clears the approval when an undo leaves done for another status", async () => {
+    const id = await createOwnTask();
+    await patchAs(team.member.user, id, { status: "doing" });
+    const done = await patchAs(team.ops.user, id, { status: "done" });
+    expect(done).toMatchObject({ status: "done", approvedBy: team.ops.member });
+    const expectedUpdatedAt = await moveLastChangeBack(id);
+    const undone = await patchAs(team.ops.user, id, { status: "doing", expectedUpdatedAt });
+    expect(undone).toMatchObject({ status: "doing", approvedAt: null, approvedBy: null, doneAt: null });
+    expect(undone.history[0]).toMatchObject({ t: "Status undone", action: "undone", field: "status" });
+  });
+
+  // The approver closes reviewed work from the drawer's Status (review -> done), then undoes it:
+  // that is an approval undo, the same as undoing the Approve button.
+  it("counts a drawer status undo of review -> done as an approval undo", async () => {
+    const id = await createOwnTask();
+    await patchAs(team.member.user, id, { status: "review" });
+    const done = await patchAs(team.ops.user, id, { status: "done" });
+    expect(done).toMatchObject({ status: "done", approvedBy: team.ops.member });
+    const expectedUpdatedAt = await moveLastChangeBack(id);
+    const undone = await patchAs(team.ops.user, id, { status: "review", expectedUpdatedAt });
+    expect(undone).toMatchObject({ status: "review", approvedAt: null, approvedBy: null, doneAt: null });
+    expect(undone.history[0]).toMatchObject({ t: "Approval undone", action: "approval_undone", field: "status" });
+  });
+
+  // An undo into Done is a new approval: the approver who clicks Undo is recorded; a member is refused,
+  // not sent to review as a member's normal close would be.
+  it("records an undo into done as an approval by the caller and refuses it without approve", async () => {
+    const approved = await createApprovedTask();
+    await patchAs(team.admin.user, approved.id, { status: "review" });
+    const expectedUpdatedAt = await moveLastChangeBack(approved.id);
+    const byMember = await requestAs(team.member.user, "PATCH", `/api/items/${approved.id}`, { status: "done", expectedUpdatedAt });
+    expect(byMember.statusCode).toBe(403);
+    expect((await readItem(approved.id)).status).toBe("review");
+    const redone = await patchAs(team.admin.user, approved.id, { status: "done", expectedUpdatedAt });
+    expect(redone).toMatchObject({ status: "done", approvedBy: team.admin.member });
+    expect(redone.doneAt).not.toBeNull();
+  });
+
   // The approver takes the approval back: Review again, the approval and done times cleared,
   // "Approval undone" in history, and, as the artifact's undo, no notification.
   it("puts approved work back in review and clears the approval", async () => {

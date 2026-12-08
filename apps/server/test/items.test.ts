@@ -567,6 +567,25 @@ describe("PATCH /api/items/:id status (F4)", () => {
     expect(response.json().approvedAt).toBe(response.json().doneAt);
   });
 
+  // A normal reopen of approved work into Review (not an undo) keeps the approval, writes an "updated" line,
+  // and tells the other reviewers, as since slice 2a.
+  it("keeps the approval when ops reopens done work into review", async () => {
+    const id = await createItemAs(team.member.user, { ...taskBody, owner: team.member.member });
+    const done = (await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { status: "done" })).json();
+    const response = await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { status: "review" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      status: "review",
+      approvedBy: team.ops.member,
+      approvedAt: done.approvedAt,
+      doneAt: done.doneAt,
+    });
+    expect((await readHistory(id)).at(-1)).toMatchObject({ action: "updated", field: "status", old_value: "done", new_value: "review" });
+    expect(await readNotificationsToTeam(id)).toEqual([
+      { to_member: team.admin.member, from_member: team.ops.member, kind: "review", text: "sent for review: Write the case study" },
+    ]);
+  });
+
   // Once approved, a member may not change the quantity or the activity type (F31).
   it.each([[{ qty: 2 }], [{ actType: "c_blog" }]])("refuses a member changing %j on approved work", async (payload) => {
     const id = await createItemAs(team.member.user, { ...taskBody, owner: team.member.member });
