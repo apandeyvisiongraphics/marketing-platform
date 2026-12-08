@@ -63,7 +63,7 @@ function isClosed(status: Item["status"]): boolean {
 
 // The legacy owner rule, for display only (the server decides): you own it, or nobody does and you made it,
 // or you may edit others' work (legacy canEditItem, line 3651; helpers may not edit, Q5).
-function canEditItem(item: Item, me: Me): boolean {
+export function canEditItem(item: Item, me: Me): boolean {
   const ownsItem = item.owner === me.memberId || (item.owner === null && item.createdBy === me.memberId);
   return ownsItem || me.can.editOthers;
 }

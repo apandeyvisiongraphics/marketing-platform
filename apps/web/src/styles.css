@@ -357,3 +357,89 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .health-lights button { display: inline-flex; align-items: center; gap: 6px; }
 .health-lights button::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--health-bar); }
 .button-row.health-lights button[aria-pressed="true"] { background: var(--health-soft); color: var(--health-ink); border-color: var(--health-ink); box-shadow: inset 0 0 0 1px var(--health-ink); }
+
+/* Daily check-in page: your check-in rows, totals tiles, flagged rows, the status-history grid with its filters,
+   legend and today pop-up, and the phone cards ("ck-*", "ckf" and "vgc-ck*", lines 1041-1064, 575-600 and 2435-2445). */
+.checkin-page { display: grid; gap: 14px; }
+.checkin-list { display: grid; }
+.checkin-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.checkin-row:first-child { border-top: 0; }
+.checkin-row input[type="text"], .checkin-helper { grid-column: 1 / -1; width: 100%; margin: 0; }
+.checkin-row input.need { border-color: var(--bad); }
+.checkin-name { font-weight: 700; font-size: 14px; overflow-wrap: anywhere; color: inherit; text-decoration: none; }
+.checkin-who { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.checkin-previous { font-size: 12px; color: var(--ink-3); }
+.checkin-lights { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.checkin-lights button { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.checkin-lights button:hover { border-color: var(--ink-3); }
+.checkin-lights button[aria-pressed="true"] { background: var(--health-soft); color: var(--health-ink); border-color: var(--health-ink); }
+.checkin-progress { margin: 0 0 4px; font-size: 13px; color: var(--ink-3); }
+.checkin-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.checkin-tiles { display: flex; flex-wrap: wrap; gap: 6px; }
+.checkin-tile { display: grid; min-width: 92px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.checkin-tile b { font-size: 20px; }
+.checkin-tile span { font-size: 12px; color: var(--ink-3); }
+.checkin-tile.ok b { color: var(--accent); }
+.checkin-tile.risk b { color: var(--risk); }
+.checkin-tile.bad b { color: var(--bad); }
+.checkin-flag { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-left: 5px solid var(--health-bar); border-radius: 10px; background: var(--surface); font-size: 13px; color: inherit; text-decoration: none; }
+.checkin-flag + .checkin-flag { margin-top: 6px; }
+.checkin-flag .pill { justify-self: start; margin-top: 2px; }
+.checkin-grid-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; align-items: center; }
+.checkin-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 10px; font-size: 13px; }
+.checkin-filter-label { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; color: var(--ink-3); text-transform: uppercase; }
+.checkin-filter-label select { min-height: 32px; font-size: 13px; text-transform: none; letter-spacing: 0; }
+.checkin-filter-buttons { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.checkin-filter-buttons button, .checkin-same { min-height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: 600 13px var(--font-body); letter-spacing: 0; text-transform: none; line-height: 1; }
+.checkin-filter-buttons button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.checkin-filter-buttons button.filter-red[aria-pressed="true"] { background: #e03a3a; border-color: #e03a3a; color: #fff; }
+.checkin-filter-buttons button.filter-yellow[aria-pressed="true"] { background: #e9be2b; border-color: #e9be2b; color: #0e0d0f; }
+.checkin-filter-buttons button.filter-green[aria-pressed="true"] { background: #2fa84f; border-color: #2fa84f; color: #fff; }
+.checkin-same { border-color: var(--green); font-weight: 700; }
+.checkin-same:disabled { opacity: 0.45; cursor: default; }
+.checkin-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; font-size: 12px; color: var(--ink-3); }
+.checkin-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.checkin-grid-frame { overflow-x: auto; }
+.checkin-grid { display: grid; gap: 4px 3px; align-items: center; font-size: 12.5px; width: max-content; min-width: 100%; }
+.checkin-grid-row { display: contents; }
+.checkin-day-head { font-size: 10.5px; color: var(--ink-3); text-align: center; line-height: 1.2; }
+.checkin-day-head.today { font-weight: 800; color: var(--ink); }
+.checkin-name-head { text-align: left; }
+.checkin-now-head { text-align: right; }
+.checkin-grid-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: inherit; text-decoration: none; font-weight: 600; }
+.checkin-grid-name small { color: var(--ink-3); font-weight: 600; }
+.checkin-now { text-align: right; font-weight: 700; font-size: 12px; color: var(--ink-3); }
+.checkin-now.now-on { color: var(--accent); }
+.checkin-now.now-risk { color: var(--risk); }
+.checkin-now.now-blocked, .checkin-now.now-late, .checkin-now.now-miss { color: var(--bad); }
+.checkin-cell { display: inline-block; width: 16px; height: 16px; border-radius: 4px; background: var(--col); box-sizing: border-box; }
+.checkin-cell.c-on { background: #2fa84f; }
+.checkin-cell.c-risk { background: #e9be2b; }
+.checkin-cell.c-blocked, .checkin-cell.c-late { background: #e03a3a; }
+.checkin-cell.c-miss { border: 1.5px dashed #e03a3a; background: transparent; }
+.checkin-cell.c-due { border: 1.5px dashed #9a9a9e; background: transparent; }
+.checkin-cell.settable { cursor: pointer; }
+.checkin-cell.settable:hover, .checkin-cell.settable:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.checkin-popup-backdrop { position: fixed; inset: 0; z-index: 60; }
+.checkin-popup { position: fixed; z-index: 61; width: 260px; display: grid; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25); }
+.checkin-popup h4 { margin: 0; font-size: 13px; }
+.checkin-gyr { display: flex; gap: 6px; }
+.checkin-gyr button { flex: 1; min-height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-weight: 700; color: var(--ink); }
+.checkin-gyr button[data-health="on"] { border-color: #2fa84f; }
+.checkin-gyr button[data-health="risk"] { border-color: #e9be2b; }
+.checkin-gyr button[data-health="blocked"] { border-color: #e03a3a; }
+.checkin-gyr button[aria-pressed="true"][data-health="on"] { background: #2fa84f; color: #fff; }
+.checkin-gyr button[aria-pressed="true"][data-health="risk"] { background: #e9be2b; color: #0e0d0f; }
+.checkin-gyr button[aria-pressed="true"][data-health="blocked"] { background: #e03a3a; color: #fff; }
+.checkin-gyr button:disabled { opacity: 0.5; cursor: not-allowed; }
+.checkin-phone-cards { display: none; }
+@media (max-width: 700px) {
+  .checkin-grid-frame { display: none; }
+  .checkin-phone-cards { display: grid; gap: 10px; }
+  .checkin-phone-card { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface); }
+  .checkin-phone-card h4 { margin: 0 0 6px; font-size: 14px; }
+  .checkin-phone-row { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .checkin-phone-row:first-of-type { border-top: 0; }
+  .checkin-phone-row a { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; color: inherit; text-decoration: none; }
+  .checkin-phone-row .checkin-gyr button { min-height: 44px; }
+}
