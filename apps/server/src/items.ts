@@ -18,7 +18,7 @@ export type ItemRefusal = { statusCode: 400 | 403 | 404 | 409; error: string };
 export type Actor = { memberId: number; can: Me["can"] };
 
 // The artifact's refusal toasts for item writes (spec F20, Q30), plus our own "not found".
-const refusals = {
+export const refusals = {
   notFound: { statusCode: 404, error: "Item not found." },
   createForOthers: {
     statusCode: 403,
@@ -30,6 +30,7 @@ const refusals = {
   },
   reassign: { statusCode: 403, error: "Only Priyanka or Amit can assign or reassign work." },
   moveDue: { statusCode: 409, error: "Due dates move by request. Open the card and request a new date." },
+  dueNeedsReason: { statusCode: 409, error: "Changing a set date needs a reason. Use Change date in the card." },
   activityTypeNeeded: {
     statusCode: 400,
     error: "Set the activity type first (in the card, under Output). Every card needs one.",
@@ -50,7 +51,14 @@ const itemColumns = `id, kind, title, status, health, priority, owner_id,
   request_id, extra->>'template' AS template, activity_type, quantity, review_ask, review_note,
   review_at, review_by, approved_at, approved_by, done_at, blocked, blocked_since, block_note, block_who,
   block_dept, block_eta::text AS block_eta, escalated_at, archived, demo, source, sort_order,
-  created_at, created_by, updated_at, updated_by`;
+  created_at, created_by, updated_at, updated_by,
+  (SELECT json_build_object('field', field, 'label', label, 'from', from_date::text, 'to', to_date::text,
+     'reason', reason, 'by', "by", 'at', at)
+   FROM date_change_requests WHERE item_id = items.id) AS due_request,
+  (SELECT COALESCE(json_agg(json_build_object('id', id, 'field', field_label, 'from', from_date::text,
+     'to', to_date::text, 'by', "by", 'approvedBy', approved_by, 'at', at, 'reason', COALESCE(reason, ''))
+     ORDER BY at, id), '[]')
+   FROM due_changes WHERE item_id = items.id) AS due_history`;
 
 // The items column of each field that is saved as sent.
 const columnOfField: Partial<Record<keyof ItemUpdate, string>> = {
@@ -189,8 +197,10 @@ export async function updateItem(
       }
       await notifyAboutChanges(transaction, before, wanted, changed, actor.memberId);
       if (changed.includes("status") && wanted.status === "review") {
-        const title = wanted.title ?? before.title;
-        await notifyReviewers(transaction, id, title, submittedForReview, actor.memberId);
+        // The artifact says "submitted for review" when a member's close was turned into a review,
+        // and "sent for review" when the status was set to Review (legacy `submitReview`, `moveField`).
+        const verb = submittedForReview ? "submitted for review" : "sent for review";
+        await notifyReviewers(transaction, id, `${verb}: ${wanted.title ?? before.title}`, actor.memberId);
       }
     }
     return (await findItemDetail(transaction, id)) as ItemDetail;
@@ -199,14 +209,14 @@ export async function updateItem(
 
 // Reads one item that is not deleted and locks its row until the transaction ends,
 // so two people saving at once cannot overwrite each other's checks.
-async function lockItemById(db: Db, id: number): Promise<Item | null> {
+export async function lockItemById(db: Db, id: number): Promise<Item | null> {
   const result = await db.query(`SELECT ${itemColumns} FROM items WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
   return result.rows.length > 0 ? toItem(result.rows[0]) : null;
 }
 
 // The owner rule (spec section 5): the caller owns the item, or it has no owner and the caller made it,
 // or the caller has `editOthers`. Helpers may not edit (Q5). Otherwise the artifact's toast names the owner.
-async function checkOwnerRule(db: Db, item: Item, actor: Actor): Promise<ItemRefusal | null> {
+export async function checkOwnerRule(db: Db, item: Item, actor: Actor): Promise<ItemRefusal | null> {
   const ownsItem = item.owner === actor.memberId || (item.owner === null && item.createdBy === actor.memberId);
   if (ownsItem || actor.can.editOthers) return null;
   const ownerName = item.owner === null ? "no one yet" : await findMemberName(db, item.owner);
@@ -279,7 +289,7 @@ function sendClosingToReview(before: Item, changes: ItemUpdate, actor: Actor): I
 }
 
 // Tells whether a status closes the work.
-function isClosed(status: Item["status"] | undefined): boolean {
+export function isClosed(status: Item["status"] | undefined): boolean {
   return status === "done" || status === "dropped";
 }
 
@@ -314,7 +324,12 @@ function findFieldRefusal(
     return refusals.activityTypeNeeded;
   }
   if ((changed.includes("owner") || changed.includes("helpers")) && !actor.can.reassign) return refusals.reassign;
-  if (changed.includes("due") && before.due !== null && !actor.can.dates) return refusals.moveDue;
+  // A set due date moves to another day only through the date-change route, with a reason, dueOrig and a
+  // dueHist entry (F19, legacy dueChange). Clearing it is a plain change for `dates` holders (legacy `denied`).
+  if (changed.includes("due") && before.due !== null) {
+    if (!actor.can.dates) return refusals.moveDue;
+    if (wanted.due != null) return refusals.dueNeedsReason;
+  }
   const changesOutput = changed.includes("qty") || (changed.includes("actType") && before.actType !== null);
   if (before.status === "done" && !actor.can.approve && changesOutput) return refusals.approvedLocked;
   return null;
@@ -352,7 +367,7 @@ async function updateItemRow(
 
 // The columns a status change also sets (F4): Done records when and by whom ($2) it was approved;
 // Waiting marks the item blocked; leaving Waiting clears blocked, blockedSince and escalatedAt.
-function statusEffects(oldStatus: Item["status"], newStatus: ItemUpdate["status"]): string[] {
+export function statusEffects(oldStatus: Item["status"], newStatus: ItemUpdate["status"]): string[] {
   const effects: string[] = [];
   if (newStatus === "done") effects.push("done_at = now()", "approved_at = now()", "approved_by = $2");
   if (newStatus === "waiting") effects.push("blocked = true", "blocked_since = COALESCE(blocked_since, now())");
@@ -369,12 +384,24 @@ async function replaceHelpers(db: Db, itemId: number, helpers: number[]) {
   ]);
 }
 
+// The actions an item's history line can record. The review and date actions are slice 2b's.
+type HistoryAction =
+  | "created"
+  | "updated"
+  | "submitted"
+  | "approved"
+  | "sent_back"
+  | "date_changed"
+  | "date_change_requested"
+  | "date_request_approved"
+  | "date_request_declined";
+
 // Records one line of an item's history: who, what action, and for a change the field, old and new value.
-async function writeHistory(
+export async function writeHistory(
   db: Db,
   itemId: number,
   by: number,
-  action: "created" | "updated",
+  action: HistoryAction,
   field: string | null,
   oldValue: unknown,
   newValue: unknown,
@@ -410,27 +437,25 @@ async function notifyAboutChanges(
   }
 }
 
-// Tells the reviewers (active admins and ops, legacy `reviewers`) that work went to review (F4).
-// The artifact's text says "submitted for review" when a member's close was turned into a review,
-// and "sent for review" when the status was set to Review (legacy `submitReview`, `moveField`).
-async function notifyReviewers(db: Db, itemId: number, title: string, submittedForReview: boolean, from: number) {
+// Tells the reviewers (active admins and ops, legacy `reviewers`) about work sent to review (F4, F5)
+// or a request to move a date (F19), with the given text.
+export async function notifyReviewers(db: Db, itemId: number, text: string, from: number) {
   const reviewers = await db.query("SELECT id FROM team_members WHERE role IN ('admin', 'ops') AND active");
-  const verb = submittedForReview ? "submitted for review" : "sent for review";
-  await notify(db, reviewers.rows.map((row) => Number(row.id)), from, "review", itemId, `${verb}: ${title}`);
+  await notify(db, reviewers.rows.map((row) => Number(row.id)), from, "review", itemId, text);
 }
 
 // Finds the member ids mentioned in text, written `@{memberId}` (F52).
-function findMentionedMemberIds(text: string): number[] {
+export function findMentionedMemberIds(text: string): number[] {
   return [...text.matchAll(/@\{(\d{1,9})\}/g)].map((match) => Number(match[1]));
 }
 
 // Writes one notification about an item to each listed member, leaving out the sender and anyone who is
 // not an active team member, as the artifact's `notify` does. The text is cut to 600 characters like the artifact's.
-async function notify(
+export async function notify(
   db: Db,
   to: number[],
   from: number,
-  kind: "assigned" | "mention" | "review",
+  kind: "assigned" | "mention" | "review" | "comment",
   itemId: number,
   text: string,
 ) {
@@ -489,6 +514,8 @@ function toItem(row: Record<string, unknown>): Item {
     blockDept: row.block_dept,
     blockEta: row.block_eta,
     escalatedAt: toTimestamp(row.escalated_at),
+    dueReq: row.due_request === null ? null : withIsoTime(row.due_request as { at: string }),
+    dueHist: (row.due_history as { at: string }[]).map(withIsoTime),
     archived: row.archived,
     demo: row.demo,
     source: row.source,
@@ -503,4 +530,9 @@ function toItem(row: Record<string, unknown>): Item {
 // Turns a timestamp read from PostgreSQL into an ISO 8601 string, or null when it is not set.
 function toTimestamp(value: unknown): string | null {
   return value instanceof Date ? value.toISOString() : null;
+}
+
+// Turns the `at` of a due change or due request, read as JSON, into the same ISO 8601 form as every other timestamp.
+function withIsoTime<Entry extends { at: string }>(entry: Entry): Entry {
+  return { ...entry, at: new Date(entry.at).toISOString() };
 }

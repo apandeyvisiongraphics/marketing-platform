@@ -363,8 +363,9 @@ describe("PATCH /api/items/:id fields", () => {
     expect(response.json()).toEqual({ error: "Item not found." });
   });
 
-  // Setting a first due date is free; moving an existing one needs `dates` (409 with the artifact's toast).
-  it("refuses a member moving an existing due date with 409, but lets ops move it", async () => {
+  // Setting a first due date is free; moving or clearing a set one is refused for a member
+  // (409 with the artifact's toast), who must request a new date instead (F19).
+  it("sets a first due date, and refuses a member moving or clearing it with 409", async () => {
     const id = await createItemAs(team.member.user);
     const first = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { due: "2026-12-20" });
     expect(first.json().due).toBe("2026-12-20");
@@ -373,8 +374,43 @@ describe("PATCH /api/items/:id fields", () => {
     expect(moved.json()).toEqual({ error: "Due dates move by request. Open the card and request a new date." });
     const cleared = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { due: null });
     expect(cleared.statusCode).toBe(409);
-    const byOps = await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { due: "2026-12-30" });
-    expect(byOps.json().due).toBe("2026-12-30");
+    expect(cleared.json()).toEqual({ error: "Due dates move by request. Open the card and request a new date." });
+    expect(await readHistory(id)).toHaveLength(2);
+  });
+
+  // A `dates` holder may not move a set due date to another day here either: it needs a reason (F19),
+  // so the refusal sends them to Change date. The date and its history stay as they were.
+  it("refuses ops moving a set due date with 409", async () => {
+    const id = await createItemAs(team.ops.user, { ...taskBody, owner: team.ops.member, due: "2026-12-20" });
+    const response = await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { due: "2026-12-30" });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: "Changing a set date needs a reason. Use Change date in the card." });
+    expect((await requestAs(team.ops.user, "GET", `/api/items/${id}`)).json()).toMatchObject({ due: "2026-12-20", dueOrig: null, dueHist: [] });
+    expect(await readHistory(id)).toHaveLength(1);
+  });
+
+  // A `dates` holder may clear a set due date directly, as in the artifact: a normal history line,
+  // no reason, no due history, and the original due date untouched.
+  it("lets ops clear a set due date", async () => {
+    const id = await createItemAs(team.ops.user, { ...taskBody, owner: team.ops.member, due: "2026-12-20" });
+    const response = await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { due: null });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ due: null, dueOrig: null, dueHist: [] });
+    expect((await readHistory(id)).at(-1)).toEqual({
+      by: team.ops.member,
+      action: "updated",
+      field: "due",
+      old_value: "2026-12-20",
+      new_value: null,
+    });
+  });
+
+  // An approver may still set a due date on work that has none.
+  it("lets ops set a first due date", async () => {
+    const id = await createItemAs(team.ops.user, { ...taskBody, owner: team.member.member });
+    const response = await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { due: "2026-12-20" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ due: "2026-12-20", dueOrig: null });
   });
 });
 

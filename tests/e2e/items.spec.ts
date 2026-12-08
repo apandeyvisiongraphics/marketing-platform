@@ -272,7 +272,7 @@ test("Previous is disabled on the first row of the Work plan", async ({ page }) 
   await page.getByRole("link", { name: labels.workPlanLink }).click();
   await page.getByRole("row").filter({ has: page.getByRole("cell") }).first().click();
 
-  await expect(drawer(page).getByRole("button", { name: labels.previousButton })).toBeDisabled();
+  await expect(drawer(page).getByRole("button", { name: labels.previousButton, exact: true })).toBeDisabled();
 });
 
 test("Next opens the next row and updates the address", async ({ page, request }) => {
@@ -284,7 +284,7 @@ test("Next opens the next row and updates the address", async ({ page, request }
   await page.getByRole("link", { name: labels.workPlanLink }).click();
   await page.getByRole("row").filter({ hasText: firstTitle }).click();
 
-  await drawer(page).getByRole("button", { name: labels.nextButton }).click();
+  await drawer(page).getByRole("button", { name: labels.nextButton, exact: true }).click();
 
   await expect(drawer(page).getByLabel(labels.titleField)).toHaveValue(secondTitle);
   await expect(page).toHaveURL(new RegExp(`#item-${second.id}$`));
