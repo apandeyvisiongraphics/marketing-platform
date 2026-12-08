@@ -99,6 +99,7 @@ export function FilesSection({
   }
 
   // Downloads a file with the login and saves it under its name; a refusal shows as a toast.
+  // The temporary link is released a moment later, because releasing it at once cancels the save in some browsers.
   async function openFile(event: MouseEvent<HTMLAnchorElement>, file: Attachment) {
     event.preventDefault();
     try {
@@ -108,7 +109,7 @@ export function FilesSection({
       saveLink.href = objectUrl;
       saveLink.download = file.name ?? "file";
       saveLink.click();
-      URL.revokeObjectURL(objectUrl);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch (error) {
       showToast((error as Error).message);
     }
