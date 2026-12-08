@@ -51,6 +51,8 @@ const labels = {
   deleteDialog: "Delete this?",
   deleteButton: "Delete",
   approveButton: "Approve & close",
+  openButton: "Open",
+  recentlyReviewed: "Reviewed in the last 14 days",
   undoButton: "Undo",
 };
 
@@ -242,6 +244,38 @@ test.describe("Undo an approval on the Review queue (F48)", () => {
     const stored = await readItem(request, item.id);
     expect(stored.status).toBe("done");
     expect(stored.approvedAt).not.toBeNull();
+  });
+});
+
+test.describe("Undo on the Review queue page keeps the queue right (F48)", () => {
+  test("after Undo of an approval the item leaves Reviewed in the last 14 days and is waiting again", async ({ page, request }) => {
+    const item = await createTaskWaitingForReview(request, uniqueTitle("undo approve recent"));
+    await signInAs(page, manu.userName);
+    await openReviewQueue(page);
+    await approveFromQueue(page, item);
+    const recentlyReviewed = page.getByRole("region", { name: labels.recentlyReviewed });
+    await expect(recentlyReviewed).toContainText(item.title);
+
+    expect((await clickUndo(page, `Approved ${item.title}`, "PATCH", `/api/items/${item.id}`)).status()).toBe(200);
+
+    await expect(recentlyReviewed).not.toContainText(item.title);
+    await expect(page.getByRole("article", { name: item.title })).toBeVisible();
+  });
+
+  test("after Undo of a Delete made from the Review queue drawer the item is waiting again", async ({ page, request }) => {
+    const item = await createTaskWaitingForReview(request, uniqueTitle("undo delete queue"));
+    await signInAs(page, manu.userName);
+    await openReviewQueue(page);
+    await page.getByRole("article", { name: item.title }).getByRole("button", { name: labels.openButton }).click();
+    await drawer(page).getByRole("button", { name: labels.moreActions }).click();
+    await page.getByRole("menu").getByRole("menuitem", { name: labels.delete }).click();
+    const deleteButton = page.getByRole("dialog", { name: labels.deleteDialog }).getByRole("button", { name: labels.deleteButton, exact: true });
+    expect((await clickAndWaitForAnswer(page, deleteButton, "DELETE", `/api/items/${item.id}`)).status()).toBe(200);
+    await expect(page.getByRole("article", { name: item.title })).toHaveCount(0);
+
+    expect((await clickUndo(page, `Moved to trash: ${item.title}`, "POST", `/api/trash/items/${item.id}/restore`)).status()).toBe(200);
+
+    await expect(page.getByRole("article", { name: item.title })).toBeVisible();
   });
 });
 
