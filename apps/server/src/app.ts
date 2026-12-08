@@ -518,7 +518,7 @@ const maximumFileBytes = 20 * 1024 * 1024;
 
 // The caller of an item write. requireUser has already made sure they are a linked, active member.
 function toActor(me: Me): Actor {
-  return { memberId: me.memberId!, can: me.can };
+  return { memberId: me.memberId!, can: me.can, isAdmin: me.role === "admin" };
 }
 
 // Answers an item write: its result with the success status, or the refusal's status and message.
