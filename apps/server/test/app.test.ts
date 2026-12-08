@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
+import { createTestStorage } from "./test-storage";
 import type { Db, DbWithTransactions } from "../src/db";
 import { defaultAppSettings } from "../src/defaults";
+
+// The file storage of the app under test: a new empty temporary folder. These tests upload no files.
+const { storage: testStorage } = createTestStorage();
 
 // One fake user the fake database knows about.
 const asha = { id: 1, name: "Asha Admin", email: "asha@example.com" };
@@ -67,26 +71,26 @@ function createFakeDb(memberRow: Record<string, unknown> | null) {
 
 // Sends one request as user 1 to a fresh app built on the given fake database.
 function requestAsAsha(db: DbWithTransactions, url: string) {
-  return buildApp({ db, devAuth: true }).inject({ url, headers: { "x-dev-user-id": "1" } });
+  return buildApp({ db, devAuth: true, storage: testStorage }).inject({ url, headers: { "x-dev-user-id": "1" } });
 }
 
 describe("server", () => {
   // The health route must answer without any login.
   it("answers the health check", async () => {
-    const response = await buildApp({ db: createFakeDb(null).db, devAuth: true }).inject("/api/health");
+    const response = await buildApp({ db: createFakeDb(null).db, devAuth: true, storage: testStorage }).inject("/api/health");
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ status: "ok" });
   });
 
   // A protected route must refuse a caller who did not say who they are.
   it("refuses /api/me without a user header", async () => {
-    const response = await buildApp({ db: createFakeDb(null).db, devAuth: true }).inject("/api/me");
+    const response = await buildApp({ db: createFakeDb(null).db, devAuth: true, storage: testStorage }).inject("/api/me");
     expect(response.statusCode).toBe(401);
   });
 
   // A protected route must refuse a caller whose id is not in the database.
   it("refuses /api/me for an unknown user", async () => {
-    const response = await buildApp({ db: createFakeDb(null).db, devAuth: true }).inject({
+    const response = await buildApp({ db: createFakeDb(null).db, devAuth: true, storage: testStorage }).inject({
       url: "/api/me",
       headers: { "x-dev-user-id": "99" },
     });
@@ -95,7 +99,7 @@ describe("server", () => {
 
   // With dev login off, the dev header must not work and the dev user list must not exist.
   it("ignores dev login when it is switched off", async () => {
-    const app = buildApp({ db: createFakeDb(null).db, devAuth: false });
+    const app = buildApp({ db: createFakeDb(null).db, devAuth: false, storage: testStorage });
     const me = await app.inject({ url: "/api/me", headers: { "x-dev-user-id": "1" } });
     const users = await app.inject("/api/dev/users");
     expect(me.statusCode).toBe(401);
@@ -160,7 +164,7 @@ describe("GET /api/settings", () => {
 
   // Nobody signed in still gets 401, not 403.
   it("refuses a caller who is not signed in", async () => {
-    const response = await buildApp({ db: createFakeDb(null).db, devAuth: true }).inject("/api/settings");
+    const response = await buildApp({ db: createFakeDb(null).db, devAuth: true, storage: testStorage }).inject("/api/settings");
     expect(response.statusCode).toBe(401);
   });
 });

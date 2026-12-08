@@ -1,8 +1,12 @@
 import type pg from "pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
+import { createTestStorage } from "./test-storage";
 import { createPool, type Db, type DbWithTransactions } from "../src/db";
 import { defaultAppSettings } from "../src/defaults";
+
+// The file storage of the app under test: a new empty temporary folder. These tests upload no files.
+const { storage: testStorage } = createTestStorage();
 
 // These tests need the local PostgreSQL with the migrations applied (`pnpm migrate`), like items.test.ts.
 // Each test runs in a transaction that is rolled back, so the local data is not changed.
@@ -67,7 +71,7 @@ function requestAs(
   payload?: object,
   database = db,
 ) {
-  return buildApp({ db: database, devAuth: true }).inject({ method, url, payload, headers: { "x-dev-user-id": String(userId) } });
+  return buildApp({ db: database, devAuth: true, storage: testStorage }).inject({ method, url, payload, headers: { "x-dev-user-id": String(userId) } });
 }
 
 // Creates an item as the given login and returns it as the API answered.

@@ -2,6 +2,7 @@ import Fastify from "fastify";
 import type { FastifyReply } from "fastify";
 import {
   ApproveReviewSchema,
+  AttachmentUpdateSchema,
   DateChangeSchema,
   DateRequestApproveSchema,
   DateRequestDeclineSchema,
@@ -10,6 +11,7 @@ import {
   ItemListQuerySchema,
   ItemUpdateSchema,
   LegacyLookupParamsSchema,
+  LinkCreateSchema,
   MemberListQuerySchema,
   MemberUpdateSchema,
   MilestoneCreateSchema,
@@ -24,6 +26,8 @@ import {
 } from "@platform/shared";
 import type { DbWithTransactions } from "./db";
 import { requireAdmin, requirePermission, requireSignedIn, requireUser } from "./auth";
+import type { FileStorage } from "./file-storage";
+import { addLink, findDownloadableFile, updateAttachment } from "./item-attachments";
 import { approveDateRequest, changeItemDate, declineDateRequest } from "./item-dates";
 import { readItemHistoryFeed } from "./item-history";
 import { addMilestones, updateMilestone } from "./item-milestones";
@@ -46,7 +50,8 @@ import { listUsers } from "./users";
 
 // Builds the web server with all its routes. It does not start listening,
 // so tests can call it directly and the real start-up lives in index.ts.
-export function buildApp(options: { db: DbWithTransactions; devAuth: boolean }) {
+// Uploaded files are kept in the given storage (Q14).
+export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; storage: FileStorage }) {
   const app = Fastify({ logger: process.env.NODE_ENV !== "test" });
 
   // Health check: answers "ok" so we know the server is up.
@@ -374,6 +379,62 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean }) 
     },
   );
 
+  // Adds a link to an item (F25), under the owner rule. Only http and https links are accepted.
+  app.post<{ Params: { id: string } }>(
+    "/api/items/:id/links",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const body = LinkCreateSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await addLink(options.db, id, body.data, toActor(request.me!)), 201);
+    },
+  );
+
+  // Removes or restores a link or file (F25), under the owner rule of its item.
+  app.patch<{ Params: { attachmentId: string } }>(
+    "/api/attachments/:attachmentId",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const attachmentId = readRecordId(request.params.attachmentId);
+      if (attachmentId === null) {
+        return reply.code(400).send({ error: "The attachment id must be a whole number." });
+      }
+      const body = AttachmentUpdateSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await updateAttachment(options.db, attachmentId, body.data.deleted, toActor(request.me!)), 200);
+    },
+  );
+
+  // Sends an uploaded file to any linked member (Q14: every member sees every item). It always downloads,
+  // with the stored content type and nosniff, so an uploaded web page can never run inside the app.
+  app.get<{ Params: { attachmentId: string } }>(
+    "/api/files/:attachmentId",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const attachmentId = readRecordId(request.params.attachmentId);
+      if (attachmentId === null) {
+        return reply.code(400).send({ error: "The file id must be a whole number." });
+      }
+      const file = await findDownloadableFile(options.db, attachmentId);
+      if (!file) {
+        return reply.code(404).send({ error: "File not found." });
+      }
+      return reply
+        .header("Content-Type", file.type)
+        .header("Content-Disposition", describeDownload(file.name))
+        .header("X-Content-Type-Options", "nosniff")
+        .send(options.storage.open(file.storageKey));
+    },
+  );
+
   // Lists the history written since a moment, newest first, optionally by one member. Only items have
   // history text yet. The review queue's "Reviewed in the last 14 days" reads the approved and sent_back lines.
   app.get("/api/history", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
@@ -423,6 +484,13 @@ function sendItemResult<Result extends object>(reply: FastifyReply, result: Resu
 // Reads a record id from the URL. Returns null unless it is a positive whole number PostgreSQL can store.
 function readRecordId(text: string): number | null {
   return /^[1-9]\d{0,8}$/.test(text) ? Number(text) : null;
+}
+
+// The Content-Disposition header that makes the browser save a file under its name: a plain ASCII name
+// for old browsers (other characters become "_") and the exact name, percent-encoded, for the rest.
+function describeDownload(name: string): string {
+  const plainName = name.replace(/[^A-Za-z0-9 ._-]/g, "_");
+  return `attachment; filename="${plainName}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
 // Turns the problems a Zod schema found into one short message for a 400 answer.

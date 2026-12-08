@@ -1,8 +1,12 @@
 import type pg from "pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
+import { createTestStorage } from "./test-storage";
 import { createPool, type Db, type DbWithTransactions } from "../src/db";
 import { defaultAppSettings } from "../src/defaults";
+
+// The file storage of the app under test: a new empty temporary folder. These tests upload no files.
+const { storage: testStorage } = createTestStorage();
 
 // These tests need the local PostgreSQL with the migrations applied (`pnpm migrate`), like items.test.ts.
 // Each test runs in a transaction that is rolled back, so the local data is not changed.
@@ -61,7 +65,7 @@ async function addPerson(name: string, role: string, active = true) {
 
 // Sends one request as the given login to a fresh app on the given database (the test database by default).
 function requestAs(userId: number, method: "GET" | "POST", url: string, payload?: object, database = db) {
-  return buildApp({ db: database, devAuth: true }).inject({ method, url, payload, headers: { "x-dev-user-id": String(userId) } });
+  return buildApp({ db: database, devAuth: true, storage: testStorage }).inject({ method, url, payload, headers: { "x-dev-user-id": String(userId) } });
 }
 
 // Creates an item as the given login and returns its id.
@@ -160,7 +164,7 @@ describe("POST /api/items/:id/submit-review", () => {
   // Work that was waiting is no longer blocked once it goes to review (F4).
   it("clears blocked when work leaves Waiting", async () => {
     const id = await createItemAs(team.member.user);
-    await buildApp({ db, devAuth: true }).inject({
+    await buildApp({ db, devAuth: true, storage: testStorage }).inject({
       method: "PATCH",
       url: `/api/items/${id}`,
       payload: { status: "waiting" },

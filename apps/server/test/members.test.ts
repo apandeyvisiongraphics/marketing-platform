@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
+import { createTestStorage } from "./test-storage";
 import type { DbWithTransactions } from "../src/db";
 import { createFakeTeamDb, devUsers } from "./fake-team-db";
 
+// The file storage of the app under test: a new empty temporary folder. These tests upload no files.
+const { storage: testStorage } = createTestStorage();
+
 // Sends one request as the given dev user to a fresh app built on the given fake database.
 function requestAs(db: DbWithTransactions, userId: number, method: "GET" | "PATCH", url: string, payload?: object) {
-  return buildApp({ db, devAuth: true }).inject({ method, url, payload, headers: { "x-dev-user-id": String(userId) } });
+  return buildApp({ db, devAuth: true, storage: testStorage }).inject({ method, url, payload, headers: { "x-dev-user-id": String(userId) } });
 }
 
 // Asha, the admin, changes member 2 (Manu) with the given body.
@@ -201,7 +205,7 @@ describe("PATCH /api/members/:id as someone else", () => {
 
   // Nobody signed in gets 401 before anything else is checked.
   it("refuses a caller who is not signed in with 401", async () => {
-    const response = await buildApp({ db: createFakeTeamDb().db, devAuth: true }).inject({
+    const response = await buildApp({ db: createFakeTeamDb().db, devAuth: true, storage: testStorage }).inject({
       method: "PATCH",
       url: "/api/members/2",
       payload: { active: false },
