@@ -5,7 +5,7 @@ import { CreateItemModal } from "./CreateItemModal";
 import { FilterBar } from "./FilterBar";
 import { ItemDrawer } from "./ItemDrawer";
 import { emptyFilters, isListed, passesFilters, type ItemFilters } from "./itemFilters";
-import { ItemListTable } from "./ItemListTable";
+import { ItemListTable, sortListItems } from "./ItemListTable";
 import { PageHeader } from "./PageHeader";
 import { Toast, type ToastMessage } from "./Toast";
 import { readTextPref } from "./usePrefs";
@@ -152,6 +152,7 @@ export function ItemListPage({
   const listed = isReady
     ? brandItems.filter((item) => isListed(item, isProjects, filters.showDone) && passesFilters(item, filters, me.memberId!, members, settings))
     : [];
+  const sortedListed = isReady ? sortListItems(listed, isProjects, members, settings, sortKey, sortDirection) : [];
   const initiativeCodes = [...new Set(brandItems.flatMap((item) => (item.initId ? [item.initId] : [])))].sort();
   return (
     <section>
@@ -207,7 +208,7 @@ export function ItemListPage({
             />
           </div>
           <ItemListTable
-            items={listed}
+            items={sortedListed}
             isProjects={isProjects}
             members={members}
             settings={settings}
@@ -239,7 +240,7 @@ export function ItemListPage({
           members={members}
           settings={settings}
           itemId={openItemId}
-          stepItemIds={listed.map((item) => item.id)}
+          stepItemIds={sortedListed.map((item) => item.id)}
           onOpenItem={onOpenItem}
           onClose={onCloseItem}
           onSaved={showSavedItem}

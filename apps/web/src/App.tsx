@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Item, ListValue, Me, Prefs, Settings, User } from "@platform/shared";
 import { fetchDevUsers, fetchItems, fetchMe, fetchSettings, findItemIdByLegacyId } from "./api";
 import { CheckinPage } from "./CheckinPage";
+import { listOptions } from "./options";
 import { ItemListPage } from "./ItemListPage";
 import { PageHeader } from "./PageHeader";
 import { ReviewQueuePage } from "./ReviewQueuePage";
@@ -18,7 +19,7 @@ const menuItemsRefreshMilliseconds = 15_000;
 const workPlanPage = findOpenPage("work-plan")!;
 
 // The pages the top-bar brand does not filter, which say so while a brand is chosen (legacy gBar, line 3905).
-const everyBrandPageIds = ["check-in", "perms"];
+const everyBrandPageIds = ["check-in", "inbox", "setup", "perms"];
 
 // Reads the address after "#", for example "work-plan", "item-12" or "item-it-abc".
 // A malformed address such as "#%E0" cannot be decoded, so it is read as empty: an unknown address.
@@ -218,13 +219,7 @@ export function App() {
             Brand
             <select aria-label="Brand shown across the app" value={brand} onChange={(event) => setPref("gBrand", event.target.value)}>
               <option value="">All brands</option>
-              {brands
-                .filter((value) => !value.hidden)
-                .map((value) => (
-                  <option key={value.id} value={value.id}>
-                    {value.name}
-                  </option>
-                ))}
+              {listOptions(brands, brand)}
             </select>
           </label>
           {brand && (

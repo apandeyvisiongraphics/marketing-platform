@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import type { Prefs } from "@platform/shared";
 import { fetchPrefs, savePrefs } from "./api";
 
-// The shortest time between two saves of the preferences, like the legacy setP (line 1462).
+// How long the preferences wait after the last change before they are saved, like the legacy setP (line 1462).
 const saveDelayMilliseconds = 1500;
 
-// Loads the signed-in person's preferences once and keeps one copy. A change updates the copy at once and the whole
-// object is saved at most once every 1.5 seconds. When the load fails the copy starts empty and is never saved,
+// Loads the signed-in person's preferences once and keeps one copy. A change updates the copy at once and restarts
+// a 1.5 second timer; when it ends the newest whole object is saved. When the load fails the copy starts empty and is never saved,
 // so the saved preferences are not wiped. A pending save is sent when the person changes.
 export function usePrefs(userId: number | null) {
   const [prefs, setPrefs] = useState<Prefs["prefs"] | null>(null);
@@ -52,11 +52,12 @@ export function usePrefs(userId: number | null) {
       .catch((error: Error) => setPrefsError(error.message));
   }
 
-  // Changes one preference and plans a save of the whole object, unless one is already planned.
+  // Changes one preference and restarts the timer that saves the whole object.
   function setPref(key: string, value: unknown) {
     latestPrefs.current = { ...latestPrefs.current, [key]: value };
     setPrefs(latestPrefs.current);
-    if (!canSave.current || userId === null || saveTimer.current !== null) return;
+    if (!canSave.current || userId === null) return;
+    if (saveTimer.current !== null) clearTimeout(saveTimer.current);
     const savingUserId = userId;
     saveTimer.current = setTimeout(() => saveLatestPrefs(savingUserId), saveDelayMilliseconds);
   }

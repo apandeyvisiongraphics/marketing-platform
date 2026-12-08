@@ -132,8 +132,22 @@ function buildColumns(members: Member[], settings: Settings): Record<string, Lis
 const workPlanColumnKeys = ["title", "kind", "owner", "status", "when", "health", "type", "brand", "goal"];
 const projectColumnKeys = ["title", "owner", "status", "health", "start", "when", "next", "prog", "type", "brand", "goal"];
 
+// Sorts the List rows by the chosen column and direction, so the table and the drawer's ‹ › step through the same order.
+// An unknown column keeps the given order.
+export function sortListItems(items: Item[], isProjects: boolean, members: Member[], settings: Settings, sortKey: string, sortDirection: string): Item[] {
+  const columnKeys = isProjects ? projectColumnKeys : workPlanColumnKeys;
+  if (!columnKeys.includes(sortKey)) return items;
+  const sortColumn = buildColumns(members, settings)[sortKey];
+  const directionSign = sortDirection === "desc" ? -1 : 1;
+  return [...items].sort((a, b) => {
+    const first = sortColumn.sortValue(a);
+    const second = sortColumn.sortValue(b);
+    return (first < second ? -1 : first > second ? 1 : 0) * directionSign;
+  });
+}
+
 // The legacy List view (legacy listView, lines 2606-2616): a click on a header sorts by it ascending, a second click
-// descending, with ↑ or ↓ beside the sorted header. A click on a row opens the item.
+// descending, with ↑ or ↓ beside the sorted header. A click on a row opens the item. The rows arrive already sorted.
 export function ItemListTable({
   items,
   isProjects,
@@ -155,15 +169,6 @@ export function ItemListTable({
 }) {
   const allColumns = buildColumns(members, settings);
   const columns = (isProjects ? projectColumnKeys : workPlanColumnKeys).map((key) => allColumns[key]);
-  const sortColumn = columns.find((column) => column.key === sortKey);
-  const directionSign = sortDirection === "desc" ? -1 : 1;
-  const rows = sortColumn
-    ? [...items].sort((a, b) => {
-        const first = sortColumn.sortValue(a);
-        const second = sortColumn.sortValue(b);
-        return (first < second ? -1 : first > second ? 1 : 0) * directionSign;
-      })
-    : items;
   return (
     <div className="table-frame">
       <table className="item-table">
@@ -180,7 +185,7 @@ export function ItemListTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((item) => (
+          {items.map((item) => (
             <tr key={item.id} onClick={() => onOpenItem(item.id)}>
               {columns.map((column) => (
                 <td key={column.key} className={column.key === "title" ? "item-title" : undefined}>
@@ -189,7 +194,7 @@ export function ItemListTable({
               ))}
             </tr>
           ))}
-          {rows.length === 0 && (
+          {items.length === 0 && (
             <tr>
               <td colSpan={columns.length} className="muted table-empty">
                 Nothing matches these filters.
