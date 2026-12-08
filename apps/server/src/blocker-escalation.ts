@@ -69,8 +69,8 @@ export function scheduleBlockerEscalation(db: DbWithTransactions, log: { error: 
       const now = new Date();
       const today = toIndiaTime(now).day;
       if (lastRunDay === today || !hasRunTimeCome(await readEscalationSchedule(db), now)) return;
-      lastRunDay = today;
       await escalateBlockers(db);
+      lastRunDay = today;
     } catch (error) {
       log.error(error);
     }
