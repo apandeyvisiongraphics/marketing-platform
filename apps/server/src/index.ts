@@ -19,7 +19,7 @@ async function main() {
   const app = buildApp({ db, devAuth: process.env.DEV_AUTH === "true", storage });
   await app.listen({ port: Number(process.env.PORT ?? 3001), host: "0.0.0.0" });
   scheduleDailyJob(db, "escalation", () => escalateBlockers(db), app.log);
-  scheduleDailyJob(db, "trashPurge", () => purgeTrash(db, storage), app.log);
+  scheduleDailyJob(db, "trashPurge", () => purgeTrash(db, storage, app.log), app.log);
 }
 
 main();

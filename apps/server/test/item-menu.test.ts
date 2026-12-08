@@ -127,6 +127,12 @@ async function notifyMember(itemId: number) {
   );
 }
 
+// A logger that keeps what the purge reports, so a test can check which files it could not remove.
+function createRecordingLog() {
+  const errors: object[] = [];
+  return { errors, error: (details: object) => errors.push(details) };
+}
+
 // Opens the test transaction and adds the default settings, the list values used here, and the team.
 beforeEach(async () => {
   client = await pool.connect();
@@ -570,7 +576,8 @@ describe("trash purge job", () => {
     await setDeletedDaysAgo(id, 31);
     await setDeletedDaysAgo(recent, 29);
 
-    const purged = await purgeTrash(db, storage);
+    const log = createRecordingLog();
+    const purged = await purgeTrash(db, storage, log);
     expect(purged).toContain(id);
     expect(purged).not.toContain(recent);
     expect(await countRows("items", "id", [id])).toBe(0);
@@ -593,7 +600,31 @@ describe("trash purge job", () => {
     expect((await requestAs(team.ops.user, "GET", `/api/items/${recent}`)).statusCode).toBe(404);
     expect(await countRows("items", "id", [recent])).toBe(1);
 
-    expect(await purgeTrash(db, storage)).toEqual([]);
+    expect(await purgeTrash(db, storage, log)).toEqual([]);
     expect(existsSync(join(storageFolder, sharedFile.storageKey))).toBe(true);
+    expect(log.errors).toEqual([]);
+  });
+
+  // A stored file that cannot be removed is logged with its key, and the other files are still removed.
+  it("keeps removing files after one removal fails", async () => {
+    const id = await createOwnTask("Old flyers");
+    const files = [await storeFile(id, "a.txt", "a"), await storeFile(id, "b.txt", "b"), await storeFile(id, "c.txt", "c")];
+    await deleteAsOps(id);
+    await setDeletedDaysAgo(id, 31);
+    const failing = files[1].storageKey;
+    const failure = new Error("disk busy");
+    const flakyStorage = {
+      ...storage,
+      // Refuses to remove one file, and removes the others as the real storage does.
+      remove: (key: string) => (key === failing ? Promise.reject(failure) : storage.remove(key)),
+    };
+    const log = createRecordingLog();
+
+    expect(await purgeTrash(db, flakyStorage, log)).toContain(id);
+    expect(log.errors).toEqual([{ err: failure, storageKey: failing }]);
+    expect(existsSync(join(storageFolder, files[0].storageKey))).toBe(false);
+    expect(existsSync(join(storageFolder, files[1].storageKey))).toBe(true);
+    expect(existsSync(join(storageFolder, files[2].storageKey))).toBe(false);
+    expect(await countRows("items", "id", [id])).toBe(0);
   });
 });
