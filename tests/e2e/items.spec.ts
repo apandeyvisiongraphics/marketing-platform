@@ -164,6 +164,27 @@ async function readItem(request: APIRequestContext, id: number) {
   return (await response.json()) as { title: string; status: string; priority: string; desc: string };
 }
 
+// Opens the Work plan and switches it to the List view, as a user would; the Work plan opens on Kanban (legacy L:2670).
+async function openWorkPlanList(page: Page) {
+  await page.getByRole("link", { name: labels.workPlanLink }).click();
+  await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List", exact: true }).click();
+}
+
+// The view choices each test may save for Asha and Mira, put back afterwards. The page closes first, so a save
+// still waiting in it is dropped.
+let savedPrefs: { headers: Record<string, string>; prefs: unknown }[] = [];
+test.beforeEach(async ({ request }) => {
+  savedPrefs = [];
+  for (const user of [asha, mira]) {
+    const headers = await headersFor(request, user.userName);
+    savedPrefs.push({ headers, prefs: (await (await request.get("/api/me/prefs", { headers })).json()).prefs });
+  }
+});
+test.afterEach(async ({ page, request }) => {
+  await page.close();
+  for (const saved of savedPrefs) await request.put("/api/me/prefs", { headers: saved.headers, data: { prefs: saved.prefs } });
+});
+
 // The item drawer.
 function drawer(page: Page) {
   return page.getByRole("dialog", { name: labels.drawer });
@@ -188,7 +209,7 @@ test("an admin creates a task from the Work plan and its drawer opens", async ({
   const title = uniqueTitle("created task");
   await signInAs(page, asha.userName);
   await page.getByRole("link", { name: labels.workPlanLink }).click();
-  await page.getByRole("button", { name: labels.newTaskButton }).click();
+  await page.getByRole("button", { name: labels.newTaskButton, exact: true }).click();
 
   const dialog = page.getByRole("dialog", { name: labels.createDialog });
   await dialog.getByLabel(labels.titleField).fill(title);
@@ -204,7 +225,7 @@ test("the Work plan list has Title, Owner, Status and Due columns and shows an i
   const title = uniqueTitle("listed task");
   await createOwnTask(request, asha.userName, asha.memberName, title);
   await signInAs(page, asha.userName);
-  await page.getByRole("link", { name: labels.workPlanLink }).click();
+  await openWorkPlanList(page);
 
   for (const column of ["Title", "Owner", "Status", "Due"]) {
     await expect(page.getByRole("columnheader", { name: column })).toBeVisible();
@@ -217,7 +238,7 @@ test("clicking a Work plan row opens that item's drawer", async ({ page, request
   const title = uniqueTitle("row click");
   const item = await createOwnTask(request, asha.userName, asha.memberName, title);
   await signInAs(page, asha.userName);
-  await page.getByRole("link", { name: labels.workPlanLink }).click();
+  await openWorkPlanList(page);
   await page.getByRole("row").filter({ hasText: title }).click();
 
   await expect(drawer(page).getByLabel(labels.titleField)).toHaveValue(title);
@@ -249,7 +270,7 @@ test("the create form refuses a missing title, goal and activity type in that or
   const title = uniqueTitle("refused create");
   await signInAs(page, asha.userName);
   await page.getByRole("link", { name: labels.workPlanLink }).click();
-  await page.getByRole("button", { name: labels.newTaskButton }).click();
+  await page.getByRole("button", { name: labels.newTaskButton, exact: true }).click();
   const dialog = page.getByRole("dialog", { name: labels.createDialog });
   const create = dialog.getByRole("button", { name: labels.createButton });
 
@@ -269,7 +290,7 @@ test("the create form refuses a missing title, goal and activity type in that or
 
 test("Previous is disabled on the first row of the Work plan", async ({ page }) => {
   await signInAs(page, asha.userName);
-  await page.getByRole("link", { name: labels.workPlanLink }).click();
+  await openWorkPlanList(page);
   await page.getByRole("row").filter({ has: page.getByRole("cell") }).first().click();
 
   await expect(drawer(page).getByRole("button", { name: labels.previousButton, exact: true })).toBeDisabled();
@@ -281,7 +302,7 @@ test("Next opens the next row and updates the address", async ({ page, request }
   await createOwnTask(request, asha.userName, asha.memberName, firstTitle);
   const second = await createOwnTask(request, asha.userName, asha.memberName, secondTitle);
   await signInAs(page, asha.userName);
-  await page.getByRole("link", { name: labels.workPlanLink }).click();
+  await openWorkPlanList(page);
   await page.getByRole("row").filter({ hasText: firstTitle }).click();
 
   await drawer(page).getByRole("button", { name: labels.nextButton, exact: true }).click();
