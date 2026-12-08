@@ -128,6 +128,16 @@ export async function deleteItem(userId: number, itemId: number): Promise<OkResu
   return readResponse(response);
 }
 
+// Takes a deleted item back out of the trash (F28, the Undo of Delete, F48). The server needs the `delete` permission.
+export async function restoreDeletedItem(userId: number, itemId: number): Promise<OkResult> {
+  const response = await fetch(`/api/trash/items/${itemId}/restore`, {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  return readResponse(response);
+}
+
 // Sends a JSON body to an item action route (duplicate, review and date changes) and reads the answer.
 async function postItemAction<Body>(userId: number, itemId: number, action: string, body: object): Promise<Body> {
   const response = await fetch(`/api/items/${itemId}/${action}`, {

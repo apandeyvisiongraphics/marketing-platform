@@ -13,6 +13,16 @@ export const statusLabels: Record<Item["status"], string> = {
   dropped: "Dropped",
 };
 
+// The content stages and their legacy labels, in the legacy order (legacy CSTAGE, line 3404).
+export const contentStageLabels: Record<NonNullable<Item["cstage"]>, string> = {
+  planned: "Planned",
+  inprogress: "In progress",
+  submitted: "Submitted",
+  revise: "Revision required",
+  approved: "Approved",
+  published: "Published",
+};
+
 export const priorityLabels: Record<Item["priority"], string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" };
 
 export const cadenceLabels: Record<NonNullable<Item["cadence"]>, string> = {

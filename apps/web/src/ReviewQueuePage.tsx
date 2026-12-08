@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { HistoryFeedEntry, Item, ItemDetail, Me, Member, Settings } from "@platform/shared";
-import { approveItem, fetchHistorySince, fetchItems, fetchMembers, fetchSettings, sendItemBack } from "./api";
+import { approveItem, fetchHistorySince, fetchItems, fetchMembers, fetchSettings, sendItemBack, updateItem } from "./api";
 import { formatMoment, isOverdue } from "./dates";
 import { ItemDrawer } from "./ItemDrawer";
 import { PageHeader } from "./PageHeader";
@@ -116,11 +116,14 @@ export function ReviewQueuePage({
     };
   }, [userId, reloadCount]);
 
-  // Puts an item the drawer saved into the list, so the queue shows it at once.
+  // Puts an item the drawer saved, or took back out of the trash, into the list, so the queue shows it at once.
   // A load already on its way was asked for before this save, so its answer is ignored.
   function showSavedItem(saved: Item) {
     newestLoad.current++;
-    setItems((current) => (current ?? []).map((item) => (item.id === saved.id ? saved : item)));
+    setItems((current) => {
+      const list = current ?? [];
+      return list.some((item) => item.id === saved.id) ? list.map((item) => (item.id === saved.id ? saved : item)) : [...list, saved];
+    });
   }
 
   // Takes an item the drawer moved to the trash out of the queue and closes the drawer.
@@ -136,18 +139,35 @@ export function ReviewQueuePage({
     setToast({ message, undo });
   }
 
-  // Runs a review from a card. Once saved it shows the legacy toast and loads the queue and history again;
-  // a refusal shows the server's message.
-  async function reviewFromCard(review: () => Promise<ItemDetail>, successMessage: string): Promise<boolean> {
+  // Runs a review from a card. Once saved it shows the item and loads the queue and history again, and resolves to the
+  // server's answer; a refusal shows the server's message and resolves to null.
+  async function reviewFromCard(review: () => Promise<ItemDetail>): Promise<ItemDetail | null> {
     try {
-      showSavedItem(await review());
-      showToast(successMessage);
+      const saved = await review();
+      showSavedItem(saved);
       setReloadCount((count) => count + 1);
-      return true;
+      return saved;
     } catch (error) {
       showToast((error as Error).message);
-      return false;
+      return null;
     }
+  }
+
+  // Approves from a card with the legacy toast "Approved <title>" (legacy ACT.rvok, line 2962). Its Undo takes the work
+  // back to review, sending the answer's updatedAt so the server refuses it when someone changed the item since (F48, Q44).
+  async function approveFromCard(item: Item, note: string): Promise<boolean> {
+    const saved = await reviewFromCard(() => approveItem(userId, item.id, note));
+    if (!saved) return false;
+    showToast(`Approved ${item.title}`, () => reviewFromCard(() => updateItem(userId, item.id, { status: "review", expectedUpdatedAt: saved.updatedAt })));
+    return true;
+  }
+
+  // Sends work back from a card with the legacy toast "Sent back to <owner>".
+  async function sendBackFromCard(item: Item, note: string): Promise<boolean> {
+    const saved = await reviewFromCard(() => sendItemBack(userId, item.id, note));
+    if (!saved) return false;
+    showToast(`Sent back to ${findName(item.owner, "no one")}`);
+    return true;
   }
 
   // Finds a member's full name, or the given fallback like the legacy mname().
@@ -192,10 +212,8 @@ export function ReviewQueuePage({
                   members={members}
                   settings={settings}
                   onOpen={() => onOpenItem(item.id)}
-                  onApprove={(note) => reviewFromCard(() => approveItem(userId, item.id, note), `Approved ${item.title}`)}
-                  onSendBack={(note) =>
-                    reviewFromCard(() => sendItemBack(userId, item.id, note), `Sent back to ${findName(item.owner, "no one")}`)
-                  }
+                  onApprove={(note) => approveFromCard(item, note)}
+                  onSendBack={(note) => sendBackFromCard(item, note)}
                   showToast={showToast}
                 />
               ))

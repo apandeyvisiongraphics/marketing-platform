@@ -14,6 +14,7 @@ import {
   reorderSubtasks,
   sendItemBack,
   submitItemForReview,
+  restoreDeletedItem,
   updateAttachment,
   updateItem,
   updateMilestone,
@@ -29,7 +30,7 @@ import { DeclineDateModal } from "./DeclineDateModal";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
 import { DueChangesSection } from "./DueChangesSection";
 import { FilesSection } from "./FilesSection";
-import { adHocGoalLabel, cadenceLabels, kindLabels, priorityLabels, statusLabels } from "./itemLabels";
+import { adHocGoalLabel, cadenceLabels, contentStageLabels, kindLabels, priorityLabels, statusLabels } from "./itemLabels";
 import { MilestonesSection } from "./MilestonesSection";
 import { activityTypeOptions, listOptions, memberOptions, readCode } from "./options";
 import { ReviewSection } from "./ReviewSection";
@@ -219,6 +220,34 @@ export function ItemDrawer({
     return wasSaved;
   }
 
+  // Queues one write and resolves to the server's answer, or null when it was refused. An Undo sends the answer's
+  // updatedAt as expectedUpdatedAt, so the server refuses it when someone changed the item since (F48, Q44).
+  async function queueWriteForAnswer(write: () => Promise<ItemDetail>): Promise<ItemDetail | null> {
+    const answer: { item: ItemDetail | null } = { item: null };
+    await queueWrite(async () => (answer.item = await write()));
+    return answer.item;
+  }
+
+  // Changes the status from the Status buttons and offers Undo in the legacy toast (legacy moveField, line 1577).
+  // When the server turned a member's Done into "submit for review", there is nothing to undo, as in legacy.
+  async function changeStatus(item: Item, status: Item["status"]) {
+    const saved = await queueWriteForAnswer(() => updateItem(userId, itemId, { status }));
+    if (!saved || saved.status !== status) return;
+    showToast(`${item.title} · Status: ${statusLabels[item.status]} → ${statusLabels[status]}`, () =>
+      save({ status: item.status, expectedUpdatedAt: saved.updatedAt }),
+    );
+  }
+
+  // Changes the content stage from its buttons and offers Undo in the legacy toast (legacy moveField, line 1577).
+  // No stage shows as "Planned", like legacy.
+  async function changeContentStage(item: Item, stage: NonNullable<Item["cstage"]>) {
+    const saved = await queueWriteForAnswer(() => updateItem(userId, itemId, { cstage: stage }));
+    if (!saved) return;
+    showToast(`${item.title} · Content stage: ${contentStageLabels[item.cstage ?? "planned"]} → ${contentStageLabels[stage]}`, () =>
+      save({ cstage: item.cstage, expectedUpdatedAt: saved.updatedAt }),
+    );
+  }
+
   // Queues a sub-task, milestone, link or file write, then reloads the item: those routes answer with the changed
   // child rows only, and the reload also brings the new history and, after a template, the work type.
   function saveChild(write: () => Promise<unknown>): Promise<boolean> {
@@ -335,12 +364,14 @@ export function ItemDrawer({
     }
   }
 
-  // Archives the item or restores it from the archive with the legacy toast (F28, legacy ACT.archive). The drawer stays
-  // open; the list leaves archived work out. The toast has no Undo, because an Undo must be guarded (F48).
-  function toggleArchive(item: Item) {
+  // Archives the item or restores it from the archive with the legacy toast and its Undo (F28, F48, legacy ACT.archive).
+  // The drawer stays open; the list leaves archived work out, and an undone archive puts the item back in the list.
+  async function toggleArchive(item: Item) {
     setMenuOpen(false);
     const archived = !item.archived;
-    runAction(() => updateItem(userId, itemId, { archived }), `${archived ? "Archived" : "Restored"} ${item.title}`);
+    const saved = await queueWriteForAnswer(() => updateItem(userId, itemId, { archived }));
+    if (!saved) return;
+    showToast(`${archived ? "Archived" : "Restored"} ${item.title}`, () => save({ archived: !archived, expectedUpdatedAt: saved.updatedAt }));
   }
 
   // Opens the "Delete this?" confirm box from the menu (legacy ACT.del).
@@ -349,16 +380,27 @@ export function ItemDrawer({
     setDeleteConfirmOpen(true);
   }
 
-  // Moves the item to the trash once the saves on their way are done (F28, legacy trashRec): the legacy toast shows,
-  // without Undo because an Undo must be guarded (F48), and the drawer closes and the item leaves the list.
-  // A refusal shows the server's message.
+  // Moves the item to the trash once the saves on their way are done (F28, legacy trashRec): the legacy toast shows
+  // with Undo, and the drawer closes and the item leaves the list. A refusal shows the server's message.
   async function moveToTrash(item: Item) {
     setDeleteConfirmOpen(false);
     await saveQueue.current;
     try {
       await deleteItem(userId, itemId);
-      showToast(`Moved to trash: ${item.title}`);
+      showToast(`Moved to trash: ${item.title}`, () => restoreFromTrash(item));
       onDeleted(itemId);
+    } catch (error) {
+      showToast((error as Error).message);
+    }
+  }
+
+  // Undoes a Delete (F48, legacy restoreTrash): takes the item out of the trash with the legacy toast "Restored <title>",
+  // which has no Undo, then puts the item back in the list. A refusal shows the server's message.
+  async function restoreFromTrash(item: Item) {
+    try {
+      await restoreDeletedItem(userId, itemId);
+      showToast(`Restored ${item.title}`);
+      onSaved(await fetchItem(userId, itemId));
     } catch (error) {
       showToast((error as Error).message);
     }
@@ -574,7 +616,7 @@ export function ItemDrawer({
                         aria-pressed={item.status === status}
                         disabled={locked}
                         title={locked ? (canEdit ? approverHint : "View only") : undefined}
-                        onClick={() => status !== item.status && save({ status })}
+                        onClick={() => status !== item.status && changeStatus(item, status)}
                       >
                         {statusLabels[status]}
                       </button>
@@ -839,6 +881,7 @@ export function ItemDrawer({
             settings={settings}
             canEdit={canEdit}
             onSave={save}
+            onChangeStage={(stage) => changeContentStage(item, stage)}
             onChangePublishDate={(day) => changeDate("publishDate", day)}
           />
           {item.kind === "project" && (
