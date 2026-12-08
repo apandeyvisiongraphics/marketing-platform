@@ -127,6 +127,12 @@ async function notifyMember(itemId: number) {
   );
 }
 
+// A logger that keeps what the purge reports, so a test can check which files it could not remove.
+function createRecordingLog() {
+  const errors: object[] = [];
+  return { errors, error: (details: object) => errors.push(details) };
+}
+
 // Opens the test transaction and adds the default settings, the list values used here, and the team.
 beforeEach(async () => {
   client = await pool.connect();
@@ -234,6 +240,17 @@ describe("POST /api/items/:id/duplicate", () => {
     expect(await countRows("notifications", "ref_id", [copy.id])).toBe(0);
   });
 
+  // A title of 200 characters is shortened, so the copy's title keeps the 200 character limit (Q57).
+  it("shortens a long title so the copy keeps 200 characters", async () => {
+    const title = "x".repeat(190) + "0123456789";
+    const id = await createOwnTask(title);
+    const response = await requestAs(team.member.user, "POST", `/api/items/${id}/duplicate`, {});
+    expect(response.statusCode).toBe(201);
+    expect(response.json().title).toBe(`${"x".repeat(190)}012 (copy)`);
+    expect(response.json().title).toHaveLength(200);
+    expect((await readItem(id)).title).toBe(title);
+  });
+
   // A task without a content type keeps no content stage; ops may duplicate someone else's work (editOthers).
   it("leaves the content stage empty without a content type and lets ops duplicate", async () => {
     const id = await createOwnTask();
@@ -339,6 +356,23 @@ describe("PATCH /api/items/:id archived", () => {
     const response = await requestAs(team.ops.user, "PATCH", `/api/items/${id}`, { archived: "yes" });
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error: "archived: Invalid input: expected boolean, received string" });
+  });
+});
+
+describe("PATCH /api/items/:id menu fields with a content stage", () => {
+  // Sending a content stage in the same change does not skip the menu rules: each change is refused and nothing
+  // is saved, neither the menu field nor the content stage.
+  it.each([
+    ["archive", { archived: true }, 403, "Only Priyanka or Amit can archive work."],
+    ["mark as DEMO", { demo: true }, 403, "Only Amit can change DEMO labels."],
+    ["turn into a routine", { kind: "routine" }, 400, "kind: Only a one-off task and a project can be turned into each other."],
+  ])("refuses a member who tries to %s", async (_, menuChange, statusCode, error) => {
+    const id = await createItemAs(team.member.user, { ...taskBody, owner: team.member.member, contentType: "menublog" });
+    const before = await readItem(id);
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { cstage: "inprogress", ...menuChange });
+    expect(response.statusCode).toBe(statusCode);
+    expect(response.json()).toEqual({ error });
+    expect(await readItem(id)).toEqual(before);
   });
 });
 
@@ -542,7 +576,8 @@ describe("trash purge job", () => {
     await setDeletedDaysAgo(id, 31);
     await setDeletedDaysAgo(recent, 29);
 
-    const purged = await purgeTrash(db, storage);
+    const log = createRecordingLog();
+    const purged = await purgeTrash(db, storage, log);
     expect(purged).toContain(id);
     expect(purged).not.toContain(recent);
     expect(await countRows("items", "id", [id])).toBe(0);
@@ -565,7 +600,31 @@ describe("trash purge job", () => {
     expect((await requestAs(team.ops.user, "GET", `/api/items/${recent}`)).statusCode).toBe(404);
     expect(await countRows("items", "id", [recent])).toBe(1);
 
-    expect(await purgeTrash(db, storage)).toEqual([]);
+    expect(await purgeTrash(db, storage, log)).toEqual([]);
     expect(existsSync(join(storageFolder, sharedFile.storageKey))).toBe(true);
+    expect(log.errors).toEqual([]);
+  });
+
+  // A stored file that cannot be removed is logged with its key, and the other files are still removed.
+  it("keeps removing files after one removal fails", async () => {
+    const id = await createOwnTask("Old flyers");
+    const files = [await storeFile(id, "a.txt", "a"), await storeFile(id, "b.txt", "b"), await storeFile(id, "c.txt", "c")];
+    await deleteAsOps(id);
+    await setDeletedDaysAgo(id, 31);
+    const failing = files[1].storageKey;
+    const failure = new Error("disk busy");
+    const flakyStorage = {
+      ...storage,
+      // Refuses to remove one file, and removes the others as the real storage does.
+      remove: (key: string) => (key === failing ? Promise.reject(failure) : storage.remove(key)),
+    };
+    const log = createRecordingLog();
+
+    expect(await purgeTrash(db, flakyStorage, log)).toContain(id);
+    expect(log.errors).toEqual([{ err: failure, storageKey: failing }]);
+    expect(existsSync(join(storageFolder, files[0].storageKey))).toBe(false);
+    expect(existsSync(join(storageFolder, files[1].storageKey))).toBe(true);
+    expect(existsSync(join(storageFolder, files[2].storageKey))).toBe(false);
+    expect(await countRows("items", "id", [id])).toBe(0);
   });
 });

@@ -5,9 +5,10 @@ import type { FileStorage } from "./file-storage";
 // their sub-tasks, milestones, links and files, dependency rows (both directions), helpers, due changes, date change
 // requests, comments and history, then the items. Rows locked by a restore or by another server running the purge
 // are skipped, so two servers never purge the same item. After the commit each stored file of a purged item is
-// removed, unless another attachment row still uses its key. Running it twice purges nothing the second time.
+// removed, unless another attachment row still uses its key; a file that cannot be removed is logged and left, and
+// the others are still removed. Running it twice purges nothing the second time.
 // Notifications stay: they have no foreign key, and the Inbox (slice 7) handles missing items. Returns the purged ids.
-export async function purgeTrash(db: DbWithTransactions, storage: FileStorage): Promise<number[]> {
+export async function purgeTrash(db: DbWithTransactions, storage: FileStorage, log: ErrorLog): Promise<number[]> {
   const purged = await runInTransaction(db, async (transaction) => {
     const expired = await transaction.query(
       "SELECT id FROM items WHERE deleted_at < now() - interval '30 days' ORDER BY id FOR UPDATE SKIP LOCKED",
@@ -21,10 +22,21 @@ export async function purgeTrash(db: DbWithTransactions, storage: FileStorage): 
     await deleteItemsAndParts(transaction, itemIds);
     return { itemIds, storageKeys: files.rows.map((row) => String(row.storage_key)) };
   });
-  for (const storageKey of purged.storageKeys) {
-    if (!(await isStorageKeyInUse(db, storageKey))) await storage.remove(storageKey);
-  }
+  for (const storageKey of purged.storageKeys) await removeUnusedFile(db, storage, storageKey, log);
   return purged.itemIds;
+}
+
+// Where the purge reports a stored file it could not remove: the server's logger.
+type ErrorLog = { error: (details: object, message: string) => void };
+
+// Removes a purged item's stored file unless an attachment row still uses its key. A failure is logged with the key
+// and does not stop the purge; the file then stays in storage, because its rows are already gone.
+async function removeUnusedFile(db: Db, storage: FileStorage, storageKey: string, log: ErrorLog) {
+  try {
+    if (!(await isStorageKeyInUse(db, storageKey))) await storage.remove(storageKey);
+  } catch (error) {
+    log.error({ err: error, storageKey }, "Could not remove a purged file from storage");
+  }
 }
 
 // Deletes the items and every row that belongs to them, children first so no foreign key is left pointing at them.

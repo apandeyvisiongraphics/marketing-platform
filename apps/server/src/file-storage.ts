@@ -28,7 +28,7 @@ export function createLocalFileStorage(folder: string): FileStorage {
     },
     // Reads the file back as a stream.
     open: (key) => createReadStream(pathOf(key)),
-    // Deletes the file; a file that is already gone is not an error, so a purge can run twice.
+    // Deletes the file; a file that is already gone is not an error.
     remove: (key) => rm(pathOf(key), { force: true }),
   };
 }

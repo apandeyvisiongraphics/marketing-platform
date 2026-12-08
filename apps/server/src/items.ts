@@ -503,7 +503,8 @@ function findFieldRefusal(
   // Published content keeps a published link (F33); the link itself may still be corrected, even after approval.
   const clearsPublishedLink = changed.includes("publishedUrl") && !wanted.publishedUrl;
   if (clearsPublishedLink && before.cstage === "published" && !changed.includes("cstage")) return refusals.publishedLinkKept;
-  if (changed.includes("cstage")) return findContentStageRefusal(before, wanted, actor);
+  const contentStageRefusal = changed.includes("cstage") ? findContentStageRefusal(before, wanted, actor) : null;
+  if (contentStageRefusal) return contentStageRefusal;
   return findMenuRefusal(before, wanted, changed, actor);
 }
 
@@ -582,17 +583,18 @@ async function replaceHelpers(db: Db, itemId: number, helpers: number[]) {
 }
 
 // Replaces the items an item waits on with the given ones. Rows that point at deleted items stay,
-// so an item restored from the trash is waited on again.
+// so an item restored from the trash is waited on again. A row that is still there (its item was deleted
+// after the caller read the list, or is in the trash) is kept as it is instead of failing the change.
 async function replaceDependencies(db: Db, itemId: number, dependsOn: number[]) {
   await db.query(
     `DELETE FROM item_dependencies WHERE item_id = $1
        AND depends_on_id IN (SELECT id FROM items WHERE deleted_at IS NULL)`,
     [itemId],
   );
-  await db.query("INSERT INTO item_dependencies (item_id, depends_on_id) SELECT $1, unnest($2::int[])", [
-    itemId,
-    [...new Set(dependsOn)],
-  ]);
+  await db.query(
+    "INSERT INTO item_dependencies (item_id, depends_on_id) SELECT $1, unnest($2::int[]) ON CONFLICT DO NOTHING",
+    [itemId, [...new Set(dependsOn)]],
+  );
 }
 
 // The old and new value of a changed field as its history line keeps them. The items an item waits on

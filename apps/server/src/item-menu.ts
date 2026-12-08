@@ -20,7 +20,8 @@ export async function duplicateItem(db: DbWithTransactions, id: number, actor: A
   });
 }
 
-// Adds the copy's items row: the title gets " (copy)"; status, health, approval, done time, review ask and note,
+// Adds the copy's items row: the title gets " (copy)", the original shortened so the copy keeps the 200 character
+// limit (Q57); status, health, approval, done time, review ask and note,
 // the first due date, escalation, the published link and date are reset, so the copy never counts as approved or
 // published work. Leaving Waiting also clears blocked and blockedSince, as a status change does (statusEffects).
 // The content stage starts at Planned when a content type is set. Every other field is copied. Returns the new id.
@@ -30,7 +31,7 @@ async function copyItemRow(db: Db, id: number, createdBy: number): Promise<numbe
        cadence, active, start_date, due_date, description, deliverables, content_type, channel, publish_date,
        content_stage, request_id, activity_type, quantity, block_note, block_who, block_dept, block_eta,
        archived, demo, source, sort_order, extra, created_by, updated_by)
-     SELECT kind, title || ' (copy)', 'todo', priority, owner_id, work_type, brand, initiative, goal_id, is_ad_hoc,
+     SELECT kind, left(title, 193) || ' (copy)', 'todo', priority, owner_id, work_type, brand, initiative, goal_id, is_ad_hoc,
        cadence, active, start_date, due_date, description, deliverables, content_type, channel, publish_date,
        CASE WHEN content_type IS NULL THEN NULL ELSE 'planned' END, request_id, activity_type, quantity,
        block_note, block_who, block_dept, block_eta, archived, demo, source, sort_order, extra, $2, $2
