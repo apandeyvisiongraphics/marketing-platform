@@ -13,11 +13,12 @@ function isContentLate(item: Item): boolean {
 // and publish date; for a content piece also the stage buttons, the published link and "Actually published on",
 // and a red note when the publish date passed. The server decides who may set which stage and fills
 // "Actually published on" when it is marked Published; its refusals show as toasts. A stage button goes to
-// onChangeStage, which offers Undo.
+// onChangeStage, which offers Undo; the stage buttons stay disabled while changingStage says a change is on its way.
 export function ContentSection({
   item,
   settings,
   canEdit,
+  changingStage,
   onSave,
   onChangeStage,
   onChangePublishDate,
@@ -25,6 +26,7 @@ export function ContentSection({
   item: Item;
   settings: Settings;
   canEdit: boolean;
+  changingStage: boolean;
   onSave: (changes: ItemUpdate) => void;
   onChangeStage: (stage: NonNullable<Item["cstage"]>) => void;
   onChangePublishDate: (day: string) => void;
@@ -66,7 +68,7 @@ export function ContentSection({
             Content stage
             <div className="button-row" role="group" aria-label="Content stage">
               {(Object.keys(contentStageLabels) as NonNullable<Item["cstage"]>[]).map((stage) => (
-                <button key={stage} type="button" aria-pressed={currentStage === stage} disabled={!canEdit} onClick={() => stage !== currentStage && onChangeStage(stage)}>
+                <button key={stage} type="button" aria-pressed={currentStage === stage} disabled={!canEdit || changingStage} onClick={() => stage !== currentStage && onChangeStage(stage)}>
                   {contentStageLabels[stage]}
                 </button>
               ))}

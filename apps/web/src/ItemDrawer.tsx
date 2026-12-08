@@ -126,6 +126,8 @@ export function ItemDrawer({
   // Counts redraws of the Due, Publish date and milestone date fields after a date modal closes, so they drop the day typed for the modal.
   const [dateFieldCount, setDateFieldCount] = useState(0);
   const [decidingDate, setDecidingDate] = useState(false);
+  // True while a Status or Content stage change is on its way, so a second click cannot label its Undo toast with a stale old value.
+  const [changingStage, setChangingStage] = useState(false);
   const drawerRef = useRef<HTMLElement>(null);
   // The saves wait in line: the newest one in the queue, how many are still on their way, and whether one was refused.
   const saveQueue = useRef(Promise.resolve());
@@ -231,7 +233,9 @@ export function ItemDrawer({
   // Changes the status from the Status buttons and offers Undo in the legacy toast (legacy moveField, line 1577).
   // When the server turned a member's Done into "submit for review", there is nothing to undo, as in legacy.
   async function changeStatus(item: Item, status: Item["status"]) {
+    setChangingStage(true);
     const saved = await queueWriteForAnswer(() => updateItem(userId, itemId, { status }));
+    setChangingStage(false);
     if (!saved || saved.status !== status) return;
     showToast(`${item.title} · Status: ${statusLabels[item.status]} → ${statusLabels[status]}`, () =>
       save({ status: item.status, expectedUpdatedAt: saved.updatedAt }),
@@ -241,7 +245,9 @@ export function ItemDrawer({
   // Changes the content stage from its buttons and offers Undo in the legacy toast (legacy moveField, line 1577).
   // No stage shows as "Planned", like legacy.
   async function changeContentStage(item: Item, stage: NonNullable<Item["cstage"]>) {
+    setChangingStage(true);
     const saved = await queueWriteForAnswer(() => updateItem(userId, itemId, { cstage: stage }));
+    setChangingStage(false);
     if (!saved) return;
     showToast(`${item.title} · Content stage: ${contentStageLabels[item.cstage ?? "planned"]} → ${contentStageLabels[stage]}`, () =>
       save({ cstage: item.cstage, expectedUpdatedAt: saved.updatedAt }),
@@ -614,7 +620,7 @@ export function ItemDrawer({
                         key={status}
                         type="button"
                         aria-pressed={item.status === status}
-                        disabled={locked}
+                        disabled={locked || changingStage}
                         title={locked ? (canEdit ? approverHint : "View only") : undefined}
                         onClick={() => status !== item.status && changeStatus(item, status)}
                       >
@@ -881,6 +887,7 @@ export function ItemDrawer({
             settings={settings}
             canEdit={canEdit}
             onSave={save}
+            changingStage={changingStage}
             onChangeStage={(stage) => changeContentStage(item, stage)}
             onChangePublishDate={(day) => changeDate("publishDate", day)}
           />

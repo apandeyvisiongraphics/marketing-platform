@@ -33,13 +33,20 @@ function compareReviewTimes(first: Item, second: Item): number {
   return first.reviewAt.localeCompare(second.reviewAt);
 }
 
+// The history actions that decide whether an item counts as recently reviewed.
+const reviewActions = ["approved", "sent_back", "approval_undone"];
+
 // Picks each item's newest approval or send-back from the history feed (newest first), newest first.
-// Sent-back work is counted too, which legacy missed (Q34). Items not on the list (archived) are left out.
+// Sent-back work is counted too, which legacy missed (Q34). An item whose newest review line is an undone
+// approval is left out, since it is waiting again. Items not on the list (archived) are left out.
 function findRecentReviews(history: HistoryFeedEntry[], items: Item[]): RecentReview[] {
   const reviews: RecentReview[] = [];
+  const seenItemIds = new Set<number>();
   for (const entry of history) {
-    if (entry.action !== "approved" && entry.action !== "sent_back") continue;
-    if (reviews.some((review) => review.item.id === entry.ref.id)) continue;
+    if (entry.action === null || !reviewActions.includes(entry.action)) continue;
+    if (seenItemIds.has(entry.ref.id)) continue;
+    seenItemIds.add(entry.ref.id);
+    if (entry.action === "approval_undone") continue;
     const item = items.find((each) => each.id === entry.ref.id);
     if (item) reviews.push({ item, entry });
   }
