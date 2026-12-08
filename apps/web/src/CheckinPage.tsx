@@ -235,7 +235,7 @@ export function CheckinPage({
               return (
                 <div key={status} className={`checkin-tile ${tone === "miss" ? (count ? "bad" : "") : tone}`}>
                   <b>{count}</b>
-                  <span>{dayStatusLabels[status]}</span>
+                  <span>{status === "due" ? "Not in yet" : dayStatusLabels[status]}</span>
                 </div>
               );
             })}
