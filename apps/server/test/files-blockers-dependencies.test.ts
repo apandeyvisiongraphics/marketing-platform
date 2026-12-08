@@ -489,6 +489,7 @@ describe("PATCH /api/items/:id blocker fields", () => {
   it.each([
     [{ blockWho: 999999999 }, "blockWho: No active team member has this id."],
     [{ blockWho: "Asha" }, "blockWho: Invalid input: expected number, received string"],
+    [{ blockWho: 2147483648 }, "blockWho: Too big: expected number to be <=2147483647"],
     [{ blockDept: "" }, "blockDept: Send null instead of an empty value."],
     [{ blockDept: "x".repeat(201) }, "blockDept: Keep it under 200 characters."],
     [{ blockEta: "2026-02-30" }, "blockEta: Invalid ISO date"],
@@ -627,6 +628,7 @@ describe("PATCH /api/items/:id dependsOn", () => {
       [{ dependsOn: [archived] }, notOpen],
       [{ dependsOn: [routine] }, notOpen],
       [{ dependsOn: ["1"] }, "dependsOn.0: Invalid input: expected number, received string"],
+      [{ dependsOn: [2147483648] }, "dependsOn.0: Too big: expected number to be <=2147483647"],
       [{ dependsOn: Array.from({ length: 101 }, (_, index) => index + 1) }, "dependsOn: An item can wait on at most 100 items."],
     ];
     for (const [payload, error] of cases) {

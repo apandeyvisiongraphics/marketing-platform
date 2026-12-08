@@ -175,6 +175,10 @@ export type Settings = z.infer<typeof SettingsSchema>;
 // A calendar day, written "YYYY-MM-DD" (India dates, spec section 1).
 const DaySchema = z.iso.date();
 
+// The id of a team member or item sent in a body: a positive whole number that fits PostgreSQL's integer,
+// so a huge id is refused with 400 before the server uses it.
+const RecordIdSchema = z.number().int().positive().max(2147483647);
+
 // The three kinds of work item. A one-off task and a content piece are both "task".
 const ItemKindSchema = z.enum(["routine", "task", "project"]);
 
@@ -395,7 +399,7 @@ const WebUrlSchema = z
 export const ItemCreateSchema = z.strictObject({
   kind: ItemKindSchema,
   title: TitleSchema,
-  owner: z.number().int().nullish(),
+  owner: RecordIdSchema.nullish(),
   goalId: AdHocGoalSchema,
   type: CodeSchema.nullish(),
   brand: CodeSchema.nullish(),
@@ -418,8 +422,8 @@ export type ItemCreate = z.infer<typeof ItemCreateSchema>;
 // blockWho is the team member who can clear the blocker (F26); dependsOn lists every item this one waits on (F27).
 export const ItemUpdateSchema = z.strictObject({
   title: TitleSchema.optional(),
-  owner: z.number().int().nullable().optional(),
-  helpers: z.array(z.number().int()).optional(),
+  owner: RecordIdSchema.nullable().optional(),
+  helpers: z.array(RecordIdSchema).optional(),
   priority: PrioritySchema.optional(),
   type: CodeSchema.nullable().optional(),
   brand: CodeSchema.nullable().optional(),
@@ -443,10 +447,10 @@ export const ItemUpdateSchema = z.strictObject({
   qty: QuantitySchema.optional(),
   status: StatusSchema.optional(),
   blockNote: LongTextSchema.optional(),
-  blockWho: z.number().int().nullable().optional(),
+  blockWho: RecordIdSchema.nullable().optional(),
   blockDept: ShortTextSchema.nullable().optional(),
   blockEta: DaySchema.nullable().optional(),
-  dependsOn: z.array(z.number().int()).max(100, "An item can wait on at most 100 items.").optional(),
+  dependsOn: z.array(RecordIdSchema).max(100, "An item can wait on at most 100 items.").optional(),
 });
 export type ItemUpdate = z.infer<typeof ItemUpdateSchema>;
 
@@ -468,7 +472,7 @@ export const SubtaskCreateSchema = z.strictObject({
 export const SubtaskUpdateSchema = z.strictObject({
   text: SubtaskTextSchema.optional(),
   done: z.boolean().optional(),
-  owner: z.number().int().nullable().optional(),
+  owner: RecordIdSchema.nullable().optional(),
   due: DaySchema.nullable().optional(),
   deleted: z.boolean().optional(),
 });
