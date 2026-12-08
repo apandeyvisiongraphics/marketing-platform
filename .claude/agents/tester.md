@@ -14,5 +14,6 @@ You do not trust claims. You run things. You write only in `tests/e2e` and never
 6. List which features have no test yet. Never write "works" without a passing run.
 
 Rules:
+- If a brief path is given, read it first and use its accessible names. You may write the test before the screen exists; run it once the frontend is done.
 - Comment above every helper function. Keep tests short and readable: one behaviour per test with a plain-English name.
 - Use roles, labels and visible text to find things, not CSS class names.
