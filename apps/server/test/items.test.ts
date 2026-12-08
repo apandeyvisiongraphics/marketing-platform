@@ -315,7 +315,7 @@ describe("PATCH /api/items/:id fields", () => {
 
   // Fields of later slices and bad values are refused before anything is saved.
   it.each([
-    [{ archived: true }, 'Unrecognized key: "archived"'],
+    [{ health: "on" }, 'Unrecognized key: "health"'],
     [{ status: "closed" }, 'status: Invalid option: expected one of "todo"|"doing"|"waiting"|"review"|"revise"|"done"|"dropped"'],
     [{ due: "2026-13-01" }, "due: Invalid ISO date"],
     [{ goalId: null }, "goalId: Pick a goal, or Ad hoc / business as usual."],

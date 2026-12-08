@@ -59,7 +59,6 @@ export const refusals = {
   },
   turnIntoRoutine: { statusCode: 400, error: "kind: Only a one-off task and a project can be turned into each other." },
   archive: { statusCode: 403, error: "Only Priyanka or Amit can archive work." },
-  delete: { statusCode: 403, error: "Only Priyanka or Amit can delete work." },
   demoLabel: { statusCode: 403, error: "Only Amit can change DEMO labels." },
 } satisfies Record<string, ItemRefusal>;
 
