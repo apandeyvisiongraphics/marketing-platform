@@ -13,6 +13,7 @@ You rebuild ONE screen or feature at a time in `apps/web` so it looks and behave
 5. Run `pnpm typecheck` and `pnpm --filter @platform/web build`. Show the output.
 
 Rules:
+- If a brief path is given, read it first. Use its accessible names and messages exactly; report any you had to change.
 - Work only in `apps/web`.
 - Comment above every function and component. No extra code, no unused exports.
 - Do not add UI libraries without asking.
