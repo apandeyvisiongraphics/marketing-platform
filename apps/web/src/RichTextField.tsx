@@ -134,7 +134,7 @@ export function RichTextField({
   readOnly,
   onSave,
 }: {
-  label: string;
+  label: ReactNode;
   value: string;
   placeholder: string;
   members: Member[];

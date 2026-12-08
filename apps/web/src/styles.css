@@ -77,6 +77,11 @@ select, input[type="email"], input[type="url"], input[type="text"], input[type="
 .side-menu-badge:empty { display: none; }
 .side-menu-account { margin: auto 0 0; background: var(--nav-2); border-radius: 10px; padding: 11px 12px; font-size: 12.5px; line-height: 1.5; color: #d0d0d4; }
 .side-menu-account b { color: #fff; }
+/* The check-in countdown and clocks above "Signed in as" ("vgc-temp", lines 946-948). */
+.side-menu-clock { margin-top: auto; background: var(--nav-2); border-radius: 10px; padding: 11px 12px; font-size: 12.5px; line-height: 1.5; color: #d0d0d4; display: grid; gap: 3px; }
+.side-menu-clock b { color: #fff; font-variant-numeric: tabular-nums; }
+.side-menu-clock-title { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--nav-mute); }
+.side-menu-clock + .side-menu-account { margin-top: 0; }
 
 /* Top bar: brand filter on the left, theme switch on the right ("gtop", lines 728-733; "seg", lines 315-317). */
 .top-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -2px 0 10px; font-size: 12.5px; }
@@ -300,9 +305,9 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .review-card-title:hover { text-decoration: underline; }
 .review-files { margin: 0 0 2px; font-size: 12.5px; }
 .avatar { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10.5px; font-weight: 700; color: #fff; vertical-align: middle; }
-.health-on { --health-bar: var(--ok-bar); }
-.health-risk { --health-bar: var(--warning-bar); }
-.health-late { --health-bar: var(--bad-bar); }
+.health-on { --health-bar: var(--ok-bar); --health-ink: var(--accent); --health-soft: var(--accent-soft); }
+.health-risk { --health-bar: var(--warning-bar); --health-ink: var(--risk); --health-soft: var(--risk-soft); }
+.health-blocked, .health-late { --health-bar: var(--bad-bar); --health-ink: var(--bad); --health-soft: var(--bad-soft); }
 .health-done { --health-bar: var(--info-bar); }
 .health-none { --health-bar: var(--none-bar); }
 .row-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-left: 5px solid var(--health-bar); border-radius: 10px; background: var(--surface); color: inherit; text-decoration: none; }
@@ -337,3 +342,18 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .file-row button { border: 0; background: none; color: var(--ink-3); font-size: 15px; padding: 0; }
 .file-row button:hover { color: var(--bad); }
 .add-row input.link-label { flex: 0 1 160px; }
+/* Check-ins: the drawer's "Post today's update" box, its status line, the light pill and the light buttons
+   ("ck-box", "upd", "pill" and "btnrow.health", lines 331-332, 503-505 and 618-621). */
+.checkin-box { background: var(--col); border-radius: 12px; padding: 12px; }
+.checkin-box > h3 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 8px; }
+.checkin-state { font: 600 12px var(--font-body); letter-spacing: 0; text-transform: none; color: var(--ink-3); }
+.checkin-state.ok { color: var(--accent); }
+.checkin-state.due { color: var(--risk); }
+.checkin-state.late { color: var(--bad); }
+.checkin-last { margin: 0; font-size: 13px; }
+.checkin-blocker { color: var(--bad); font-weight: 600; }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; line-height: 1; padding: 4px 8px; border-radius: 999px; white-space: nowrap; background: var(--health-soft); color: var(--health-ink); }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--health-bar); }
+.health-lights button { display: inline-flex; align-items: center; gap: 6px; }
+.health-lights button::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--health-bar); }
+.button-row.health-lights button[aria-pressed="true"] { background: var(--health-soft); color: var(--health-ink); border-color: var(--health-ink); box-shadow: inset 0 0 0 1px var(--health-ink); }

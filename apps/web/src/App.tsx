@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Me, User } from "@platform/shared";
-import { fetchDevUsers, fetchItems, fetchMe, findItemIdByLegacyId } from "./api";
+import type { Item, Me, Settings, User } from "@platform/shared";
+import { fetchDevUsers, fetchItems, fetchMe, fetchSettings, findItemIdByLegacyId } from "./api";
 import { ItemListPage } from "./ItemListPage";
 import { PageHeader } from "./PageHeader";
 import { ReviewQueuePage } from "./ReviewQueuePage";
@@ -11,8 +11,8 @@ import { ThemeSwitch } from "./ThemeSwitch";
 // The pages that list items and so can show an item's drawer, and the one an item link opens on otherwise.
 const itemListPageIds = ["work-plan", "projects", "review"];
 
-// How often the menu's review count is fetched again, like the pages' data (spec section 5, Q9).
-const reviewCountRefreshMilliseconds = 15_000;
+// How often the items behind the menu's review count and check-in badge are fetched again, like the pages' data (spec section 5, Q9).
+const menuItemsRefreshMilliseconds = 15_000;
 const workPlanPage = findOpenPage("work-plan")!;
 
 // Reads the address after "#", for example "work-plan", "item-12" or "item-it-abc".
@@ -45,7 +45,8 @@ export function App() {
   const [openPage, setOpenPage] = useState(() => choosePage(readAddress(), homeOpenPage));
   const [openItemId, setOpenItemId] = useState<number | null>(null);
   const [itemLinkError, setItemLinkError] = useState("");
-  const [reviewCount, setReviewCount] = useState<number | null>(null);
+  const [menuItems, setMenuItems] = useState<Item[] | null>(null);
+  const [checkinSettings, setCheckinSettings] = useState<Settings["checkin"] | null>(null);
 
   // Loads the test users once when the page opens.
   useEffect(() => {
@@ -90,32 +91,48 @@ export function App() {
     };
   }, [address, me]);
 
-  // Counts the work waiting for review for the menu badge (F58, legacy renderRail, line 4986) while a linked account
-  // is signed in: now, every 15 seconds, and whenever the address changes, so a review shows once the drawer closes.
-  // An answer for an earlier user or address is ignored; a failed count keeps the last one.
+  // Fetches the items behind the menu badges (F58, legacy renderRail, line 4986) while a linked account is signed in:
+  // now, every 15 seconds, and whenever the address changes, so a review or a check-in shows once the drawer closes.
+  // An answer for an earlier user or address is ignored; a failed fetch keeps the last items.
   useEffect(() => {
     if (me?.status !== "linked") {
-      setReviewCount(null);
+      setMenuItems(null);
       return;
     }
     let stopped = false;
     const userId = me.user.id;
 
-    // Fetches the items and counts those in review.
-    function countWaitingReviews() {
+    // Fetches the items for the badges.
+    function fetchMenuItems() {
       fetchItems(userId)
         .then((items) => {
-          if (!stopped) setReviewCount(items.filter((item) => item.status === "review" && !item.archived).length);
+          if (!stopped) setMenuItems(items);
         })
         .catch(() => {});
     }
-    countWaitingReviews();
-    const refreshTimer = setInterval(countWaitingReviews, reviewCountRefreshMilliseconds);
+    fetchMenuItems();
+    const refreshTimer = setInterval(fetchMenuItems, menuItemsRefreshMilliseconds);
     return () => {
       stopped = true;
       clearInterval(refreshTimer);
     };
   }, [me, address]);
+
+  // Fetches the check-in due time and work days for the menu's check-in badge and countdown once a linked account
+  // signs in. An answer for an earlier user is ignored; while it is missing or failed, the badge and countdown stay hidden.
+  useEffect(() => {
+    setCheckinSettings(null);
+    if (me?.status !== "linked") return;
+    let stopped = false;
+    fetchSettings(me.user.id)
+      .then((settings) => {
+        if (!stopped) setCheckinSettings(settings.checkin);
+      })
+      .catch(() => {});
+    return () => {
+      stopped = true;
+    };
+  }, [me]);
 
   // Signs in as the chosen user by asking the server for their details. The address stays, so a link opened first still works.
   async function signInAs(userId: number) {
@@ -168,7 +185,13 @@ export function App() {
 
   return (
     <div className="shell">
-      <SideMenu me={me} currentPageId={openPage.page.id} reviewCount={reviewCount} />
+      <SideMenu
+        me={me}
+        currentPageId={openPage.page.id}
+        reviewCount={menuItems && menuItems.filter((item) => item.status === "review" && !item.archived).length}
+        menuItems={menuItems}
+        checkinSettings={checkinSettings}
+      />
       <main className="page">
         <div className="top-bar">
           {/* Brand filter placeholder (F29): it lists only "All brands" and changes nothing; slice 4 wires it up. */}

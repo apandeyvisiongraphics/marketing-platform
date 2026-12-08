@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react";
-import type { DateChange, Item, ItemDetail, ItemUpdate, Me, Member, Milestone, Settings } from "@platform/shared";
+import type { CheckinCreate, DateChange, Item, ItemDetail, ItemUpdate, Me, Member, Milestone, Settings } from "@platform/shared";
 import {
   addLink,
   addMilestones,
@@ -7,6 +7,7 @@ import {
   approveDateRequest,
   approveItem,
   changeItemDate,
+  createCheckins,
   declineDateRequest,
   deleteItem,
   duplicateItem,
@@ -22,6 +23,7 @@ import {
   uploadFile,
 } from "./api";
 import { BlockerSection } from "./BlockerSection";
+import { CheckinSection } from "./CheckinSection";
 import { ContentSection } from "./ContentSection";
 import { DateChangeModal, type DateTarget, type ItemDateField } from "./DateChangeModal";
 import { DateRequestSection } from "./DateRequestSection";
@@ -412,6 +414,16 @@ export function ItemDrawer({
     }
   }
 
+  // Posts today's update of this item (F6) once the saves on their way are done, then shows the item the server
+  // answered with, in the drawer and the list. A refusal is thrown for the check-in box to show.
+  async function postCheckin(entry: CheckinCreate["entries"][number]) {
+    await saveQueue.current;
+    const result = await createCheckins(userId, { entries: [entry] });
+    const checkedIn = result.items[0];
+    setItem((current) => current && { ...current, ...checkedIn });
+    onSaved(checkedIn);
+  }
+
   // Finds a member's first name, or the given fallback like the legacy mname().
   function findName(memberId: number | null, fallback: string): string {
     return members.find((member) => member.id === memberId)?.name ?? fallback;
@@ -646,6 +658,16 @@ export function ItemDrawer({
               onSave={save}
             />
           )}
+          <CheckinSection
+            key={item.id}
+            item={item}
+            members={members}
+            myMemberId={me.memberId!}
+            checkinSettings={settings.checkin}
+            canEdit={canEdit}
+            onPost={postCheckin}
+            showToast={showToast}
+          />
           <section className="drawer-section">
             <div className="field-grid quick">
               <label className="field">

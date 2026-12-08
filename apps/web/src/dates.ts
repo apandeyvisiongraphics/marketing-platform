@@ -60,3 +60,47 @@ export function findQuickDay(choice: (typeof quickDueChoices)[number]["choice"])
   if (choice === "endOfMonth") return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
   return "";
 }
+
+// The team clock: the time of day in India on a 24-hour clock, "HH:MM" (legacy teamClock, line 2225).
+const indiaTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+// Gives the time of day in India now as "HH:MM".
+export function findIndiaTime(): string {
+  return indiaTime.format(new Date());
+}
+
+// Gives the time of day in Detroit now as "h:mm AM" (legacy usClock, line 2226).
+export function findDetroitTime(): string {
+  return new Date().toLocaleTimeString("en-US", { timeZone: "America/Detroit", hour: "numeric", minute: "2-digit" });
+}
+
+// Tells whether a "YYYY-MM-DD" day is a check-in work day. Work days are weekday numbers, 0 = Sunday (legacy isWorkday, line 1214).
+export function isWorkDay(day: string, workDays: number[]): boolean {
+  const [year, month, date] = day.split("-").map(Number);
+  return workDays.includes(new Date(Date.UTC(year, month - 1, date)).getUTCDay());
+}
+
+// Counts the minutes from now until the check-in due time "HH:MM" in India; zero or less once it has passed (legacy ckClock, line 2324).
+export function findMinutesUntilDue(dueTime: string): number {
+  const [dueHour, dueMinute] = dueTime.split(":").map(Number);
+  const [hour, minute] = findIndiaTime().split(":").map(Number);
+  return dueHour * 60 + dueMinute - (hour * 60 + minute);
+}
+
+// Shows the due time "18:00" as "6:00 PM" (legacy dueLabel, line 2229).
+export function formatDueTime(dueTime: string): string {
+  const [hour, minute] = dueTime.split(":").map(Number);
+  return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+// Tells whether an item needs a daily check-in: an open task or project, not archived, with no start after today
+// in India (legacy needsDaily, line 2230; decision 13 of the check-ins brief).
+export function needsCheckin(item: Item): boolean {
+  if (item.archived || item.kind === "routine" || item.status === "done" || item.status === "dropped") return false;
+  return item.start === null || item.start <= findIndiaDay();
+}
+
+// Tells whether anyone checked the item in today in India (legacy ckToday, line 2231).
+export function isCheckedInToday(item: Item): boolean {
+  return item.lastCheck?.date === findIndiaDay();
+}

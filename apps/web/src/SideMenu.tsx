@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
-import type { Me } from "@platform/shared";
+import { useEffect, useState, type ReactNode } from "react";
+import type { Item, Me, Settings } from "@platform/shared";
+import { findDetroitTime, findIndiaDay, findIndiaTime, findMinutesUntilDue, formatDueTime, isCheckedInToday, isWorkDay, needsCheckin } from "./dates";
 
 // One page in the left menu. id is the legacy page key, title the legacy menu name, icon the legacy SVG drawing.
 // badge marks where the legacy menu shows a count ("count") or a Due/Late flag ("warning").
@@ -66,7 +67,7 @@ const menuSections: { heading: string; pages: MenuPage[] }[] = [
         ),
         badge: "count",
       },
-      // Badge placeholder (F58): check-in Due or Late; slice 3 (Check-ins) wires it up.
+      // Badge (F58): Due or Late while my check-in is not done.
       {
         id: "check-in",
         title: "Daily check-in",
@@ -157,6 +158,31 @@ const menuSections: { heading: string; pages: MenuPage[] }[] = [
   },
 ];
 
+// How often the check-in badge, countdown and clocks are drawn again.
+const clockRefreshMilliseconds = 60_000;
+
+// Gives the check-in badge (legacy ckState, line 2295, and renderRail, line 4992): on a work day, "Late" after the due
+// time or "Due" before it while an item of mine (as owner or helper) that needs a check-in has none today by anyone.
+// Otherwise "", which hides the badge.
+function findCheckinBadge(items: Item[], memberId: number, checkinSettings: Settings["checkin"]): string {
+  if (!isWorkDay(findIndiaDay(), checkinSettings.days)) return "";
+  const myItems = items.filter((item) => needsCheckin(item) && (item.owner === memberId || item.helpers.includes(memberId)));
+  if (myItems.every(isCheckedInToday)) return "";
+  return findMinutesUntilDue(checkinSettings.due) <= 0 ? "Late" : "Due";
+}
+
+// Gives the two lines of the "Daily check-in" countdown (legacy ckClock, line 2324): no check-in on a day off,
+// the time left before the due time, or the deadline passed.
+function describeCheckinClock(checkinSettings: Settings["checkin"]): { headline: string; detail: string } {
+  const dueTime = formatDueTime(checkinSettings.due);
+  if (!isWorkDay(findIndiaDay(), checkinSettings.days)) {
+    return { headline: "No check-in today", detail: `Check-ins resume next work day by ${dueTime} India time` };
+  }
+  const minutesLeft = findMinutesUntilDue(checkinSettings.due);
+  if (minutesLeft > 0) return { headline: `Check-ins due in ${Math.floor(minutesLeft / 60)}h ${minutesLeft % 60}m`, detail: `${dueTime} India time` };
+  return { headline: "Check-in deadline passed", detail: `Due ${dueTime} India time` };
+}
+
 // Finds the page with this legacy key and its section, from an address like #work-plan (F49). Returns null for any other text.
 export function findOpenPage(pageId: string): OpenPage | null {
   for (const section of menuSections) {
@@ -170,12 +196,42 @@ export function findOpenPage(pageId: string): OpenPage | null {
 // The pages show only for a linked account, and Team & permissions only for an admin.
 // Each page is a link to its address (#<page>), which the app follows.
 // The Review queue shows how many items wait for review: plain for admins, amber for everyone else (legacy line 4995).
-export function SideMenu({ me, currentPageId, reviewCount }: { me: Me | null; currentPageId: string; reviewCount: number | null }) {
+// Daily check-in shows Due or Late, and above "Signed in as" sit the check-in countdown and the India and Detroit
+// clocks (legacy line 5010). Both are drawn again every minute and wait for the items and check-in settings.
+export function SideMenu({
+  me,
+  currentPageId,
+  reviewCount,
+  menuItems,
+  checkinSettings,
+}: {
+  me: Me | null;
+  currentPageId: string;
+  reviewCount: number | null;
+  menuItems: Item[] | null;
+  checkinSettings: Settings["checkin"] | null;
+}) {
+  const [, setClockTick] = useState(0);
   const isLinked = me?.status === "linked";
   const isAdmin = isLinked && me.role === "admin";
   const visibleSections = menuSections
     .map((section) => ({ ...section, pages: section.pages.filter((page) => isAdmin || !page.adminOnly) }))
     .filter((section) => section.pages.length > 0);
+  const checkinBadge = isLinked && menuItems && checkinSettings ? findCheckinBadge(menuItems, me.memberId!, checkinSettings) : "";
+  const checkinClock = isLinked && checkinSettings && describeCheckinClock(checkinSettings);
+
+  // Draws the menu again every minute, so the badge, countdown and clocks follow the time.
+  useEffect(() => {
+    const clockTimer = setInterval(() => setClockTick((tick) => tick + 1), clockRefreshMilliseconds);
+    return () => clearInterval(clockTimer);
+  }, []);
+
+  // Draws a page's badge: the review count, the check-in Due or Late, or an empty placeholder for the badges of later slices.
+  function renderBadge(page: MenuPage) {
+    if (page.id === "review") return <span className={`side-menu-badge ${isAdmin ? "count" : "warning"}`}>{reviewCount || ""}</span>;
+    if (page.id === "check-in") return <span className="side-menu-badge warning">{checkinBadge}</span>;
+    return page.badge && <span className={`side-menu-badge ${page.badge}`} />;
+  }
 
   return (
     <nav className="side-menu" aria-label="Main menu">
@@ -213,15 +269,21 @@ export function SideMenu({ me, currentPageId, reviewCount }: { me: Me | null; cu
                     {page.icon}
                   </svg>
                   <span className="side-menu-item-name">{page.title}</span>
-                  {page.id === "review" ? (
-                    <span className={`side-menu-badge ${isAdmin ? "count" : "warning"}`}>{reviewCount || ""}</span>
-                  ) : (
-                    page.badge && <span className={`side-menu-badge ${page.badge}`} />
-                  )}
+                  {renderBadge(page)}
                 </a>
               ))}
             </div>
           ))}
+        </div>
+      )}
+      {checkinClock && (
+        <div className="side-menu-clock">
+          <span className="side-menu-clock-title">Daily check-in</span>
+          <b>{checkinClock.headline}</b>
+          <span>{checkinClock.detail}</span>
+          <span>
+            India <b>{findIndiaTime()}</b> · Detroit <b>{findDetroitTime()}</b>
+          </span>
         </div>
       )}
       {me && (
