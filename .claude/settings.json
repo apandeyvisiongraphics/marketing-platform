@@ -1,7 +1,16 @@
 {
   "permissions": {
+    "defaultMode": "acceptEdits",
     "allow": [
-      "Bash(pnpm:*)",
+      "Bash(pnpm install --frozen-lockfile)",
+      "Bash(pnpm typecheck)",
+      "Bash(pnpm test)",
+      "Bash(pnpm e2e)",
+      "Bash(pnpm e2e:*)",
+      "Bash(pnpm migrate)",
+      "Bash(pnpm seed)",
+      "Bash(pnpm dev)",
+      "Bash(pnpm --filter @platform/web build)",
       "Bash(node scripts/check-comments.mjs)",
       "Bash(bash scripts/check-migrations.sh)",
       "Bash(bash scripts/needs-human.sh:*)",
@@ -23,10 +32,18 @@
     "deny": [
       "Read(./.env)",
       "Bash(git push origin main:*)",
+      "Bash(git push origin HEAD:main:*)",
       "Bash(git push --force:*)",
       "Bash(git push -f:*)",
       "Bash(rm -rf:*)",
-      "Bash(docker compose down -v:*)"
+      "Bash(rm -fr:*)",
+      "Bash(rm -r:*)",
+      "Bash(docker compose down -v:*)",
+      "Bash(pnpm dlx:*)",
+      "Bash(pnpm create:*)",
+      "Bash(pnpm add:*)",
+      "Bash(npm:*)",
+      "Bash(npx:*)"
     ]
   }
 }

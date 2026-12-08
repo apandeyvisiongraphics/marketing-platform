@@ -24,7 +24,9 @@ The artifact is the reference. The new app must do everything it does, then we i
 - tester agent: `tests/e2e` only. It never edits application code.
 - analyst agent: `docs/SPEC.md` only.
 - data-migrator agent: `apps/server/migrations` and a one-off import script for old artifact data.
+- main session running the autopilot skill: `docs/PROGRESS.md` (the status of each feature) and `docs/DECISIONS.md` (one line per choice it made: date, question, choice, reason). No agent edits these two files.
 - `docs/SPEC.md` is the contract. If it is wrong or unclear, stop and ask. Never guess field names.
+- Exception, autopilot only: when the person runs the autopilot skill, do not stop to ask. Apply the person's recorded answer in `docs/SPEC.md`; if there is none, copy the legacy behaviour unless it is a bug or a security risk, and write the choice in `docs/DECISIONS.md`. Still never guess field names: if the spec does not name a field, mark the feature BLOCKED.
 
 ## Working rules
 - One feature per branch (`feat/<name>`, `fix/<name>`). Never commit to `main`. Never push to `main`.
