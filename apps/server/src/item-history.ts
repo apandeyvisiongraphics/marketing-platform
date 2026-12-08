@@ -170,8 +170,9 @@ const menuChangeTexts: Record<string, Record<string, string>> = {
 };
 
 // Makes the artifact's text for a change of the kind, the archive flag or the DEMO label, for example "Archived".
+// A value without an artifact text (a kind the menu cannot set) shows as "<field>: <value>", never as nothing.
 function describeMenuChange(field: string, newValue: unknown): string {
-  return menuChangeTexts[field][String(newValue)];
+  return menuChangeTexts[field][String(newValue)] ?? `${field}: ${String(newValue)}`;
 }
 
 // An item an item waits on, as its history line keeps it: its id and its title at that moment.

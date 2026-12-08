@@ -461,7 +461,8 @@ function findFieldRefusal(
   // Published content keeps a published link (F33); the link itself may still be corrected, even after approval.
   const clearsPublishedLink = changed.includes("publishedUrl") && !wanted.publishedUrl;
   if (clearsPublishedLink && before.cstage === "published" && !changed.includes("cstage")) return refusals.publishedLinkKept;
-  if (changed.includes("cstage")) return findContentStageRefusal(before, wanted, actor);
+  const contentStageRefusal = changed.includes("cstage") ? findContentStageRefusal(before, wanted, actor) : null;
+  if (contentStageRefusal) return contentStageRefusal;
   return findMenuRefusal(before, wanted, changed, actor);
 }
 

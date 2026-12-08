@@ -342,6 +342,23 @@ describe("PATCH /api/items/:id archived", () => {
   });
 });
 
+describe("PATCH /api/items/:id menu fields with a content stage", () => {
+  // Sending a content stage in the same change does not skip the menu rules: each change is refused and nothing
+  // is saved, neither the menu field nor the content stage.
+  it.each([
+    ["archive", { archived: true }, 403, "Only Priyanka or Amit can archive work."],
+    ["mark as DEMO", { demo: true }, 403, "Only Amit can change DEMO labels."],
+    ["turn into a routine", { kind: "routine" }, 400, "kind: Only a one-off task and a project can be turned into each other."],
+  ])("refuses a member who tries to %s", async (_, menuChange, statusCode, error) => {
+    const id = await createItemAs(team.member.user, { ...taskBody, owner: team.member.member, contentType: "menublog" });
+    const before = await readItem(id);
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { cstage: "inprogress", ...menuChange });
+    expect(response.statusCode).toBe(statusCode);
+    expect(response.json()).toEqual({ error });
+    expect(await readItem(id)).toEqual(before);
+  });
+});
+
 describe("PATCH /api/items/:id demo", () => {
   // Only an admin changes the DEMO label, even ops with every permission and the owner are refused.
   it("lets only an admin mark and unmark DEMO", async () => {
