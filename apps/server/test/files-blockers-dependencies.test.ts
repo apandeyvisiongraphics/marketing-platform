@@ -407,8 +407,8 @@ describe("PATCH /api/attachments/:attachmentId", () => {
 });
 
 describe("GET /api/files/:attachmentId", () => {
-  // The file always downloads, under a safe name, with its stored content type and nosniff, so an uploaded
-  // web page cannot run in the app's origin.
+  // The file always downloads, under a safe name, with its stored content type, nosniff and a sandbox policy,
+  // so an uploaded web page cannot run in the app's origin; it is never cached by others.
   it("sends the file as a download with safe headers", async () => {
     const id = await createOwnTask();
     const fileId = await storeFile(id, 'résumé "x".html', "text/html", "<script>alert(1)</script>");
@@ -420,6 +420,8 @@ describe("GET /api/files/:attachmentId", () => {
       `attachment; filename="r_sum_ _x_.html"; filename*=UTF-8''r%C3%A9sum%C3%A9%20%22x%22.html`,
     );
     expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    expect(response.headers["content-security-policy"]).toBe("sandbox; default-src 'none'");
+    expect(response.headers["cache-control"]).toBe("private, no-store");
     expect((await readItem(id)).attachments[0]).toMatchObject({
       id: fileId,
       kind: "file",

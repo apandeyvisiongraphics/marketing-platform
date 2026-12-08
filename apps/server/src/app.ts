@@ -444,7 +444,8 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
   );
 
   // Sends an uploaded file to any linked member (Q14: every member sees every item). It always downloads,
-  // with the stored content type and nosniff, so an uploaded web page can never run inside the app.
+  // with the stored content type, nosniff and a sandbox policy, so an uploaded web page can never run inside
+  // the app. It is never kept in a shared cache.
   app.get<{ Params: { attachmentId: string } }>(
     "/api/files/:attachmentId",
     { preHandler: requireUser(options.db, options.devAuth) },
@@ -461,6 +462,8 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         .header("Content-Type", file.type)
         .header("Content-Disposition", describeDownload(file.name))
         .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Security-Policy", "sandbox; default-src 'none'")
+        .header("Cache-Control", "private, no-store")
         .send(options.storage.open(file.storageKey));
     },
   );
