@@ -17,7 +17,7 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 
 | Part | Features | Branch | PR | Status | Notes |
 |---|---|---|---|---|---|
-| 3-1 Check-in data, drawer update, menu badge | F6/F7 write path, F58 badge | feat/checkins | | IN PROGRESS | Brief docs/briefs/3-check-ins.md. |
+| 3-1 Check-in data, drawer update, menu badge | F6/F7 write path, F58 badge | feat/checkins | #16 | WAITING FOR PERSON | CI green. Sensitive file: apps/server/migrations/014_checkins.sql. |
 | 3-2 Daily check-in page | F6, F7 grid/phone/same as yesterday | feat/checkin-page | | TODO | |
 | 3-x Undo of a check-in | F7 undo | | | BLOCKED | Spec names no route or field for it (see DECISIONS). |
 | 3-y Card and Kanban check-in | F7 | | | TODO | Slice 4 (cards and Kanban). |
