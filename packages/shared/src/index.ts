@@ -421,6 +421,8 @@ export type ItemCreate = z.infer<typeof ItemCreateSchema>;
 // blockWho is the team member who can clear the blocker (F26); dependsOn lists every item this one waits on (F27).
 // The ⋯ menu (F28): kind turns a one-off task into a project or back (never a routine), archived needs `delete`,
 // and demo (the DEMO / placeholder label) is admin only.
+// An undo (F48, Q44) also sends expectedUpdatedAt, the updatedAt of the answer to the change it undoes;
+// the server refuses it with 409 when the item changed since.
 export const ItemUpdateSchema = z.strictObject({
   title: TitleSchema.optional(),
   owner: RecordIdSchema.nullable().optional(),
@@ -455,6 +457,7 @@ export const ItemUpdateSchema = z.strictObject({
   kind: ItemKindSchema.optional(),
   archived: z.boolean().optional(),
   demo: z.boolean().optional(),
+  expectedUpdatedAt: TimestampSchema.optional(),
 });
 export type ItemUpdate = z.infer<typeof ItemUpdateSchema>;
 
