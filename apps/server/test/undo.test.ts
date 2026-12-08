@@ -3,12 +3,16 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
 import { createPool, type Db, type DbWithTransactions } from "../src/db";
 import { defaultAppSettings } from "../src/defaults";
+import { createTestStorage } from "./test-storage";
 
 // These tests need the local PostgreSQL with the migrations applied (`pnpm migrate`), like items.test.ts.
 // Each test runs in a transaction that is rolled back, so the local data is not changed.
 const pool = createPool(process.env.DATABASE_URL ?? "postgres://app:app@localhost:5432/marketing");
 let client: pg.PoolClient;
 let db: DbWithTransactions;
+
+// The file storage of the app under test: a new empty temporary folder. These tests upload no files.
+const testStorage = createTestStorage();
 
 // The team of every test, by role; filled with their new ids in beforeEach.
 const team = { admin: { user: 0, member: 0 }, ops: { user: 0, member: 0 }, member: { user: 0, member: 0 } };
@@ -43,7 +47,7 @@ async function addPerson(name: string, role: string) {
 
 // Sends one request as the given login to a fresh app on the test database.
 function requestAs(userId: number, method: "GET" | "POST" | "PATCH", url: string, payload?: object) {
-  return buildApp({ db, devAuth: true }).inject({ method, url, payload, headers: { "x-dev-user-id": String(userId) } });
+  return buildApp({ db, devAuth: true, storage: testStorage }).inject({ method, url, payload, headers: { "x-dev-user-id": String(userId) } });
 }
 
 // Creates the member's own task, with a content type, and returns its id.
