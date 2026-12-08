@@ -146,6 +146,27 @@ test.describe("Your check-in on the Daily check-in page (F6)", () => {
     await expect(flagged).toContainText(atRisk.title);
   });
 
+  test("submitting again with nothing changed sends no request and still shows the toast", async ({ page, request }) => {
+    await skipUnlessWorkDay(request);
+    const first = await createItem(request, mira, uniqueTitle("resubmit one"));
+    const second = await createItem(request, mira, uniqueTitle("resubmit two"));
+    await openCheckinPage(page, mira.userName);
+
+    await rowLights(page, first.title).getByRole("button", { name: "On track", exact: true }).click();
+    await rowLights(page, second.title).getByRole("button", { name: "On track", exact: true }).click();
+    await page.getByRole("button", { name: labels.submit }).click();
+    await expect(toast(page, /^Check-in saved for/)).toBeVisible();
+    await expect(toast(page, /^Check-in saved for/)).toHaveCount(0, { timeout: 15000 });
+
+    let checkinPosts = 0;
+    page.on("request", (sent) => {
+      if (sent.method() === "POST" && new URL(sent.url()).pathname === "/api/checkins") checkinPosts += 1;
+    });
+    await page.getByRole("button", { name: labels.submit }).click();
+    await expect(toast(page, /^Check-in saved for \d+ items?\./)).toBeVisible();
+    expect(checkinPosts).toBe(0);
+  });
+
   test("a helper sees the item with no check-in controls", async ({ page, request }) => {
     await skipUnlessWorkDay(request);
     const item = await createItem(request, asha, uniqueTitle("page helper"));
