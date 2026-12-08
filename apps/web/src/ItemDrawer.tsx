@@ -1,14 +1,31 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react";
-import type { Item, ItemDetail, ItemUpdate, Me, Member, Settings } from "@platform/shared";
-import { fetchItem, updateItem } from "./api";
-import { formatMoment } from "./dates";
+import type { DateChange, Item, ItemDetail, ItemUpdate, Me, Member, Settings } from "@platform/shared";
+import {
+  approveDateRequest,
+  approveItem,
+  changeItemDate,
+  declineDateRequest,
+  fetchItem,
+  sendItemBack,
+  submitItemForReview,
+  updateItem,
+} from "./api";
+import { DateChangeModal } from "./DateChangeModal";
+import { DateRequestSection } from "./DateRequestSection";
+import { findQuickDay, formatMoment, quickDueChoices } from "./dates";
+import { DeclineDateModal } from "./DeclineDateModal";
+import { DueChangesSection } from "./DueChangesSection";
 import { adHocGoalLabel, cadenceLabels, kindLabels, priorityLabels, statusLabels } from "./itemLabels";
 import { activityTypeOptions, listOptions, memberOptions } from "./options";
+import { ReviewSection } from "./ReviewSection";
 import { RichTextField } from "./RichTextField";
 
 // The legacy hint on a status button the person cannot use (legacy line 3733), and the ask that ends refusals.
 const approverHint = "Priyanka or Amit approves, closes or sends back work";
 const askApprovers = " Ask Priyanka or Amit.";
+
+// The modal open over the drawer: moving a set date to a new day (F19), or declining a date change request.
+type DateModal = { kind: "change"; field: DateChange["field"]; to: string } | { kind: "decline" } | null;
 
 // Tells whether a status closes the work.
 function isClosed(status: Item["status"]): boolean {
@@ -69,6 +86,10 @@ export function ItemDrawer({
   const [resetCount, setResetCount] = useState(0);
   const [savedFlash, setSavedFlash] = useState<object | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [dateModal, setDateModal] = useState<DateModal>(null);
+  // Counts redraws of the Due field alone after a date modal closes, so it drops the day typed for the modal.
+  const [dueFieldCount, setDueFieldCount] = useState(0);
+  const [decidingDate, setDecidingDate] = useState(false);
   const drawerRef = useRef<HTMLElement>(null);
   // The saves wait in line: the newest one in the queue, how many are still on their way, and whether one was refused.
   const saveQueue = useRef(Promise.resolve());
@@ -106,15 +127,17 @@ export function ItemDrawer({
     return () => removeEventListener("hashchange", leaveFocusedField);
   }, []);
 
-  // Closes the drawer with Escape, like the legacy page.
+  // Escape closes the open date modal, or else the drawer, like the legacy page (legacy line 1455).
   useEffect(() => {
-    // Closes on Escape.
+    // Closes the modal or the drawer on Escape.
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key !== "Escape") return;
+      if (dateModal) closeDateModal();
+      else onClose();
     }
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [onClose]);
+  }, [onClose, dateModal]);
 
   // Shows "✓ Saved" for 2 seconds after a save, then "Saves as you go" again (legacy flash, line 4968).
   useEffect(() => {
@@ -123,22 +146,31 @@ export function ItemDrawer({
     return () => clearTimeout(timer);
   }, [savedFlash]);
 
-  // Queues one change behind the saves already on their way, so the server gets them in order
-  // and every answer is newer than the one before it.
-  function save(changes: ItemUpdate) {
+  // Queues one write (a field change, a review step or a date change) behind the writes already on their way,
+  // so the server gets them in order and every answer is newer than the one before it. Resolves to whether it was saved.
+  function queueWrite(write: () => Promise<ItemDetail>): Promise<boolean> {
     savesOnTheirWay.current++;
-    saveQueue.current = saveQueue.current.then(() => sendChange(changes));
+    const saved = saveQueue.current.then(() => sendWrite(write));
+    saveQueue.current = saved.then(() => undefined);
+    return saved;
   }
 
-  // Sends one change. On success the drawer and the list show what the server saved; on refusal the server's
-  // message is a toast. Once no save is on its way any more, a refusal redraws the fields from the newest
+  // Queues one field change.
+  function save(changes: ItemUpdate) {
+    queueWrite(() => updateItem(userId, itemId, changes));
+  }
+
+  // Sends one write. On success the drawer and the list show what the server saved; on refusal the server's
+  // message is a toast. Once no write is on its way any more, a refusal redraws the fields from the newest
   // answer, so no field ever shows a value older than the server's.
-  async function sendChange(changes: ItemUpdate) {
+  async function sendWrite(write: () => Promise<ItemDetail>): Promise<boolean> {
+    let wasSaved = false;
     try {
-      const saved = await updateItem(userId, itemId, changes);
+      const saved = await write();
       setItem(saved);
       onSaved(saved);
       setSavedFlash({});
+      wasSaved = true;
     } catch (error) {
       showToast((error as Error).message);
       refusedSinceRedraw.current = true;
@@ -148,6 +180,49 @@ export function ItemDrawer({
       refusedSinceRedraw.current = false;
       setResetCount((count) => count + 1);
     }
+    return wasSaved;
+  }
+
+  // Runs a review or date step through the queue and shows its legacy toast once the server saved it.
+  async function runAction(write: () => Promise<ItemDetail>, successMessage: string): Promise<boolean> {
+    const saved = await queueWrite(write);
+    if (saved) showToast(successMessage);
+    return saved;
+  }
+
+  // Closes the date modal and redraws the Due field, so it shows the saved due date again (legacy refreshDrawer).
+  function closeDateModal() {
+    setDateModal(null);
+    setDueFieldCount((count) => count + 1);
+  }
+
+  // Moves a set date or asks for it to move (F19). The server decides which, so the toast follows its answer:
+  // "Due date changed" or "Request sent to Priyanka and Amit". The modal closes once it is saved.
+  async function sendDateChange(field: DateChange["field"], to: string, reason: string): Promise<boolean> {
+    const outcome = { applied: false };
+    const saved = await queueWrite(async () => {
+      const result = await changeItemDate(userId, itemId, { field, to, reason });
+      outcome.applied = result.applied;
+      return result.item;
+    });
+    if (!saved) return false;
+    showToast(outcome.applied ? `${field === "due" ? "Due date" : "Publish date"} changed` : "Request sent to Priyanka and Amit");
+    closeDateModal();
+    return true;
+  }
+
+  // Approves the pending date change request, with the legacy toast for a due date or another date.
+  async function approveNewDate(field: string) {
+    setDecidingDate(true);
+    await runAction(() => approveDateRequest(userId, itemId), field === "due" ? "New due date approved" : "Approved");
+    setDecidingDate(false);
+  }
+
+  // Declines the pending date change request with the note and closes the modal once it is saved.
+  async function declineNewDate(note: string): Promise<boolean> {
+    const saved = await runAction(() => declineDateRequest(userId, itemId, note), "Declined");
+    if (saved) closeDateModal();
+    return saved;
   }
 
   // Copies the item's direct link (F49), or shows it to copy by hand, with the legacy toasts.
@@ -170,7 +245,7 @@ export function ItemDrawer({
   const stepIndex = stepItemIds.indexOf(itemId);
   return (
     <>
-      <div className="scrim" onClick={onClose} />
+      <div className="scrim" onClick={dateModal ? closeDateModal : onClose} />
       <aside ref={drawerRef} className="drawer" role="dialog" aria-modal="true" aria-label="Edit">
         {!item && (
           <div className="drawer-head">
@@ -191,6 +266,20 @@ export function ItemDrawer({
         )}
         {item && renderItem(item)}
       </aside>
+      {item && dateModal?.kind === "change" && (
+        <DateChangeModal
+          item={item}
+          field={dateModal.field}
+          to={dateModal.to}
+          canChangeDirectly={me.can.dates}
+          onSend={(reason) => sendDateChange(dateModal.field, dateModal.to, reason)}
+          onCancel={closeDateModal}
+          showToast={showToast}
+        />
+      )}
+      {item?.dueReq && dateModal?.kind === "decline" && (
+        <DeclineDateModal item={item} requesterName={findName(item.dueReq.by, "the requester")} onDecline={declineNewDate} onCancel={closeDateModal} />
+      )}
     </>
   );
 
@@ -209,6 +298,14 @@ export function ItemDrawer({
       const title = event.target.value.trim();
       event.target.value = title || item.title;
       if (title && title !== item.title) save({ title });
+    }
+
+    // Saves a new due date. A due date that is already set moves only through the date modal, with a reason
+    // (F19, legacy CHG.fld and qdate, lines 1811 and 1820); setting a first due date or clearing it is a normal save.
+    function changeDue(day: string) {
+      if (day === (item.due ?? "")) return;
+      if (item.due && day) setDateModal({ kind: "change", field: "due", to: day });
+      else save({ due: readCode(day) });
     }
 
     // Saves the estimate in hours when it is left changed; an empty field clears it.
@@ -311,6 +408,9 @@ export function ItemDrawer({
                     );
                   })}
               </div>
+              {!me.can.approve && canEdit && item.status !== "done" && item.status !== "dropped" && item.status !== "review" && (
+                <p className="muted status-hint">When it is ready, use Submit for review at the bottom. Priyanka or Amit approves and closes it.</p>
+              )}
             </section>
           )}
           <section className="drawer-section">
@@ -356,10 +456,27 @@ export function ItemDrawer({
                   </select>
                 </label>
               ) : (
-                <label className="field">
-                  Due
-                  <input key={resetCount} type="date" defaultValue={item.due ?? ""} readOnly={!canEdit} onBlur={(event) => event.target.value !== (item.due ?? "") && save({ due: readCode(event.target.value) })} />
-                </label>
+                <div className="field">
+                  <label className="field">
+                    Due
+                    <input
+                      key={`${resetCount}-${dueFieldCount}-${item.due}`}
+                      type="date"
+                      defaultValue={item.due ?? ""}
+                      readOnly={!canEdit}
+                      onBlur={(event) => changeDue(event.target.value)}
+                    />
+                  </label>
+                  {canEdit && (
+                    <span className="quick-dates" role="group" aria-label="Quick due dates">
+                      {quickDueChoices.map(({ choice, label }) => (
+                        <button key={choice} type="button" onClick={() => changeDue(findQuickDay(choice))}>
+                          {label}
+                        </button>
+                      ))}
+                    </span>
+                  )}
+                </div>
               )}
               <label className="field">
                 Work type
@@ -511,6 +628,27 @@ export function ItemDrawer({
               </div>
             </div>
           </section>
+          <DateRequestSection
+            item={item}
+            members={members}
+            canDecide={me.can.dates}
+            deciding={decidingDate}
+            onApprove={() => approveNewDate(item.dueReq!.field)}
+            onDecline={() => setDateModal({ kind: "decline" })}
+          />
+          <DueChangesSection item={item} members={members} />
+          {!isRoutine && (
+            <ReviewSection
+              item={item}
+              me={me}
+              members={members}
+              canEdit={canEdit}
+              onSubmit={(ask) => runAction(() => submitItemForReview(userId, itemId, ask), "Sent for review")}
+              onApprove={(note) => runAction(() => approveItem(userId, itemId, note), "Approved and closed")}
+              onSendBack={(note) => runAction(() => sendItemBack(userId, itemId, note), `Sent back to ${findName(item.owner, "no one")}`)}
+              showToast={showToast}
+            />
+          )}
           <details className="history">
             <summary>History ({item.history.length})</summary>
             <ul>

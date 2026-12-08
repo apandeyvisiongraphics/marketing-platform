@@ -20,7 +20,7 @@ function showMentionsAsNames(text: string, members: Member[]): string {
 }
 
 // Turns typed @Name back into @{memberId} for saving (legacy toTokens). A name that matches nobody stays as typed.
-function storeMentionsAsIds(text: string, members: Member[]): string {
+export function storeMentionsAsIds(text: string, members: Member[]): string {
   return text.replace(/@([A-Za-z][A-Za-z-]*)/g, (mention, name: string) => {
     const member = members.find((each) => each.name.toLowerCase() === name.toLowerCase());
     return member ? `@{${member.id}}` : mention;
@@ -43,7 +43,7 @@ function renderLineBreaks(text: string): ReactNode {
 }
 
 // Shows stored text with its marks: bold, colours, clickable links and highlighted mentions (your own in green).
-function renderRichText(text: string, members: Member[], myMemberId: number): ReactNode {
+export function renderRichText(text: string, members: Member[], myMemberId: number): ReactNode {
   const match = markPattern.exec(text);
   if (!match) return renderLineBreaks(text);
   const [whole, boldText, colour, colouredText, link, mentionedId] = match;

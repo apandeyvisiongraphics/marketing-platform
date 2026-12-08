@@ -1,14 +1,18 @@
 import { useEffect, useState } from "react";
 import type { Me, User } from "@platform/shared";
-import { fetchDevUsers, fetchMe, findItemIdByLegacyId } from "./api";
+import { fetchDevUsers, fetchItems, fetchMe, findItemIdByLegacyId } from "./api";
 import { ItemListPage } from "./ItemListPage";
 import { PageHeader } from "./PageHeader";
+import { ReviewQueuePage } from "./ReviewQueuePage";
 import { findOpenPage, homeOpenPage, SideMenu, type OpenPage } from "./SideMenu";
 import { TeamPage } from "./TeamPage";
 import { ThemeSwitch } from "./ThemeSwitch";
 
 // The pages that list items and so can show an item's drawer, and the one an item link opens on otherwise.
-const itemListPageIds = ["work-plan", "projects"];
+const itemListPageIds = ["work-plan", "projects", "review"];
+
+// How often the menu's review count is fetched again, like the pages' data (spec section 5, Q9).
+const reviewCountRefreshMilliseconds = 15_000;
 const workPlanPage = findOpenPage("work-plan")!;
 
 // Reads the address after "#", for example "work-plan", "item-12" or "item-it-abc".
@@ -41,6 +45,7 @@ export function App() {
   const [openPage, setOpenPage] = useState(() => choosePage(readAddress(), homeOpenPage));
   const [openItemId, setOpenItemId] = useState<number | null>(null);
   const [itemLinkError, setItemLinkError] = useState("");
+  const [reviewCount, setReviewCount] = useState<number | null>(null);
 
   // Loads the test users once when the page opens.
   useEffect(() => {
@@ -85,6 +90,33 @@ export function App() {
     };
   }, [address, me]);
 
+  // Counts the work waiting for review for the menu badge (F58, legacy renderRail, line 4986) while a linked account
+  // is signed in: now, every 15 seconds, and whenever the address changes, so a review shows once the drawer closes.
+  // An answer for an earlier user or address is ignored; a failed count keeps the last one.
+  useEffect(() => {
+    if (me?.status !== "linked") {
+      setReviewCount(null);
+      return;
+    }
+    let stopped = false;
+    const userId = me.user.id;
+
+    // Fetches the items and counts those in review.
+    function countWaitingReviews() {
+      fetchItems(userId)
+        .then((items) => {
+          if (!stopped) setReviewCount(items.filter((item) => item.status === "review" && !item.archived).length);
+        })
+        .catch(() => {});
+    }
+    countWaitingReviews();
+    const refreshTimer = setInterval(countWaitingReviews, reviewCountRefreshMilliseconds);
+    return () => {
+      stopped = true;
+      clearInterval(refreshTimer);
+    };
+  }, [me, address]);
+
   // Signs in as the chosen user by asking the server for their details. The address stays, so a link opened first still works.
   async function signInAs(userId: number) {
     setSignInError("");
@@ -111,6 +143,9 @@ export function App() {
     const isAdmin = me.role === "admin";
     const shownPage = openPage.page.adminOnly && !isAdmin ? homeOpenPage : openPage;
     if (shownPage.page.id === "perms") return <TeamPage userId={me.user.id} ownMemberId={me.memberId!} />;
+    if (shownPage.page.id === "review") {
+      return <ReviewQueuePage key={me.user.id} me={me} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
+    }
     if (itemListPageIds.includes(shownPage.page.id)) {
       return (
         <ItemListPage
@@ -133,7 +168,7 @@ export function App() {
 
   return (
     <div className="shell">
-      <SideMenu me={me} currentPageId={openPage.page.id} />
+      <SideMenu me={me} currentPageId={openPage.page.id} reviewCount={reviewCount} />
       <main className="page">
         <div className="top-bar">
           {/* Brand filter placeholder (F29): it lists only "All brands" and changes nothing; slice 4 wires it up. */}

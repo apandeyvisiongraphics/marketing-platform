@@ -228,7 +228,32 @@ const HistoryEntrySchema = z.object({
 });
 export type HistoryEntry = z.infer<typeof HistoryEntrySchema>;
 
-// A work item as the API returns it (spec section 5), with the fields slice 2a has tables for.
+// One applied change of an existing date (F19, legacy dueHist). `field` is null for the due date
+// and names the other dates, for example "Publish date". approvedBy is set when a request was approved.
+const DueChangeSchema = z.object({
+  id: z.number().int(),
+  field: z.string().nullable(),
+  from: DaySchema,
+  to: DaySchema,
+  by: z.number().int(),
+  approvedBy: z.number().int().nullable(),
+  at: TimestampSchema,
+  reason: z.string(),
+});
+
+// The pending request to move a date, at most one per item (F19, legacy dueReq).
+// `label` is null for the due date and names the other dates, for example "Publish date".
+const DueRequestSchema = z.object({
+  field: z.union([z.enum(["due", "publishDate"]), z.templateLiteral(["ms:", z.number().int()])]),
+  label: z.string().nullable(),
+  from: DaySchema,
+  to: DaySchema,
+  reason: z.string(),
+  by: z.number().int(),
+  at: TimestampSchema,
+});
+
+// A work item as the API returns it (spec section 5), with the fields slices 2a and 2b have tables for.
 // goalId is "_adhoc" for Ad hoc / business as usual. Not set is null; text fields are "" when empty.
 export const ItemSchema = z.object({
   id: z.number().int(),
@@ -276,6 +301,8 @@ export const ItemSchema = z.object({
   blockDept: z.string().nullable(),
   blockEta: DaySchema.nullable(),
   escalatedAt: TimestampSchema.nullable(),
+  dueReq: DueRequestSchema.nullable(),
+  dueHist: z.array(DueChangeSchema),
   archived: z.boolean(),
   demo: z.boolean(),
   source: z.enum(["manual", "pipeline", "starter", "email", "teams", "vector"]),
@@ -354,6 +381,67 @@ export const ItemUpdateSchema = z.strictObject({
   status: StatusSchema.optional(),
 });
 export type ItemUpdate = z.infer<typeof ItemUpdateSchema>;
+
+// The body of POST /api/items/:id/submit-review (F5): what the reviewer should check, optional.
+export const SubmitReviewSchema = z.strictObject({
+  ask: z.string().trim().optional(),
+});
+
+// The body of POST /api/items/:id/approve (F5): a note for the owner, optional.
+export const ApproveReviewSchema = z.strictObject({
+  note: z.string().trim().optional(),
+});
+
+// The body of POST /api/items/:id/send-back (F5): the note is required; the message is the artifact's toast.
+export const SendBackSchema = z.strictObject({
+  note: z
+    .string({ error: "Add a note so the owner knows what to change." })
+    .trim()
+    .min(1, "Add a note so the owner knows what to change."),
+});
+
+// The body of POST /api/items/:id/date-change (F19): which existing date moves, to when, and why.
+// The reason is required; the message is the artifact's toast. Milestone dates come with milestones (slice 2c).
+export const DateChangeSchema = z.strictObject({
+  field: z.enum(["due", "publishDate"]),
+  to: DaySchema,
+  reason: z
+    .string({ error: "Add a reason for the new date." })
+    .trim()
+    .min(1, "Add a reason for the new date."),
+});
+export type DateChange = z.infer<typeof DateChangeSchema>;
+
+// The answer of POST /api/items/:id/date-change: applied is false when a request was stored instead.
+export type DateChangeResult = { applied: boolean; item: ItemDetail };
+
+// The body of POST /api/items/:id/date-request/approve: nothing to send.
+export const DateRequestApproveSchema = z.strictObject({});
+
+// The body of POST /api/items/:id/date-request/decline: a note for the person who asked, optional.
+export const DateRequestDeclineSchema = z.strictObject({
+  note: z.string().trim().optional(),
+});
+
+// The query of GET /api/history (spec section 5): the history written since a moment, newest first,
+// optionally of one record type and by one member. Only items have history text yet (goals and requests
+// come in slices 6 and 5), so `type` accepts only "items".
+export const HistoryQuerySchema = z.object({
+  since: TimestampSchema,
+  type: z.literal("items").optional(),
+  memberId: z.coerce.number().int().positive().optional(),
+});
+export type HistoryQuery = z.infer<typeof HistoryQuerySchema>;
+
+// A record a history line, comment or notification is about.
+const RecordRefSchema = z.object({
+  type: z.enum(["items", "goals", "requests", "updates"]),
+  id: z.number().int(),
+});
+
+// One line of GET /api/history: a history line with the record it belongs to.
+const HistoryFeedEntrySchema = HistoryEntrySchema.extend({ ref: RecordRefSchema });
+export type HistoryFeedEntry = z.infer<typeof HistoryFeedEntrySchema>;
 
 // The path of GET /api/legacy/:type/:legacyId, which finds a record by its old artifact id (F49, Q45).
 export const LegacyLookupParamsSchema = z.object({

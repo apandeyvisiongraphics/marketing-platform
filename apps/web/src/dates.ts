@@ -1,3 +1,5 @@
+import type { Item } from "@platform/shared";
+
 // The team day is the calendar day in India (spec section 1).
 const indiaDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
 
@@ -28,4 +30,33 @@ export function formatMoment(timestamp: string): string {
   if (day === today) return `Today ${time}`;
   if (day === findIndiaDay(new Date(Date.now() - 864e5))) return `Yesterday ${time}`;
   return `${formatDay(day)}, ${time}`;
+}
+
+// Tells whether open work is past its due date in India time (legacy overdue, line 1315).
+export function isOverdue(item: Item): boolean {
+  return item.kind !== "routine" && item.status !== "done" && item.status !== "dropped" && item.due !== null && item.due < findIndiaDay();
+}
+
+// The quick date buttons under the drawer's Due field, in the legacy order (legacy dateF, line 1799).
+export const quickDueChoices = [
+  { choice: "today", label: "Today" },
+  { choice: "friday", label: "Friday" },
+  { choice: "nextWeek", label: "Next week" },
+  { choice: "endOfMonth", label: "End of month" },
+  { choice: "clear", label: "Clear" },
+] as const;
+
+// Gives the day a quick date button picks, counted from today in India (legacy quick, line 1213):
+// today, the coming Friday (today on a Friday), next Monday, the month's last day, or "" to clear.
+export function findQuickDay(choice: (typeof quickDueChoices)[number]["choice"]): string {
+  const today = findIndiaDay();
+  const [year, month, date] = today.split("-").map(Number);
+  const weekday = new Date(Date.UTC(year, month - 1, date)).getUTCDay();
+  // Gives the day that many days after today.
+  const dayFromToday = (days: number) => new Date(Date.UTC(year, month - 1, date + days)).toISOString().slice(0, 10);
+  if (choice === "today") return today;
+  if (choice === "friday") return dayFromToday((5 - weekday + 7) % 7);
+  if (choice === "nextWeek") return dayFromToday(7 - ((weekday + 6) % 7));
+  if (choice === "endOfMonth") return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  return "";
 }

@@ -1,23 +1,33 @@
 import Fastify from "fastify";
 import type { FastifyReply } from "fastify";
 import {
+  ApproveReviewSchema,
+  DateChangeSchema,
+  DateRequestApproveSchema,
+  DateRequestDeclineSchema,
+  HistoryQuerySchema,
   ItemCreateSchema,
   ItemListQuerySchema,
   ItemUpdateSchema,
   LegacyLookupParamsSchema,
   MemberListQuerySchema,
   MemberUpdateSchema,
-  type ItemDetail,
+  SendBackSchema,
+  SubmitReviewSchema,
   type LegacyLookup,
   type Me,
 } from "@platform/shared";
 import type { DbWithTransactions } from "./db";
-import { requireAdmin, requireSignedIn, requireUser } from "./auth";
+import { requireAdmin, requirePermission, requireSignedIn, requireUser } from "./auth";
+import { approveDateRequest, changeItemDate, declineDateRequest } from "./item-dates";
+import { readItemHistoryFeed } from "./item-history";
+import { approveItem, sendItemBack, submitItemForReview } from "./item-review";
 import {
   createItem,
   findItemDetail,
   findItemIdByLegacyId,
   listItems,
+  refusals,
   updateItem,
   type Actor,
   type ItemRefusal,
@@ -159,6 +169,123 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean }) 
     },
   );
 
+  // Submits open work for review (F5), under the owner rule, with an optional "what should the reviewer check".
+  // The reviewers are told and a content piece moves to Submitted.
+  app.post<{ Params: { id: string } }>(
+    "/api/items/:id/submit-review",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const body = SubmitReviewSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await submitItemForReview(options.db, id, body.data.ask ?? "", toActor(request.me!)), 200);
+    },
+  );
+
+  // Approves and closes work waiting for review (F5), with an optional note. Needs `approve`;
+  // the refusal is the artifact's toast.
+  app.post<{ Params: { id: string } }>(
+    "/api/items/:id/approve",
+    { preHandler: requirePermission(options.db, options.devAuth, "approve", refusals.closeOrReopen.error) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const body = ApproveReviewSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await approveItem(options.db, id, body.data.note ?? "", toActor(request.me!)), 200);
+    },
+  );
+
+  // Sends work waiting for review back to its owner (F5) with a required note, which is also
+  // written as the comment "Review: <note>". Needs `approve`; the refusal is the artifact's toast.
+  app.post<{ Params: { id: string } }>(
+    "/api/items/:id/send-back",
+    { preHandler: requirePermission(options.db, options.devAuth, "approve", refusals.closeOrReopen.error) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const body = SendBackSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await sendItemBack(options.db, id, body.data.note, toActor(request.me!)), 200);
+    },
+  );
+
+  // Moves an existing due or publish date with a reason (F19), under the owner rule. With `dates` the date
+  // moves at once (applied: true); without it a request is stored for an approver (applied: false).
+  app.post<{ Params: { id: string } }>(
+    "/api/items/:id/date-change",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const body = DateChangeSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await changeItemDate(options.db, id, body.data, toActor(request.me!)), 200);
+    },
+  );
+
+  // Approves an item's pending date change request (F19). Needs `dates`; the refusal is the artifact's toast.
+  app.post<{ Params: { id: string } }>(
+    "/api/items/:id/date-request/approve",
+    { preHandler: requirePermission(options.db, options.devAuth, "dates", "Only Priyanka or Amit can approve a date change.") },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const body = DateRequestApproveSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await approveDateRequest(options.db, id, toActor(request.me!)), 200);
+    },
+  );
+
+  // Declines an item's pending date change request (F19) with an optional note for the person who asked.
+  // Needs `dates`; the refusal is the artifact's toast.
+  app.post<{ Params: { id: string } }>(
+    "/api/items/:id/date-request/decline",
+    { preHandler: requirePermission(options.db, options.devAuth, "dates", "Only Priyanka or Amit can decline a date change.") },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const body = DateRequestDeclineSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await declineDateRequest(options.db, id, body.data.note ?? "", toActor(request.me!)), 200);
+    },
+  );
+
+  // Lists the history written since a moment, newest first, optionally by one member. Only items have
+  // history text yet. The review queue's "Reviewed in the last 14 days" reads the approved and sent_back lines.
+  app.get("/api/history", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const query = HistoryQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
+    }
+    return readItemHistoryFeed(options.db, query.data);
+  });
+
   // Finds a record's new id from its old artifact id, so old links like #item-it-… keep working (F49, Q45).
   // Goals and requests have no table until slices 6 and 5, so their old ids are not found yet.
   app.get<{ Params: { type: string; legacyId: string } }>(
@@ -187,8 +314,8 @@ function toActor(me: Me): Actor {
   return { memberId: me.memberId!, can: me.can };
 }
 
-// Answers an item write: the item with the success status, or the refusal's status and message.
-function sendItemResult(reply: FastifyReply, result: ItemDetail | ItemRefusal, successCode: 200 | 201) {
+// Answers an item write: its result with the success status, or the refusal's status and message.
+function sendItemResult<Result extends object>(reply: FastifyReply, result: Result | ItemRefusal, successCode: 200 | 201) {
   if ("statusCode" in result) {
     return reply.code(result.statusCode).send({ error: result.error });
   }

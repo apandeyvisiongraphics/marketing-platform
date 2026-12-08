@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Item, ItemDetail, Me, Member, Settings } from "@platform/shared";
 import { fetchItems, fetchMembers, fetchSettings } from "./api";
 import { CreateItemModal } from "./CreateItemModal";
-import { findIndiaDay, formatDay } from "./dates";
+import { formatDay, isOverdue } from "./dates";
 import { ItemDrawer } from "./ItemDrawer";
 import { cadenceLabels, kindLabels, statusLabels } from "./itemLabels";
 import { PageHeader } from "./PageHeader";
@@ -20,11 +20,6 @@ function isListed(item: Item, isProjects: boolean): boolean {
   if (item.status === "dropped") return false;
   const closedDaysAgo = item.status === "done" && item.doneAt ? (Date.now() - Date.parse(item.doneAt)) / 864e5 : 0;
   return closedDaysAgo <= (isProjects ? 30 : 14);
-}
-
-// Tells whether open work is past its due date in India time (legacy overdue, line 1315).
-function isOverdue(item: Item): boolean {
-  return item.kind !== "routine" && item.status !== "done" && item.status !== "dropped" && item.due !== null && item.due < findIndiaDay();
 }
 
 // The Work plan (routines and one-off tasks) or Projects page in its basic List view (part of F9, slice 2a):

@@ -24,6 +24,10 @@
   --green: #8ac202;
   --green-ink: #0e0d0f;
   --warning-bar: #e3a008;
+  --ok-bar: #8ac202;
+  --bad-bar: #d92d20;
+  --info-bar: #2b9fd9;
+  --none-bar: light-dark(#bdbdc0, #4a4a4e);
   --nav: #0e0d0f;
   --nav-2: #1d1d1f;
   --nav-line: #333336;
@@ -124,6 +128,12 @@ select, input[type="email"], input[type="text"], input[type="date"], input[type=
 .chips select { padding: 3px 7px; font-size: 12.5px; }
 .tag { font-size: 11.5px; font-weight: 600; line-height: 1; padding: 4px 7px; border-radius: 6px; background: var(--col); color: var(--ink-2); white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
 .tag.bad { background: var(--bad-soft); color: var(--bad); }
+.tag.line { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-3); }
+.tag .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.btn.sm { padding: 4px 10px; font-size: 12px; min-height: 0; }
+/* A text box with its buttons on one line ("addrow", lines 517-518). */
+.add-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.add-row input { flex: 1 1 160px; }
 
 /* Item list table (lines 415-424 and 824). */
 .table-frame { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -143,6 +153,8 @@ select, input[type="email"], input[type="text"], input[type="date"], input[type=
 .scrim { position: fixed; inset: 0; background: rgba(10, 10, 12, 0.38); z-index: 20; }
 .modal { position: fixed; z-index: 50; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35); padding: 18px 20px; display: grid; gap: 12px; margin: 0; }
 .modal h2 { margin: 0; font-size: 18px; }
+.modal-text { margin: 0; font-size: 13px; }
+.modal-note { margin: 0; font-size: 12px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .field-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .field-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -185,6 +197,18 @@ select, input[type="email"], input[type="text"], input[type="date"], input[type=
 .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 45; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28); padding: 4px; display: grid; min-width: 190px; }
 .menu button { border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 6px; font-size: 13px; font-weight: 600; }
 .menu button:hover { background: var(--accent-soft); }
+.status-hint { margin: 0; font-size: 12px; }
+.review-line { margin: 0; font-size: 13px; }
+/* Quick due dates under the Due field ("quick", lines 506-508). */
+.quick-dates { display: flex; flex-wrap: wrap; gap: 4px; }
+.quick-dates button { border: 0; background: var(--col); border-radius: 6px; padding: 2px 7px; font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+.quick-dates button:hover { background: var(--accent-soft); color: var(--accent); }
+/* A date change or request, green when earlier and red when later ("dc-row", lines 189-192). */
+.date-change-row { border-left: 4px solid var(--line); padding: 6px 10px; font-size: 12.5px; background: var(--surface); }
+.date-change-row.earlier { border-left-color: var(--ok-bar); background: color-mix(in srgb, var(--ok-bar) 8%, var(--surface)); }
+.date-change-row.later { border-left-color: #d46a6a; background: color-mix(in srgb, #d46a6a 8%, var(--surface)); }
+.date-change-row span { color: var(--ink-2); }
+.date-change-actions { margin-top: 6px; }
 .output-note { margin: 0; font-size: 12px; grid-column: 1 / -1; }
 .history > summary { cursor: pointer; font-weight: 700; font-size: 13px; color: var(--ink-2); list-style: none; }
 .history > summary::-webkit-details-marker { display: none; }
@@ -214,6 +238,29 @@ select, input[type="email"], input[type="text"], input[type="date"], input[type=
 .text-amber { color: light-dark(#b26b00, #f0b040); }
 .text-blue { color: #2f6fd0; }
 .text-grey { color: #77777c; }
+
+/* Review queue: two columns, the waiting cards with a blue edge, and rows with a health-coloured edge
+   ("grid2", "stack", "rows", "rowlink", "fi-h", "av" and "h-*", lines 276, 326-330, 346-348, 360, 365-369 and 684). */
+.two-columns { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 1150px) { .two-columns { grid-template-columns: minmax(0, 1fr); } }
+.stack { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.rows { display: grid; gap: 6px; }
+.panel-heading small { font: 600 12px var(--font-body); letter-spacing: 0; text-transform: none; }
+.review-card { border-left: 5px solid var(--info-bar); display: grid; gap: 6px; }
+.title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.review-card-title { font-size: 15px; font-weight: 700; color: inherit; text-decoration: none; }
+.review-card-title:hover { text-decoration: underline; }
+.review-files { margin: 0 0 2px; font-size: 12.5px; }
+.avatar { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10.5px; font-weight: 700; color: #fff; vertical-align: middle; }
+.health-on { --health-bar: var(--ok-bar); }
+.health-risk { --health-bar: var(--warning-bar); }
+.health-late { --health-bar: var(--bad-bar); }
+.health-done { --health-bar: var(--info-bar); }
+.health-none { --health-bar: var(--none-bar); }
+.row-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-left: 5px solid var(--health-bar); border-radius: 10px; background: var(--surface); color: inherit; text-decoration: none; }
+.row-link:hover { border-color: var(--ink-3); border-left-color: var(--health-bar); }
+.row-link b { font-size: 13.5px; overflow-wrap: anywhere; }
+.row-link small { color: var(--ink-3); font-size: 12px; }
 
 /* Toast (lines 552 and 1007). */
 .toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); margin: 0; background: #0e0d0f; color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 13px; z-index: 70; max-width: calc(100% - 32px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); }
