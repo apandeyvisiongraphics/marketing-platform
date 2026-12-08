@@ -44,6 +44,7 @@ const noCan = {
 // A transaction runs on the same fake.
 function createFakeDb(memberRow: Record<string, unknown> | null) {
   const statements: string[] = [];
+  // Records the statement and answers it with the fake rows that match its SQL.
   const query: Db["query"] = async (sql, values) => {
     statements.push(sql);
     if (sql.includes("FROM users WHERE id")) return { rows: values?.[0] === 1 ? [asha] : [] };
