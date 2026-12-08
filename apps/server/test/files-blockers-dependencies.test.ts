@@ -289,11 +289,13 @@ describe("POST /api/items/:id/files", () => {
     expect(response.json().type).toBe("application/octet-stream");
   });
 
-  // A request without a file in the "file" field is refused, and nothing is stored.
+  // A request without a file in the "file" field is refused, and nothing is stored. A text field is never read,
+  // even before the file, so it cannot fill the server's memory.
   it.each([
     ["only a text field", [{ field: "note", content: "hello" }]],
     ["a file in another field", [{ field: "upload", filename: "a.txt", type: "text/plain", content: "a" }]],
     ["a file with no name", [{ field: "file", filename: "", type: "text/plain", content: "a" }]],
+    ["a text field before the file", [{ field: "note", content: "hello" }, { field: "file", filename: "a.txt", type: "text/plain", content: "a" }]],
   ])("refuses %s with 400", async (_, parts) => {
     const id = await createOwnTask();
     const response = await uploadAs(team.member.user, id, parts);
