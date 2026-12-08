@@ -66,6 +66,33 @@ export const refusals = {
   changedSinceUndo: { statusCode: 409, error: "This was changed by someone else after your change, so it cannot be undone." },
 } satisfies Record<string, ItemRefusal>;
 
+// Today's India day in SQL (spec section 1, Q32): "today" is always the India date, computed on the server.
+export const indiaTodaySql = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
+
+// The check-in work days (0 = Sunday … 6 = Saturday) from app_settings.checkin.days, as an SQL integer array.
+const checkinWorkDaysSql = `(SELECT ARRAY(SELECT jsonb_array_elements_text(value->'days')::int)
+  FROM app_settings WHERE key = 'checkin')`;
+
+// The SQL for the work day before a day (legacy prevWork): the latest of the 7 days before it that is a check-in
+// work day, or NULL when no weekday is a work day. `day` is an SQL date expression.
+export function previousWorkDaySql(day: string): string {
+  return `(SELECT max(${day} - step) FROM generate_series(1, 7) AS step
+    WHERE extract(dow FROM ${day} - step)::int = ANY(${checkinWorkDaysSql}::int[]))`;
+}
+
+// An item's check-in columns (Q21, computed and never stored): last_check is its latest entry by anyone, by date
+// then time; streak is 1 for that entry's day plus 1 for each earlier work day in a row with an entry, 0 with none.
+const checkinColumns = `(SELECT json_build_object('date', date::text, 'h', health, 'note', note, 'blocker', blocker,
+     'by', "by", 'at', at)
+   FROM checkin_entries WHERE item_id = items.id ORDER BY date DESC, at DESC LIMIT 1) AS last_check,
+  (WITH RECURSIVE streak_days (day, streak) AS (
+     (SELECT date, 1 FROM checkin_entries WHERE item_id = items.id ORDER BY date DESC LIMIT 1)
+     UNION ALL
+     SELECT previous.day, streak_days.streak + 1
+     FROM streak_days CROSS JOIN LATERAL (SELECT ${previousWorkDaySql("streak_days.day")} AS day) AS previous
+     WHERE EXISTS (SELECT 1 FROM checkin_entries WHERE item_id = items.id AND date = previous.day))
+   SELECT COALESCE(max(streak), 0) FROM streak_days) AS streak`;
+
 // The items columns that make up an Item. Dates are read as "YYYY-MM-DD" text, helpers from item_helpers,
 // dependsOn from item_dependencies (only items that are not deleted), and attachment_count counts the links
 // and files that are not removed.
@@ -96,7 +123,8 @@ const itemColumns = `id, kind, title, status, health, priority, owner_id,
    FROM subtasks WHERE item_id = items.id AND NOT deleted) AS subtasks,
   (SELECT COALESCE(json_agg(json_build_object('id', id, 'name', name, 'date', date::text, 'off', offset_days,
      'done', done, 'doneAt', done_at, 'order', sort_order) ORDER BY date NULLS LAST, sort_order, id), '[]')
-   FROM milestones WHERE item_id = items.id AND NOT deleted) AS milestones`;
+   FROM milestones WHERE item_id = items.id AND NOT deleted) AS milestones,
+  ${checkinColumns}`;
 
 // The items column of each field that is saved as sent.
 const columnOfField: Partial<Record<keyof ItemChanges, string>> = {
@@ -342,6 +370,16 @@ async function notifyAboutUpdate(
 export async function lockItemById(db: Db, id: number): Promise<Item | null> {
   const result = await db.query(`SELECT ${itemColumns} FROM items WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
   return result.rows.length > 0 ? toItem(result.rows[0]) : null;
+}
+
+// Reads the items that are not deleted among the ids and locks their rows until the transaction ends, in id order,
+// so two writes that lock several items at once always lock them in the same order.
+export async function lockItemsByIds(db: Db, ids: number[]): Promise<Item[]> {
+  const result = await db.query(
+    `SELECT ${itemColumns} FROM items WHERE id = ANY($1::int[]) AND deleted_at IS NULL ORDER BY id FOR UPDATE`,
+    [ids],
+  );
+  return result.rows.map(toItem);
 }
 
 // Locks an item and applies the owner rule, for the writes on its sub-tasks and milestones.
@@ -615,7 +653,7 @@ async function listItemTitles(db: Db, ids: number[]): Promise<{ id: number; titl
 
 // The actions an item's history line can record. The review and date actions are slice 2b's,
 // the sub-task, milestone and template actions slice 2c's, the attachment and escalation actions slice 2d's,
-// the duplicate, trash and undo actions slice 2e's.
+// the duplicate, trash and undo actions slice 2e's, the check-in action slice 3's.
 type HistoryAction =
   | "created"
   | "updated"
@@ -642,7 +680,8 @@ type HistoryAction =
   | "deleted"
   | "restored"
   | "undone"
-  | "approval_undone";
+  | "approval_undone"
+  | "checkin";
 
 // Records one line of an item's history: who (null for a server job), what action, and for a change
 // the field, old and new value.
@@ -780,6 +819,8 @@ function toItem(row: Record<string, unknown>): Item {
     subtasks: (row.subtasks as { doneAt: string | null }[]).map(withIsoDoneAt),
     milestones: (row.milestones as { doneAt: string | null }[]).map(withIsoDoneAt),
     attachmentCount: row.attachment_count,
+    lastCheck: row.last_check === null ? null : withIsoTime(row.last_check as { at: string }),
+    streak: row.streak,
     archived: row.archived,
     demo: row.demo,
     source: row.source,

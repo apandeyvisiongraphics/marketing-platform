@@ -317,7 +317,7 @@ test("a member cannot use the close button on her own item", async ({ page, requ
   const item = await createOwnTask(request, mira.userName, mira.memberName, uniqueTitle("member close button"));
   await signInAs(page, mira.userName, `/#item-${item.id}`);
 
-  const statusRow = drawer(page).getByRole("group", { name: labels.statusGroup });
+  const statusRow = drawer(page).getByRole("group", { name: labels.statusGroup, exact: true });
   await expect(statusRow.getByRole("button", { name: labels.approvedStatus })).toBeDisabled();
 });
 

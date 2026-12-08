@@ -299,16 +299,33 @@ export const AttachmentSchema = z.object({
 });
 export type Attachment = z.infer<typeof AttachmentSchema>;
 
+// A status light of a project or task: On track, At risk, Blocked or Late (F6).
+export const HealthSchema = z.enum(["on", "risk", "blocked", "late"]);
+export type Health = z.infer<typeof HealthSchema>;
+
+// The latest check-in entry of an item, by anyone (F6): its India day, light, note, blocker, who and when.
+export const LastCheckSchema = z.object({
+  date: DaySchema,
+  h: HealthSchema,
+  note: z.string(),
+  blocker: z.string(),
+  by: z.number().int(),
+  at: TimestampSchema,
+});
+export type LastCheck = z.infer<typeof LastCheckSchema>;
+
 // A work item as the API returns it (spec section 5), with the fields slices 2a to 2d have tables for.
 // Sub-tasks come in their saved order; milestones by date (undated last), then their saved order.
 // dependsOn lists the items this one waits on (F27); attachmentCount counts its links and files that are not removed.
 // goalId is "_adhoc" for Ad hoc / business as usual. Not set is null; text fields are "" when empty.
+// lastCheck and streak are computed by the server from the check-ins and never stored (Q21): streak counts the work
+// days in a row, back from the latest entry, that have an entry for the item; it is 0 with no entry.
 export const ItemSchema = z.object({
   id: z.number().int(),
   kind: ItemKindSchema,
   title: z.string(),
   status: StatusSchema,
-  health: z.enum(["on", "risk", "blocked", "late"]).nullable(),
+  health: HealthSchema.nullable(),
   priority: PrioritySchema,
   owner: z.number().int().nullable(),
   helpers: z.array(z.number().int()),
@@ -355,6 +372,8 @@ export const ItemSchema = z.object({
   subtasks: z.array(SubtaskSchema),
   milestones: z.array(MilestoneSchema),
   attachmentCount: z.number().int(),
+  lastCheck: LastCheckSchema.nullable(),
+  streak: z.number().int(),
   archived: z.boolean(),
   demo: z.boolean(),
   source: z.enum(["manual", "pipeline", "starter", "email", "teams", "vector"]),
@@ -489,6 +508,69 @@ export const TrashRestoreSchema = z.strictObject({});
 
 // The answer of DELETE /api/items/:id (moved to the trash) and POST /api/trash/:type/:id/restore.
 export type OkResult = { ok: true };
+
+// One item's check-in on a day (F6): its light, note, blocker, kind and when it was saved.
+export const CheckinEntrySchema = z.object({
+  itemId: z.number().int(),
+  h: HealthSchema,
+  note: z.string(),
+  blocker: z.string(),
+  kind: z.enum(["task", "project"]),
+  at: TimestampSchema,
+});
+export type CheckinEntry = z.infer<typeof CheckinEntrySchema>;
+
+// One member's check-in on an India day, with its entries (F6). Entries of deleted items are left out.
+export const CheckinSchema = z.object({
+  date: DaySchema,
+  member: z.number().int(),
+  by: z.number().int(),
+  at: TimestampSchema,
+  entries: z.array(CheckinEntrySchema),
+});
+export type Checkin = z.infer<typeof CheckinSchema>;
+
+// The longest range GET /api/checkins answers, in days between from and to.
+const maximumCheckinRangeDays = 62;
+
+// The query of GET /api/checkins: every member's check-ins from one India day to another, both included,
+// at most 62 days apart.
+export const CheckinListQuerySchema = z
+  .object({ from: DaySchema, to: DaySchema })
+  .refine((query) => query.from <= query.to, "from must be on or before to.")
+  .refine(
+    (query) => Date.parse(query.to) - Date.parse(query.from) <= maximumCheckinRangeDays * 24 * 60 * 60 * 1000,
+    `from and to must be at most ${maximumCheckinRangeDays} days apart.`,
+  );
+export type CheckinListQuery = z.infer<typeof CheckinListQuerySchema>;
+
+// One item's light in POST /api/checkins. A note is required unless the light is On track, and Blocked uses the
+// blocker or else the note; the server checks both, with the artifact's message naming the light.
+const CheckinEntryInputSchema = z.strictObject({
+  itemId: RecordIdSchema,
+  h: HealthSchema,
+  note: LongTextSchema.optional(),
+  blocker: LongTextSchema.optional(),
+});
+
+// The body of POST /api/checkins: today's check-in (India day, set by the server) of 1 to 200 items, each once.
+export const CheckinCreateSchema = z.strictObject({
+  entries: z
+    .array(CheckinEntryInputSchema)
+    .min(1, "Pick a status for each item, then submit.")
+    .max(200, "Check in at most 200 items at a time.")
+    .refine((entries) => new Set(entries.map((entry) => entry.itemId)).size === entries.length, "Send each item once."),
+});
+export type CheckinCreate = z.infer<typeof CheckinCreateSchema>;
+
+// The answer of POST /api/checkins: the ids of the items checked in, and those items after the check-in.
+export type CheckinResult = { saved: number[]; items: Item[] };
+
+// The body of POST /api/checkins/same-as-yesterday: nothing to send.
+export const SameAsYesterdaySchema = z.strictObject({});
+
+// The answer of POST /api/checkins/same-as-yesterday: the ids of the items checked in.
+export type SameAsYesterdayResult = { saved: number[] };
 
 // The text of a sub-task: required, at most 200 characters like other short item text (spec Q57).
 const SubtaskTextSchema = z

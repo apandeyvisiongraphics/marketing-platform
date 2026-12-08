@@ -2,6 +2,8 @@
 import type {
   ApiError,
   Attachment,
+  CheckinCreate,
+  CheckinResult,
   DateChange,
   DateChangeResult,
   HistoryFeedEntry,
@@ -243,6 +245,16 @@ export async function downloadFile(userId: number, fileUrl: string): Promise<Blo
   const response = await fetch(fileUrl, { headers: devUserHeaders(userId) });
   if (!response.ok) await readResponse(response);
   return response.blob();
+}
+
+// Posts today's check-in (India day, set by the server) of the given items (F6) and returns those items after it.
+export async function createCheckins(userId: number, checkin: CheckinCreate): Promise<CheckinResult> {
+  const response = await fetch("/api/checkins", {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(checkin),
+  });
+  return readResponse(response);
 }
 
 // Gets the history lines written since a moment, newest first, each with the record it belongs to.

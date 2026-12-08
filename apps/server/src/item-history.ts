@@ -1,4 +1,4 @@
-import type { HistoryEntry, HistoryFeedEntry, HistoryQuery } from "@platform/shared";
+import type { Health, HistoryEntry, HistoryFeedEntry, HistoryQuery } from "@platform/shared";
 import type { Db } from "./db";
 
 // The artifact's labels for status, priority, cadence and content stage values (legacy STATUS, PRIORITY, CADENCE, CSTAGE).
@@ -23,6 +23,9 @@ const valueLabels: Record<string, Record<string, string>> = {
     published: "Published",
   },
 };
+
+// The artifact's labels of the check-in status lights (legacy CKL).
+export const healthLabels: Record<Health, string> = { on: "On track", risk: "At risk", blocked: "Blocked", late: "Late" };
 
 // The label of each item field in history text, as the artifact's drawer names it (legacy FLBL),
 // and "Archive" for the archive flag, which only an undo line names ("Archive undone").
@@ -132,11 +135,29 @@ function describeHistoryRow(row: Record<string, unknown>, names: Names): string 
   if (row.action === "updated" && String(row.field) in menuChangeTexts) return describeMenuChange(String(row.field), row.new_value);
   if (row.action === "undone") return `${fieldLabels[String(row.field)] ?? row.field} undone`;
   if (row.action === "approval_undone") return "Approval undone";
+  if (row.action === "checkin") return describeCheckin(row.new_value as CheckinEvent, names);
   if (row.action !== "updated") return describeListOrDateAction(String(row.action), String(row.field), row.new_value);
   const field = String(row.field);
   const label = fieldLabels[field] ?? field;
   if (field === "desc" || field === "deliverables" || field === "blockNote") return `${label} edited`;
   return `${label}: ${formatValue(field, row.old_value, names)} → ${formatValue(field, row.new_value, names)}`;
+}
+
+// What a check-in keeps in new_value: the light and the saved note and blocker.
+type CheckinEvent = { h: Health; note: string; blocker: string };
+
+// Makes the artifact's text for a check-in (legacy recordCheckin): "Check-in: <Label>", then " · <note>" when there
+// is a note and " · Blocker: <blocker>" when the blocker is not the note. Mentions show as "@<name>".
+function describeCheckin(checkin: CheckinEvent, names: Names): string {
+  const note = checkin.note ? ` · ${showMentionNames(checkin.note, names)}` : "";
+  const showsBlocker = checkin.blocker !== "" && checkin.blocker !== checkin.note;
+  const blocker = showsBlocker ? ` · Blocker: ${showMentionNames(checkin.blocker, names)}` : "";
+  return `Check-in: ${healthLabels[checkin.h]}${note}${blocker}`;
+}
+
+// Turns each `@{memberId}` in text into "@<name>", or "@someone" for a member no longer in the table (legacy toDisplay).
+function showMentionNames(text: string, names: Names): string {
+  return text.replace(/@\{(\d+)\}/g, (_mention, memberId: string) => `@${names.members.get(Number(memberId)) ?? "someone"}`);
 }
 
 // What a sub-task or milestone change keeps in old_value and new_value: which one, its text or name

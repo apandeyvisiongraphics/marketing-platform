@@ -351,11 +351,11 @@ test.describe("Blocker (F26)", () => {
   test("the Blocker section shows only once the status is Waiting / blocked", async ({ page, request }) => {
     const item = await createTask(request, asha, uniqueTitle("blocker shows"));
     await signInAs(page, asha.userName, `/#item-${item.id}`);
-    await expect(drawer(page).getByRole("group", { name: labels.statusGroup })).toBeVisible();
+    await expect(drawer(page).getByRole("group", { name: labels.statusGroup, exact: true })).toBeVisible();
     await expect(blockerSection(page)).toHaveCount(0);
 
     const saved = waitForSave(page, "PATCH", `/api/items/${item.id}`);
-    await drawer(page).getByRole("group", { name: labels.statusGroup }).getByRole("button", { name: labels.waitingStatus }).click();
+    await drawer(page).getByRole("group", { name: labels.statusGroup, exact: true }).getByRole("button", { name: labels.waitingStatus }).click();
     await saved;
 
     await expect(blockerSection(page)).toBeVisible();
