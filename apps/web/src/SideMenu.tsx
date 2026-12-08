@@ -107,7 +107,7 @@ const menuSections: { heading: string; pages: MenuPage[] }[] = [
       { id: "projects", title: "Projects", icon: <path d="M4 6h9M8 12h12M6 18h8" /> },
       // Badge placeholder (F58): new requests; slice 5 (Pipeline) wires it up.
       { id: "pipeline", title: "Pipeline", icon: <path d="M4 4h16l-6 8v6l-4 2v-8z" />, badge: "count" },
-      // Badge placeholder (F58): items that need review; slice 2 (Items and drawer, F5) wires it up.
+      // Badge (F58): the number of items waiting for review.
       { id: "review", title: "Review queue", icon: reviewIcon, badge: "count" },
     ],
   },
@@ -169,7 +169,8 @@ export function findOpenPage(pageId: string): OpenPage | null {
 // The legacy left menu (the rail): the brand mark, the Launch pages in their groups, and who is signed in.
 // The pages show only for a linked account, and Team & permissions only for an admin.
 // Each page is a link to its address (#<page>), which the app follows.
-export function SideMenu({ me, currentPageId }: { me: Me | null; currentPageId: string }) {
+// The Review queue shows how many items wait for review: plain for admins, amber for everyone else (legacy line 4995).
+export function SideMenu({ me, currentPageId, reviewCount }: { me: Me | null; currentPageId: string; reviewCount: number | null }) {
   const isLinked = me?.status === "linked";
   const isAdmin = isLinked && me.role === "admin";
   const visibleSections = menuSections
@@ -212,7 +213,11 @@ export function SideMenu({ me, currentPageId }: { me: Me | null; currentPageId: 
                     {page.icon}
                   </svg>
                   <span className="side-menu-item-name">{page.title}</span>
-                  {page.badge && <span className={`side-menu-badge ${page.badge}`} />}
+                  {page.id === "review" ? (
+                    <span className={`side-menu-badge ${isAdmin ? "count" : "warning"}`}>{reviewCount || ""}</span>
+                  ) : (
+                    page.badge && <span className={`side-menu-badge ${page.badge}`} />
+                  )}
                 </a>
               ))}
             </div>

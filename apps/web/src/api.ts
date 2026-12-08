@@ -1,6 +1,9 @@
 // The one place the web app talks to the server.
 import type {
   ApiError,
+  DateChange,
+  DateChangeResult,
+  HistoryFeedEntry,
   Item,
   ItemCreate,
   ItemDetail,
@@ -97,6 +100,53 @@ export async function updateItem(userId: number, itemId: number, changes: ItemUp
     headers: { ...devUserHeaders(userId), "content-type": "application/json" },
     body: JSON.stringify(changes),
   });
+  return readResponse(response);
+}
+
+// Sends a JSON body to an item action route (review and date changes) and reads the answer.
+async function postItemAction<Body>(userId: number, itemId: number, action: string, body: object): Promise<Body> {
+  const response = await fetch(`/api/items/${itemId}/${action}`, {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return readResponse(response);
+}
+
+// Submits an item for review (F5) with what the reviewer should check, which may be empty.
+export async function submitItemForReview(userId: number, itemId: number, ask: string): Promise<ItemDetail> {
+  return postItemAction(userId, itemId, "submit-review", { ask });
+}
+
+// Approves and closes an item waiting for review (F5), with an optional note for the owner.
+export async function approveItem(userId: number, itemId: number, note: string): Promise<ItemDetail> {
+  return postItemAction(userId, itemId, "approve", { note });
+}
+
+// Sends an item waiting for review back to its owner (F5). The note is required; the server refuses an empty one.
+export async function sendItemBack(userId: number, itemId: number, note: string): Promise<ItemDetail> {
+  return postItemAction(userId, itemId, "send-back", { note });
+}
+
+// Moves a set due or publish date with a reason (F19). The answer says whether it moved now
+// (the `dates` permission) or was stored as a request for an approver.
+export async function changeItemDate(userId: number, itemId: number, change: DateChange): Promise<DateChangeResult> {
+  return postItemAction(userId, itemId, "date-change", change);
+}
+
+// Approves an item's pending date change request (F19).
+export async function approveDateRequest(userId: number, itemId: number): Promise<ItemDetail> {
+  return postItemAction(userId, itemId, "date-request/approve", {});
+}
+
+// Declines an item's pending date change request (F19), with an optional note for the person who asked.
+export async function declineDateRequest(userId: number, itemId: number, note: string): Promise<ItemDetail> {
+  return postItemAction(userId, itemId, "date-request/decline", { note });
+}
+
+// Gets the history lines written since a moment, newest first, each with the record it belongs to.
+export async function fetchHistorySince(userId: number, since: Date): Promise<HistoryFeedEntry[]> {
+  const response = await fetch(`/api/history?since=${encodeURIComponent(since.toISOString())}`, { headers: devUserHeaders(userId) });
   return readResponse(response);
 }
 
