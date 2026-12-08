@@ -259,8 +259,8 @@ async function insertItem(db: Db, body: ItemCreate, createdBy: number): Promise<
 // Changes only the sent fields of an item (F3, F4) in one transaction: the row, its history,
 // and the notifications. A value equal to the stored one is not a change and writes nothing.
 // An undo (F48) sends expectedUpdatedAt: it is refused when the item changed since, writes "<Label> undone"
-// history, and, as the artifact's undo, notifies no one. An undo from Done back to Review also takes back
-// the approval (legacy rvok's undo).
+// history, and, as the artifact's undo, notifies no one. An undo that leaves Done takes back the approval
+// (legacy rvok's undo); an undo into Done is a new approval and needs `approve`, so it is not sent to review.
 export async function updateItem(
   db: DbWithTransactions,
   id: number,
@@ -279,20 +279,20 @@ export async function updateItem(
     if (unknownReference) return { statusCode: 400, error: unknownReference };
     const dependencyRefusal = changes.dependsOn && (await checkNewDependencies(transaction, before, changes.dependsOn));
     if (dependencyRefusal) return { statusCode: 400, error: dependencyRefusal };
-    const wanted = fillPublishedOn(before, sendClosingToReview(before, changes, actor));
+    const wanted = fillPublishedOn(before, isUndo ? changes : sendClosingToReview(before, changes, actor));
     const changed = listChangedFields(before, wanted);
     const fieldRefusal = findFieldRefusal(before, wanted, changed, actor);
     if (fieldRefusal) return fieldRefusal;
     // A member's close turned into a review is the artifact's Submit for review (legacy `submitReview`).
     const submittedForReview = changed.includes("status") && wanted.status !== changes.status;
-    const undoesApproval = isUndo && changed.includes("status") && before.status === "done" && wanted.status === "review";
+    const undoesApproval = isUndo && changed.includes("status") && before.status === "done";
     if (changed.length > 0) {
       await updateItemRow(transaction, before, wanted, changed, actor.memberId, submittedForReview, undoesApproval);
       if (changed.includes("helpers")) await replaceHelpers(transaction, id, wanted.helpers ?? []);
       if (changed.includes("dependsOn")) await replaceDependencies(transaction, id, wanted.dependsOn ?? []);
       for (const field of changed) {
         const [oldValue, newValue] = await describeForHistory(transaction, field, before, wanted);
-        const action = findHistoryAction(field, isUndo, undoesApproval);
+        const action = findHistoryAction(field, isUndo, undoesApproval && wanted.status === "review");
         await writeHistory(transaction, id, actor.memberId, action, field, oldValue, newValue);
       }
       if (!isUndo) await notifyAboutUpdate(transaction, before, wanted, changed, actor.memberId, submittedForReview);
@@ -314,9 +314,9 @@ async function checkUndoConflict(db: Db, id: number, expectedUpdatedAt: string):
 
 // The history action of one changed field: "updated" for a normal change; for an undo "undone",
 // or "approval_undone" for the status of approved work taken back to review.
-function findHistoryAction(field: keyof ItemChanges, isUndo: boolean, undoesApproval: boolean): HistoryAction {
+function findHistoryAction(field: keyof ItemChanges, isUndo: boolean, undoesApprovalToReview: boolean): HistoryAction {
   if (!isUndo) return "updated";
-  return field === "status" && undoesApproval ? "approval_undone" : "undone";
+  return field === "status" && undoesApprovalToReview ? "approval_undone" : "undone";
 }
 
 // Sends the notifications of a change (F3, F4): the people it concerns, and the reviewers when the work
