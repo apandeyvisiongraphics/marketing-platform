@@ -179,6 +179,21 @@ test.describe("List sort saved in prefs (F29)", () => {
   });
 });
 
+// The view choices each test saves for Asha and Manu, put back afterwards so a saved sort or brand never changes
+// the row order or the rows other test files see. The page closes first, so a save still waiting in it is dropped.
+let savedPrefs: { headers: Record<string, string>; prefs: unknown }[] = [];
+test.beforeEach(async ({ request }) => {
+  savedPrefs = [];
+  for (const user of [asha, manu]) {
+    const headers = await headersFor(request, user.userName);
+    savedPrefs.push({ headers, prefs: (await (await request.get("/api/me/prefs", { headers })).json()).prefs });
+  }
+});
+test.afterEach(async ({ page, request }) => {
+  await page.close();
+  for (const saved of savedPrefs) await request.put("/api/me/prefs", { headers: saved.headers, data: { prefs: saved.prefs } });
+});
+
 test.describe("Top-bar Brand filter (F29)", () => {
   test("choosing a brand limits the list, and Show all brands clears it", async ({ page, request }) => {
     const tag = uniqueTitle("brand");
