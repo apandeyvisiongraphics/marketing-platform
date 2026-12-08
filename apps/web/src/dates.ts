@@ -199,7 +199,7 @@ export function findLastPeriods(cadence: Cadence, workDays: number[]): string[] 
 
 // The Kanban due-date columns of a day (legacy dueBucket, line 5023): "past" before today, "week" up to this Sunday,
 // "next" up to next Sunday, "later" after that, and "none" with no day.
-export type DueBucket = "past" | "week" | "next" | "later" | "none";
+type DueBucket = "past" | "week" | "next" | "later" | "none";
 
 // Gives the due-date column a day falls in (legacy dueBucket, line 5023).
 export function findDueBucket(day: string | null): DueBucket {

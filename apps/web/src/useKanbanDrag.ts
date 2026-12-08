@@ -3,7 +3,7 @@ import type { Item } from "@platform/shared";
 import type { BoardColumn } from "./kanbanColumns";
 
 // Where a dragged card would land: its column and its place among the other cards there.
-export type DropTarget = { itemId: number; columnKey: string; place: number };
+type DropTarget = { itemId: number; columnKey: string; place: number };
 
 // A pointer that went down on a handle: the card, where it started, and whether the drag has begun.
 type PointerStart = {

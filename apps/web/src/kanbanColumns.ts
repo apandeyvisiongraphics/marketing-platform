@@ -11,7 +11,7 @@ export type KanbanColumn = { key: string; label: string; folds: boolean };
 export type BoardColumn = KanbanColumn & { items: Item[] };
 
 // The saved card order of one board and grouping: column key → item ids (legacy kord, line 5048).
-export type ColumnOrders = Record<string, number[]>;
+type ColumnOrders = Record<string, number[]>;
 
 // The "Group by" choices of each page and their legacy keys and labels (legacy lines 2668, 2721 and GBX, line 5035).
 // Status light is left out until slice 4-4 builds its check-in drops.
