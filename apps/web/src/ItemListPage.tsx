@@ -154,15 +154,24 @@ export function ItemListPage({
     );
   }
 
+  // Takes a routine's entry for one period off the list, so a refused first tick shows the box as it was.
+  function removeLogEntry(itemId: number, periodKey: string) {
+    setItems((current) =>
+      (current ?? []).map((item) => (item.id === itemId ? { ...item, log: item.log.filter((old) => old.periodKey !== periodKey) } : item)),
+    );
+  }
+
   // Ticks a Checklist box: shows the new state at once, saves it through the log route and keeps the server's entry.
-  // A refusal puts the routine back as it was and shows the server's message. The toast has no Undo (decision 4).
+  // A refusal puts back only that period's old entry and shows the server's message. The toast has no Undo (decision 4).
   async function tickRoutine(item: Item, periodKey: string, state: RoutineLogEntry["s"]) {
+    const oldEntry = item.log.find((entry) => entry.periodKey === periodKey);
     showLogEntry(item.id, { periodKey, s: state, by: me.memberId!, at: new Date().toISOString() });
     try {
       showLogEntry(item.id, await saveRoutineLog(userId, item.id, periodKey, state));
       showToast(describeRoutineTick(item, periodKey, state));
     } catch (error) {
-      showSavedItem(item);
+      removeLogEntry(item.id, periodKey);
+      if (oldEntry) showLogEntry(item.id, oldEntry);
       showToast((error as Error).message);
     }
   }
