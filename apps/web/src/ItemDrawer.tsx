@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react";
 import type { DateChange, Item, ItemDetail, ItemUpdate, Me, Member, Milestone, Settings } from "@platform/shared";
 import {
+  addLink,
   addMilestones,
   addSubtasks,
   approveDateRequest,
@@ -11,22 +12,27 @@ import {
   reorderSubtasks,
   sendItemBack,
   submitItemForReview,
+  updateAttachment,
   updateItem,
   updateMilestone,
   updateSubtask,
+  uploadFile,
 } from "./api";
+import { BlockerSection } from "./BlockerSection";
 import { ContentSection } from "./ContentSection";
 import { DateChangeModal, type DateTarget, type ItemDateField } from "./DateChangeModal";
 import { DateRequestSection } from "./DateRequestSection";
 import { findQuickDay, formatMoment, quickDueChoices } from "./dates";
 import { DeclineDateModal } from "./DeclineDateModal";
 import { DueChangesSection } from "./DueChangesSection";
+import { FilesSection } from "./FilesSection";
 import { adHocGoalLabel, cadenceLabels, kindLabels, priorityLabels, statusLabels } from "./itemLabels";
 import { MilestonesSection } from "./MilestonesSection";
 import { activityTypeOptions, listOptions, memberOptions, readCode } from "./options";
 import { ReviewSection } from "./ReviewSection";
 import { RichTextField } from "./RichTextField";
 import { SubtasksSection } from "./SubtasksSection";
+import { WaitingOnSection } from "./WaitingOnSection";
 
 // The legacy hint on a status button the person cannot use (legacy line 3733), and the ask that ends refusals.
 const approverHint = "Priyanka or Amit approves, closes or sends back work";
@@ -76,7 +82,8 @@ function describeProgress(item: Item): string | null {
 
 // The legacy item drawer (F3, F4; legacy itemForm, line 1912, with the vg-consistency-v2 header, line 5268):
 // every field saves when it changes, with "Saves as you go" / "✓ Saved"; the status row; Output; details and
-// deliverables with the formatting bar; helpers; history; ‹ › through the items on the list; and "Copy link".
+// deliverables with the formatting bar; helpers; the blocker, waiting on, and files and links; history; ‹ › through the
+// items on the list; and "Copy link".
 // Someone else's item opens view-only with the legacy banner. The server decides; refusals show as toasts.
 export function ItemDrawer({
   userId,
@@ -205,8 +212,8 @@ export function ItemDrawer({
     return wasSaved;
   }
 
-  // Queues a sub-task or milestone write, then reloads the item: those routes answer with the changed sub-tasks or
-  // milestones only, and the reload also brings the new history and, after a template, the work type.
+  // Queues a sub-task, milestone, link or file write, then reloads the item: those routes answer with the changed
+  // child rows only, and the reload also brings the new history and, after a template, the work type.
   function saveChild(write: () => Promise<unknown>): Promise<boolean> {
     return queueWrite(async () => {
       await write();
@@ -225,6 +232,24 @@ export function ItemDrawer({
   async function removeMilestone(milestoneId: number) {
     if (await saveChild(() => updateMilestone(userId, itemId, milestoneId, { deleted: true }))) {
       showToast("Milestone removed", () => saveChild(() => updateMilestone(userId, itemId, milestoneId, { deleted: false })));
+    }
+  }
+
+  // Uploads a file (F25). A refusal shows as the legacy "Upload failed: <reason>." toast.
+  function uploadItemFile(file: File): Promise<boolean> {
+    return saveChild(async () => {
+      try {
+        await uploadFile(userId, itemId, file);
+      } catch (error) {
+        throw new Error(`Upload failed: ${(error as Error).message.replace(/\.$/, "")}.`);
+      }
+    });
+  }
+
+  // Removes a link or file and offers Undo in the toast, which restores it (legacy filedel, line 1886).
+  async function removeAttachment(attachmentId: number) {
+    if (await saveChild(() => updateAttachment(userId, attachmentId, true))) {
+      showToast("Removed", () => saveChild(() => updateAttachment(userId, attachmentId, false)));
     }
   }
 
@@ -474,6 +499,17 @@ export function ItemDrawer({
               {progress && item.status !== "done" && <p className="muted status-hint">{progress}</p>}
             </section>
           )}
+          {!isRoutine && (item.status === "waiting" || item.blocked) && (
+            <BlockerSection
+              key={resetCount}
+              item={item}
+              members={members}
+              myMemberId={me.memberId!}
+              escalationDays={settings.reminders.escDays}
+              canEdit={canEdit}
+              onSave={save}
+            />
+          )}
           <section className="drawer-section">
             <div className="field-grid quick">
               <label className="field">
@@ -708,6 +744,7 @@ export function ItemDrawer({
             onDecline={() => setDateModal({ kind: "decline" })}
           />
           <DueChangesSection item={item} members={members} />
+          {!isRoutine && <WaitingOnSection item={item} userId={userId} members={members} canEdit={canEdit} onSave={save} onOpenItem={onOpenItem} />}
           <ContentSection
             key={`${resetCount}-${dateFieldCount}`}
             item={item}
@@ -728,6 +765,15 @@ export function ItemDrawer({
               onRemove={removeMilestone}
             />
           )}
+          <FilesSection
+            item={item}
+            userId={userId}
+            canEdit={canEdit}
+            onAddLink={(link) => saveChild(() => addLink(userId, itemId, link))}
+            onUpload={uploadItemFile}
+            onRemove={removeAttachment}
+            showToast={showToast}
+          />
           {!isRoutine && (
             <ReviewSection
               item={item}

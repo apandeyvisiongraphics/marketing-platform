@@ -1,6 +1,7 @@
 // The one place the web app talks to the server.
 import type {
   ApiError,
+  Attachment,
   DateChange,
   DateChangeResult,
   HistoryFeedEntry,
@@ -9,6 +10,7 @@ import type {
   ItemDetail,
   ItemUpdate,
   LegacyLookup,
+  LinkCreate,
   Me,
   Member,
   MemberUpdate,
@@ -82,6 +84,12 @@ export async function fetchItems(userId: number): Promise<Item[]> {
   return readResponse(response);
 }
 
+// Gets every work item, archived ones too, so the drawer's "Waiting on" can name archived items it waits on (F27).
+export async function fetchAllItems(userId: number): Promise<Item[]> {
+  const response = await fetch("/api/items", { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
 // Gets one item with its history, for the drawer.
 export async function fetchItem(userId: number, itemId: number): Promise<ItemDetail> {
   const response = await fetch(`/api/items/${itemId}`, { headers: devUserHeaders(userId) });
@@ -149,7 +157,7 @@ export async function declineDateRequest(userId: number, itemId: number, note: s
   return postItemAction(userId, itemId, "date-request/decline", { note });
 }
 
-// Sends a JSON body to a sub-task or milestone route of an item and reads the answer.
+// Sends a JSON body to a sub-task, milestone or link route of an item and reads the answer.
 async function sendItemChildChange<Body>(userId: number, itemId: number, method: "POST" | "PATCH" | "PUT", path: string, body: object): Promise<Body> {
   const response = await fetch(`/api/items/${itemId}/${path}`, {
     method,
@@ -182,6 +190,37 @@ export async function addMilestones(userId: number, itemId: number, body: Milest
 // Saves only the given fields of one milestone (F11); deleted true removes it and false restores it.
 export async function updateMilestone(userId: number, itemId: number, milestoneId: number, changes: MilestoneUpdate): Promise<Milestone> {
   return sendItemChildChange(userId, itemId, "PATCH", `milestones/${milestoneId}`, changes);
+}
+
+// Adds a link with an optional label to an item (F25) and returns it.
+export async function addLink(userId: number, itemId: number, link: LinkCreate): Promise<Attachment> {
+  return sendItemChildChange(userId, itemId, "POST", "links", link);
+}
+
+// Uploads one file to an item as multipart form data (F25) and returns it. The browser sets the content type with its boundary.
+export async function uploadFile(userId: number, itemId: number, file: File): Promise<Attachment> {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await fetch(`/api/items/${itemId}/files`, { method: "POST", headers: devUserHeaders(userId), body: form });
+  return readResponse(response);
+}
+
+// Removes a link or file (deleted true) or restores it (deleted false) (F25) and returns it.
+export async function updateAttachment(userId: number, attachmentId: number, deleted: boolean): Promise<Attachment> {
+  const response = await fetch(`/api/attachments/${attachmentId}`, {
+    method: "PATCH",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify({ deleted }),
+  });
+  return readResponse(response);
+}
+
+// Downloads an uploaded file from its url (/api/files/<id>, F25). It is fetched rather than linked, because the dev
+// login travels in a request header that a plain link cannot send.
+export async function downloadFile(userId: number, fileUrl: string): Promise<Blob> {
+  const response = await fetch(fileUrl, { headers: devUserHeaders(userId) });
+  if (!response.ok) await readResponse(response);
+  return response.blob();
 }
 
 // Gets the history lines written since a moment, newest first, each with the record it belongs to.

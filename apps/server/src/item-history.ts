@@ -51,6 +51,10 @@ const fieldLabels: Record<string, string> = {
   actType: "Activity type",
   qty: "Quantity",
   status: "Status",
+  blockNote: "Blocker",
+  blockWho: "Blocker owner",
+  blockDept: "Blocker department",
+  blockEta: "Expected fix date",
 };
 
 // The settings list that names the codes of each list-coded field.
@@ -115,16 +119,18 @@ async function readNames(db: Db): Promise<Names> {
 }
 
 // Makes the display text of one history line, for example "Owner: Asha → Mira".
-// Imported lines keep the artifact's text; details and deliverables only say they were edited, as in the artifact.
+// Imported lines keep the artifact's text; details, deliverables and the blocker text only say they were edited,
+// as in the artifact.
 function describeHistoryRow(row: Record<string, unknown>, names: Names): string {
   if (row.legacy_text !== null) return String(row.legacy_text);
   if (row.action === "created") return "Created";
   if (row.action === "subtask_updated") return describeSubtaskChange(String(row.field), row.old_value, row.new_value, names);
   if (row.action === "milestone_updated") return describeMilestoneChange(String(row.field), row.old_value, row.new_value);
+  if (row.action === "updated" && row.field === "dependsOn") return describeDependencyChange(row.old_value, row.new_value);
   if (row.action !== "updated") return describeListOrDateAction(String(row.action), String(row.field), row.new_value);
   const field = String(row.field);
   const label = fieldLabels[field] ?? field;
-  if (field === "desc" || field === "deliverables") return `${label} edited`;
+  if (field === "desc" || field === "deliverables" || field === "blockNote") return `${label} edited`;
   return `${label}: ${formatValue(field, row.old_value, names)} → ${formatValue(field, row.new_value, names)}`;
 }
 
@@ -155,12 +161,31 @@ function describeMilestoneChange(field: string, oldValue: unknown, newValue: unk
   return `Milestone ${after.name}: ${before.value ?? "—"} → ${after.value ?? "—"}`;
 }
 
+// An item an item waits on, as its history line keeps it: its id and its title at that moment.
+type Dependency = { id: number; title: string };
+
+// Makes the artifact's text for a change of the items an item waits on (legacy depadd, depdel):
+// "Now waits on: <title>" for one added, "No longer waits on: <title>" for one removed.
+// The artifact changed one at a time; for any other change the text is ours: "Waiting on: A, B → C".
+function describeDependencyChange(oldValue: unknown, newValue: unknown): string {
+  const before = oldValue as Dependency[];
+  const after = newValue as Dependency[];
+  const added = after.filter((item) => !before.some((old) => old.id === item.id));
+  const removed = before.filter((item) => !after.some((now) => now.id === item.id));
+  if (added.length === 1 && removed.length === 0) return `Now waits on: ${added[0].title}`;
+  if (removed.length === 1 && added.length === 0) return `No longer waits on: ${removed[0].title}`;
+  // Lists the titles, or "None" for an empty list.
+  const titles = (items: Dependency[]) => items.map((item) => item.title).join(", ") || "None";
+  return `Waiting on: ${titles(before)} → ${titles(after)}`;
+}
+
 // The details a date action keeps in new_value: the dates, the reason, the label of a milestone or publish
 // date (null for the due date; older lines have none), and the note of a decline.
 type DateEvent = { from: string; to: string; reason: string; label?: string | null; note?: string | null };
 
-// Makes the artifact's text for a sub-task, milestone, review or date action (legacy addSubs, msadd, tplapply,
-// tpldates, askreview, approve, sendback, dueChange, date requests, drok, drno), for example
+// Makes the artifact's text for a sub-task, milestone, attachment, escalation, review or date action
+// (legacy addSubs, msadd, tplapply, tpldates, linkadd, upload, filedel, escalation, askreview, approve, sendback,
+// dueChange, date requests, drok, drno), for example
 // "Revision required: Add the logo" or "Due moved … → …: reason". Review actions keep the ask or note
 // in new_value; date actions keep a DateEvent.
 function describeListOrDateAction(action: string, field: string, newValue: unknown): string {
@@ -169,6 +194,11 @@ function describeListOrDateAction(action: string, field: string, newValue: unkno
   if (action === "milestone_added") return describeAddedMilestone(newValue as { name: string; date: string | null });
   if (action === "template_applied") return `Template applied: ${(newValue as { name: string }).name}`;
   if (action === "milestones_dated") return "Milestone dates set from the start date";
+  if (action === "link_added") return describeAddedLink(newValue as { url: string; label: string | null });
+  if (action === "file_added") return `File added: ${(newValue as { name: string }).name}`;
+  if (action === "attachment_removed") return (newValue as { kind: string }).kind === "file" ? "File removed" : "Link removed";
+  if (action === "attachment_restored") return "Restored";
+  if (action === "escalated") return `Escalated to Amit: ${(newValue as { reason: string }).reason}`;
   if (action === "submitted") return withText("Sent for review", newValue);
   if (action === "approved") return withText("Approved", newValue);
   if (action === "sent_back") return withText("Revision required", newValue);
@@ -181,6 +211,11 @@ function describeListOrDateAction(action: string, field: string, newValue: unkno
   }
   if (action === "date_request_approved") return `${moved} moved ${event.from} → ${event.to} (request approved): ${event.reason}`;
   return withText(`Date change to ${event.to} declined`, event.note ?? null);
+}
+
+// The artifact's text for an added link: "Link added: <label>", or the address when it has no label.
+function describeAddedLink(link: { url: string; label: string | null }): string {
+  return `Link added: ${link.label || link.url}`;
 }
 
 // The artifact's text for added sub-tasks: "Sub-task added: <text>" for one, "<n> sub-tasks added" for more.
@@ -209,6 +244,7 @@ function formatValue(field: string, value: unknown, names: Names): string {
   // Names one team member by id; a member no longer in the table shows as "Someone".
   const memberName = (id: unknown) => names.members.get(Number(id)) ?? "Someone";
   if (field === "owner") return value === null ? "No owner" : memberName(value);
+  if (field === "blockWho") return value === null ? "Not a team member" : memberName(value);
   if (field === "helpers") return (value as number[]).map(memberName).join(", ") || "None";
   if (field === "goalId") return describeGoal(value);
   if (value === null) return "—";

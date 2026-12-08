@@ -10,6 +10,7 @@
     "test": "vitest run --no-file-parallelism"
   },
   "dependencies": {
+    "@fastify/multipart": "10.1.9",
     "@platform/shared": "workspace:*",
     "fastify": "5.12.8",
     "pg": "8.23.1"

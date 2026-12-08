@@ -175,6 +175,10 @@ export type Settings = z.infer<typeof SettingsSchema>;
 // A calendar day, written "YYYY-MM-DD" (India dates, spec section 1).
 const DaySchema = z.iso.date();
 
+// The id of a team member or item sent in a body: a positive whole number that fits PostgreSQL's integer,
+// so a huge id is refused with 400 before the server uses it.
+const RecordIdSchema = z.number().int().positive().max(2147483647);
+
 // The three kinds of work item. A one-off task and a content piece are both "task".
 const ItemKindSchema = z.enum(["routine", "task", "project"]);
 
@@ -280,8 +284,24 @@ export const MilestoneSchema = z.object({
 });
 export type Milestone = z.infer<typeof MilestoneSchema>;
 
-// A work item as the API returns it (spec section 5), with the fields slices 2a to 2c have tables for.
+// One link or uploaded file of an item or request (F25). A file's url is its download route, /api/files/<id>;
+// size (bytes) and type (content type) are null for links. Removed attachments are not listed.
+export const AttachmentSchema = z.object({
+  id: z.number().int(),
+  kind: z.enum(["link", "file"]),
+  url: z.string(),
+  label: z.string().nullable(),
+  name: z.string().nullable(),
+  size: z.number().int().nullable(),
+  type: z.string().nullable(),
+  at: TimestampSchema,
+  by: z.number().int(),
+});
+export type Attachment = z.infer<typeof AttachmentSchema>;
+
+// A work item as the API returns it (spec section 5), with the fields slices 2a to 2d have tables for.
 // Sub-tasks come in their saved order; milestones by date (undated last), then their saved order.
+// dependsOn lists the items this one waits on (F27); attachmentCount counts its links and files that are not removed.
 // goalId is "_adhoc" for Ad hoc / business as usual. Not set is null; text fields are "" when empty.
 export const ItemSchema = z.object({
   id: z.number().int(),
@@ -329,10 +349,12 @@ export const ItemSchema = z.object({
   blockDept: z.string().nullable(),
   blockEta: DaySchema.nullable(),
   escalatedAt: TimestampSchema.nullable(),
+  dependsOn: z.array(z.number().int()),
   dueReq: DueRequestSchema.nullable(),
   dueHist: z.array(DueChangeSchema),
   subtasks: z.array(SubtaskSchema),
   milestones: z.array(MilestoneSchema),
+  attachmentCount: z.number().int(),
   archived: z.boolean(),
   demo: z.boolean(),
   source: z.enum(["manual", "pipeline", "starter", "email", "teams", "vector"]),
@@ -344,8 +366,8 @@ export const ItemSchema = z.object({
 });
 export type Item = z.infer<typeof ItemSchema>;
 
-// One item with its history, newest first: what the drawer shows.
-export const ItemDetailSchema = ItemSchema.extend({ history: z.array(HistoryEntrySchema) });
+// One item with its links and files (oldest first) and its history (newest first): what the drawer shows.
+export const ItemDetailSchema = ItemSchema.extend({ attachments: z.array(AttachmentSchema), history: z.array(HistoryEntrySchema) });
 export type ItemDetail = z.infer<typeof ItemDetailSchema>;
 
 // The query of GET /api/items. Each filter applies only when it is given.
@@ -365,8 +387,9 @@ const ActivityTypeSchema = z
   .string({ error: "Pick an activity type. It is what the Output dashboard counts." })
   .min(1, "Pick an activity type. It is what the Output dashboard counts.");
 
-// A link to published content (F33): http or https only, so a link can never run script when clicked.
-const PublishedUrlSchema = z
+// A web link, such as published content (F33) or a link on an item (F25): http or https only,
+// so a link can never run script when clicked.
+const WebUrlSchema = z
   .url({ protocol: /^https?$/, error: "Enter a link that starts with http:// or https://." })
   .max(2000, describeTooLong(2000));
 
@@ -376,7 +399,7 @@ const PublishedUrlSchema = z
 export const ItemCreateSchema = z.strictObject({
   kind: ItemKindSchema,
   title: TitleSchema,
-  owner: z.number().int().nullish(),
+  owner: RecordIdSchema.nullish(),
   goalId: AdHocGoalSchema,
   type: CodeSchema.nullish(),
   brand: CodeSchema.nullish(),
@@ -395,11 +418,12 @@ export const ItemCreateSchema = z.strictObject({
 export type ItemCreate = z.infer<typeof ItemCreateSchema>;
 
 // The body of PATCH /api/items/:id: only the sent fields change.
-// Fields of later slices (blockers, dependencies, kind, archive, DEMO) are refused until built.
+// Fields of later slices (kind, archive, DEMO) are refused until built.
+// blockWho is the team member who can clear the blocker (F26); dependsOn lists every item this one waits on (F27).
 export const ItemUpdateSchema = z.strictObject({
   title: TitleSchema.optional(),
-  owner: z.number().int().nullable().optional(),
-  helpers: z.array(z.number().int()).optional(),
+  owner: RecordIdSchema.nullable().optional(),
+  helpers: z.array(RecordIdSchema).optional(),
   priority: PrioritySchema.optional(),
   type: CodeSchema.nullable().optional(),
   brand: CodeSchema.nullable().optional(),
@@ -417,11 +441,16 @@ export const ItemUpdateSchema = z.strictObject({
   channel: CodeSchema.nullable().optional(),
   publishDate: DaySchema.nullable().optional(),
   cstage: ContentStageSchema.nullable().optional(),
-  publishedUrl: PublishedUrlSchema.nullable().optional(),
+  publishedUrl: WebUrlSchema.nullable().optional(),
   publishedOn: DaySchema.nullable().optional(),
   actType: ActivityTypeSchema.optional(),
   qty: QuantitySchema.optional(),
   status: StatusSchema.optional(),
+  blockNote: LongTextSchema.optional(),
+  blockWho: RecordIdSchema.nullable().optional(),
+  blockDept: ShortTextSchema.nullable().optional(),
+  blockEta: DaySchema.nullable().optional(),
+  dependsOn: z.array(RecordIdSchema).max(100, "An item can wait on at most 100 items.").optional(),
 });
 export type ItemUpdate = z.infer<typeof ItemUpdateSchema>;
 
@@ -443,7 +472,7 @@ export const SubtaskCreateSchema = z.strictObject({
 export const SubtaskUpdateSchema = z.strictObject({
   text: SubtaskTextSchema.optional(),
   done: z.boolean().optional(),
-  owner: z.number().int().nullable().optional(),
+  owner: RecordIdSchema.nullable().optional(),
   due: DaySchema.nullable().optional(),
   deleted: z.boolean().optional(),
 });
@@ -488,6 +517,19 @@ export const MilestoneUpdateSchema = z.strictObject({
   date: DaySchema.nullable().optional(),
 });
 export type MilestoneUpdate = z.infer<typeof MilestoneUpdateSchema>;
+
+// The body of POST /api/items/:id/links (F25): the web address and an optional label shown instead of it.
+// An empty label is the same as none.
+export const LinkCreateSchema = z.strictObject({
+  url: z.string({ error: "Paste a link first." }).trim().min(1, "Paste a link first.").pipe(WebUrlSchema),
+  label: z.string().trim().max(200, describeTooLong(200)).optional(),
+});
+export type LinkCreate = z.infer<typeof LinkCreateSchema>;
+
+// The body of PATCH /api/attachments/:attachmentId (F25): deleted true removes the link or file, false restores it.
+export const AttachmentUpdateSchema = z.strictObject({
+  deleted: z.boolean(),
+});
 
 // The body of POST /api/items/:id/submit-review (F5): what the reviewer should check, optional.
 export const SubmitReviewSchema = z.strictObject({

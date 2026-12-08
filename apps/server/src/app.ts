@@ -1,7 +1,9 @@
+import multipart, { type MultipartFile } from "@fastify/multipart";
 import Fastify from "fastify";
-import type { FastifyReply } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import {
   ApproveReviewSchema,
+  AttachmentUpdateSchema,
   DateChangeSchema,
   DateRequestApproveSchema,
   DateRequestDeclineSchema,
@@ -10,6 +12,7 @@ import {
   ItemListQuerySchema,
   ItemUpdateSchema,
   LegacyLookupParamsSchema,
+  LinkCreateSchema,
   MemberListQuerySchema,
   MemberUpdateSchema,
   MilestoneCreateSchema,
@@ -24,6 +27,8 @@ import {
 } from "@platform/shared";
 import type { DbWithTransactions } from "./db";
 import { requireAdmin, requirePermission, requireSignedIn, requireUser } from "./auth";
+import type { FileStorage } from "./file-storage";
+import { addFile, addLink, checkFileUploadAllowed, findDownloadableFile, updateAttachment } from "./item-attachments";
 import { approveDateRequest, changeItemDate, declineDateRequest } from "./item-dates";
 import { readItemHistoryFeed } from "./item-history";
 import { addMilestones, updateMilestone } from "./item-milestones";
@@ -46,8 +51,12 @@ import { listUsers } from "./users";
 
 // Builds the web server with all its routes. It does not start listening,
 // so tests can call it directly and the real start-up lives in index.ts.
-export function buildApp(options: { db: DbWithTransactions; devAuth: boolean }) {
+// Uploaded files are kept in the given storage (Q14).
+export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; storage: FileStorage }) {
   const app = Fastify({ logger: process.env.NODE_ENV !== "test" });
+  app.register(multipart, {
+    limits: { fileSize: maximumFileBytes, files: 1, fields: 0, parts: 1, fieldSize: 1024, fieldNameSize: 100 },
+  });
 
   // Health check: answers "ok" so we know the server is up.
   app.get("/api/health", async () => ({ status: "ok" }));
@@ -374,6 +383,103 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean }) 
     },
   );
 
+  // Adds a link to an item (F25), under the owner rule. Only http and https links are accepted.
+  app.post<{ Params: { id: string } }>(
+    "/api/items/:id/links",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const body = LinkCreateSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await addLink(options.db, id, body.data, toActor(request.me!)), 201);
+    },
+  );
+
+  // Uploads one file to an item (F25), under the owner rule: multipart form data with the file in the field
+  // named "file", up to 20 MB, with a name of at most 255 characters. The whole file is read first, so a file
+  // that is too large stores nothing. The item and the owner rule are checked before the bytes are read.
+  app.post<{ Params: { id: string } }>(
+    "/api/items/:id/files",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The item id must be a whole number." });
+      }
+      const part = await readUploadedFilePart(request);
+      const name = part?.filename.trim();
+      if (!part || part.fieldname !== "file" || !name) {
+        return reply.code(400).send({ error: "Choose a file to upload." });
+      }
+      if (name.length > 255) {
+        return reply.code(400).send({ error: "Shorten the file name to 255 characters or fewer." });
+      }
+      const actor = toActor(request.me!);
+      const refusal = await checkFileUploadAllowed(options.db, id, actor);
+      if (refusal) {
+        return reply.code(refusal.statusCode).send({ error: refusal.error });
+      }
+      let content: Buffer;
+      try {
+        content = await part.toBuffer();
+      } catch (error) {
+        if (error instanceof app.multipartErrors.RequestFileTooLargeError) {
+          return reply.code(400).send({ error: "That file is over 20 MB. Upload it to Drive or OneDrive and add the link." });
+        }
+        throw error;
+      }
+      const file = { name, type: part.mimetype, content };
+      return sendItemResult(reply, await addFile(options.db, options.storage, id, file, actor), 201);
+    },
+  );
+
+  // Removes or restores a link or file (F25), under the owner rule of its item.
+  app.patch<{ Params: { attachmentId: string } }>(
+    "/api/attachments/:attachmentId",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const attachmentId = readRecordId(request.params.attachmentId);
+      if (attachmentId === null) {
+        return reply.code(400).send({ error: "The attachment id must be a whole number." });
+      }
+      const body = AttachmentUpdateSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await updateAttachment(options.db, attachmentId, body.data.deleted, toActor(request.me!)), 200);
+    },
+  );
+
+  // Sends an uploaded file to any linked member (Q14: every member sees every item). It always downloads,
+  // with the stored content type, nosniff and a sandbox policy, so an uploaded web page can never run inside
+  // the app. It is never kept in a shared cache.
+  app.get<{ Params: { attachmentId: string } }>(
+    "/api/files/:attachmentId",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const attachmentId = readRecordId(request.params.attachmentId);
+      if (attachmentId === null) {
+        return reply.code(400).send({ error: "The file id must be a whole number." });
+      }
+      const file = await findDownloadableFile(options.db, attachmentId);
+      if (!file) {
+        return reply.code(404).send({ error: "File not found." });
+      }
+      return reply
+        .header("Content-Type", file.type)
+        .header("Content-Disposition", describeDownload(file.name))
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Security-Policy", "sandbox; default-src 'none'")
+        .header("Cache-Control", "private, no-store")
+        .send(options.storage.open(file.storageKey));
+    },
+  );
+
   // Lists the history written since a moment, newest first, optionally by one member. Only items have
   // history text yet. The review queue's "Reviewed in the last 14 days" reads the approved and sent_back lines.
   app.get("/api/history", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
@@ -407,6 +513,9 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean }) 
   return app;
 }
 
+// The largest file an item accepts: 20 MB, as in the artifact.
+const maximumFileBytes = 20 * 1024 * 1024;
+
 // The caller of an item write. requireUser has already made sure they are a linked, active member.
 function toActor(me: Me): Actor {
   return { memberId: me.memberId!, can: me.can };
@@ -423,6 +532,30 @@ function sendItemResult<Result extends object>(reply: FastifyReply, result: Resu
 // Reads a record id from the URL. Returns null unless it is a positive whole number PostgreSQL can store.
 function readRecordId(text: string): number | null {
   return /^[1-9]\d{0,8}$/.test(text) ? Number(text) : null;
+}
+
+// Reads the first file part of an upload's form, without its bytes. Returns undefined when the body is not
+// multipart form data, has no file, or sends a text field before the file, which the limits refuse unread.
+async function readUploadedFilePart(request: FastifyRequest): Promise<MultipartFile | undefined> {
+  if (!request.isMultipart()) return undefined;
+  try {
+    return await request.file();
+  } catch (error) {
+    if (isFieldsLimitError(error)) return undefined;
+    throw error;
+  }
+}
+
+// Tells whether an error is the multipart plugin refusing a text field (the limits allow none).
+function isFieldsLimitError(error: unknown): boolean {
+  return error instanceof Object && "code" in error && error.code === "FST_FIELDS_LIMIT";
+}
+
+// The Content-Disposition header that makes the browser save a file under its name: a plain ASCII name
+// for old browsers (other characters become "_") and the exact name, percent-encoded, for the rest.
+function describeDownload(name: string): string {
+  const plainName = name.replace(/[^A-Za-z0-9 ._-]/g, "_");
+  return `attachment; filename="${plainName}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
 // Turns the problems a Zod schema found into one short message for a 400 answer.

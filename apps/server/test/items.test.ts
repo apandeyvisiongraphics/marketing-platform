@@ -1,8 +1,12 @@
 import type pg from "pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
+import { createTestStorage } from "./test-storage";
 import { createPool, type Db, type DbWithTransactions } from "../src/db";
 import { defaultAppSettings } from "../src/defaults";
+
+// The file storage of the app under test: a new empty temporary folder. These tests upload no files.
+const testStorage = createTestStorage();
 
 // These tests need the local PostgreSQL with the migrations applied (`pnpm migrate`), like seed.test.ts.
 // Each test runs in a transaction that is rolled back, so the local data is not changed.
@@ -43,7 +47,7 @@ async function addPerson(name: string, role: string, active = true) {
 
 // Sends one request as the given login to a fresh app on the test database.
 function requestAs(userId: number, method: "GET" | "POST" | "PATCH", url: string, payload?: object) {
-  return buildApp({ db, devAuth: true }).inject({ method, url, payload, headers: { "x-dev-user-id": String(userId) } });
+  return buildApp({ db, devAuth: true, storage: testStorage }).inject({ method, url, payload, headers: { "x-dev-user-id": String(userId) } });
 }
 
 // Creates an item as the given login and returns its id.
@@ -621,7 +625,7 @@ describe("PATCH /api/items/:id refused and failed writes", () => {
   // A write that fails part way is rolled back whole: the item, its history and its notifications.
   it("saves nothing when a write fails part way", async () => {
     const id = await createItemAs(team.ops.user, { ...taskBody, owner: team.ops.member });
-    const response = await buildApp({ db: failNotificationInserts(db), devAuth: true }).inject({
+    const response = await buildApp({ db: failNotificationInserts(db), devAuth: true, storage: testStorage }).inject({
       method: "PATCH",
       url: `/api/items/${id}`,
       payload: { owner: team.member.member, title: "Changed" },

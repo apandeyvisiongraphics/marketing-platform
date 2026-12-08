@@ -1,6 +1,8 @@
 import {
+  AttachmentSchema,
   ItemDetailSchema,
   ItemSchema,
+  type Attachment,
   type Item,
   type ItemCreate,
   type ItemDetail,
@@ -57,7 +59,8 @@ export const refusals = {
   },
 } satisfies Record<string, ItemRefusal>;
 
-// The items columns that make up an Item. Dates are read as "YYYY-MM-DD" text, helpers from item_helpers.
+// The items columns that make up an Item. Dates are read as "YYYY-MM-DD" text, helpers from item_helpers,
+// dependsOn from item_dependencies, and attachment_count counts the links and files that are not removed.
 const itemColumns = `id, kind, title, status, health, priority, owner_id,
   ARRAY(SELECT member_id FROM item_helpers WHERE item_id = items.id ORDER BY member_id) AS helpers,
   work_type, brand, goal_id, is_ad_hoc, initiative, cadence, extra->>'when' AS "when", active,
@@ -67,6 +70,9 @@ const itemColumns = `id, kind, title, status, health, priority, owner_id,
   request_id, extra->>'template' AS template, activity_type, quantity, review_ask, review_note,
   review_at, review_by, approved_at, approved_by, done_at, blocked, blocked_since, block_note, block_who,
   block_dept, block_eta::text AS block_eta, escalated_at, archived, demo, source, sort_order,
+  ARRAY(SELECT depends_on_id FROM item_dependencies WHERE item_id = items.id ORDER BY depends_on_id) AS depends_on,
+  (SELECT count(*)::int FROM attachments
+   WHERE record_type = 'items' AND record_id = items.id AND NOT deleted) AS attachment_count,
   created_at, created_by, updated_at, updated_by,
   (SELECT json_build_object('field', field, 'label', label, 'from', from_date::text, 'to', to_date::text,
      'reason', reason, 'by', "by", 'at', at)
@@ -105,6 +111,10 @@ const columnOfField: Partial<Record<keyof ItemUpdate, string>> = {
   actType: "activity_type",
   qty: "quantity",
   status: "status",
+  blockNote: "block_note",
+  blockWho: "block_who",
+  blockDept: "block_dept",
+  blockEta: "block_eta",
 };
 
 // The fields kept in the extra JSON column, because no report uses them (spec section 4.2).
@@ -133,11 +143,30 @@ export async function listItems(db: Db, filters: ItemListQuery): Promise<Item[]>
   return result.rows.map(toItem);
 }
 
-// Reads one item that is not deleted, with its history. Returns null when there is none.
+// One attachments row as an Attachment, built as JSON by PostgreSQL. A file's url is its download route.
+export const attachmentJson = `json_build_object('id', id, 'kind', kind,
+  'url', CASE WHEN kind = 'file' THEN '/api/files/' || id ELSE url END, 'label', label, 'name', name,
+  'size', size_bytes, 'type', content_type, 'at', created_at, 'by', created_by)`;
+
+// Reads one item that is not deleted, with its links and files and its history. Returns null when there is none.
 export async function findItemDetail(db: Db, id: number): Promise<ItemDetail | null> {
   const result = await db.query(`SELECT ${itemColumns} FROM items WHERE id = $1 AND deleted_at IS NULL`, [id]);
   if (result.rows.length === 0) return null;
-  return ItemDetailSchema.parse({ ...toItem(result.rows[0]), history: await readItemHistory(db, id) });
+  const attachments = await db.query(
+    `SELECT ${attachmentJson} AS attachment FROM attachments
+     WHERE record_type = 'items' AND record_id = $1 AND NOT deleted ORDER BY created_at, id`,
+    [id],
+  );
+  return ItemDetailSchema.parse({
+    ...toItem(result.rows[0]),
+    attachments: attachments.rows.map((row) => toAttachment(row.attachment)),
+    history: await readItemHistory(db, id),
+  });
+}
+
+// Turns an attachment read as JSON into the Attachment contract, with its time in ISO 8601 form.
+export function toAttachment(json: unknown): Attachment {
+  return AttachmentSchema.parse(withIsoTime(json as { at: string }));
 }
 
 // Finds the new id of an item from its old artifact id (`it-…`), or null (F49, Q45).
@@ -229,6 +258,8 @@ export async function updateItem(
     if (ownerRefusal) return ownerRefusal;
     const unknownReference = await findUnknownReference(transaction, keepNewPeople(before, changes));
     if (unknownReference) return { statusCode: 400, error: unknownReference };
+    const dependencyRefusal = changes.dependsOn && (await checkNewDependencies(transaction, before, changes.dependsOn));
+    if (dependencyRefusal) return { statusCode: 400, error: dependencyRefusal };
     const wanted = fillPublishedOn(before, sendClosingToReview(before, changes, actor));
     const changed = listChangedFields(before, wanted);
     const fieldRefusal = findFieldRefusal(before, wanted, changed, actor);
@@ -238,8 +269,10 @@ export async function updateItem(
     if (changed.length > 0) {
       await updateItemRow(transaction, before, wanted, changed, actor.memberId, submittedForReview);
       if (changed.includes("helpers")) await replaceHelpers(transaction, id, wanted.helpers ?? []);
+      if (changed.includes("dependsOn")) await replaceDependencies(transaction, id, wanted.dependsOn ?? []);
       for (const field of changed) {
-        await writeHistory(transaction, id, actor.memberId, "updated", field, comparable(field, before[field]), comparable(field, wanted[field]));
+        const [oldValue, newValue] = await describeForHistory(transaction, field, before, wanted);
+        await writeHistory(transaction, id, actor.memberId, "updated", field, oldValue, newValue);
       }
       await notifyAboutChanges(transaction, before, wanted, changed, actor.memberId);
       if (changed.includes("status") && wanted.status === "review") {
@@ -290,10 +323,13 @@ async function findMemberName(db: Db, memberId: number): Promise<string> {
 // Returns the 400 message for the first one that is not, or null when all are known.
 export async function findUnknownReference(
   db: Db,
-  fields: Partial<Record<"owner" | keyof typeof listOfField, string | number | null>> & { helpers?: number[] },
+  fields: Partial<Record<"owner" | "blockWho" | keyof typeof listOfField, string | number | null>> & { helpers?: number[] },
 ): Promise<string | null> {
   if (fields.owner != null && !(await areActiveMembers(db, [Number(fields.owner)]))) {
     return "owner: No active team member has this id.";
+  }
+  if (fields.blockWho != null && !(await areActiveMembers(db, [Number(fields.blockWho)]))) {
+    return "blockWho: No active team member has this id.";
   }
   if (fields.helpers && !(await areActiveMembers(db, fields.helpers))) {
     return "helpers: Every helper must be an active team member.";
@@ -307,13 +343,30 @@ export async function findUnknownReference(
   return null;
 }
 
-// Narrows a change to the people who are new to the item: the owner only when it changes, and only
-// the added helpers. Only they must be active, so someone who has since left the team stays on the item
+// Narrows a change to the people who are new to the item: the owner and the blocker owner only when they change,
+// and only the added helpers. Only they must be active, so someone who has since left the team stays on the item
 // and does not block later changes.
 function keepNewPeople(item: Item, changes: ItemUpdate): ItemUpdate {
   const owner = changes.owner === item.owner ? undefined : changes.owner;
+  const blockWho = changes.blockWho === item.blockWho ? undefined : changes.blockWho;
   const helpers = changes.helpers && listAddedHelpers(item, changes.helpers);
-  return { ...changes, owner, helpers };
+  return { ...changes, owner, blockWho, helpers };
+}
+
+// Checks the items an item is to wait on (F27). It cannot wait on itself, and each newly added one must be
+// open work that is not a routine, archived or deleted, the items the artifact's "Waiting on" picker offers.
+// Ones already listed stay even if they have closed since. Returns the 400 message, or null.
+async function checkNewDependencies(db: Db, item: Item, dependsOn: number[]): Promise<string | null> {
+  if (dependsOn.includes(item.id)) return "dependsOn: An item cannot wait on itself.";
+  const added = [...new Set(dependsOn)].filter((id) => !item.dependsOn.includes(id));
+  const result = await db.query(
+    `SELECT count(*)::int AS total FROM items
+     WHERE id = ANY($1::int[]) AND deleted_at IS NULL AND NOT archived AND kind <> 'routine'
+       AND status NOT IN ('done', 'dropped')`,
+    [added],
+  );
+  if (Number(result.rows[0].total) === added.length) return null;
+  return "dependsOn: Each item it waits on must be open work that is not a routine or archived.";
 }
 
 // Lists the helpers in a change who are not helpers of the item yet.
@@ -363,9 +416,9 @@ function listChangedFields(before: Item, wanted: ItemUpdate): (keyof ItemUpdate)
 }
 
 // Puts a value in the form it is compared and written to history in:
-// helpers as sorted ids without repeats, empty text as null.
+// helpers and dependencies as sorted ids without repeats, empty text as null.
 function comparable(field: keyof ItemUpdate, value: unknown): unknown {
-  if (field === "helpers") return [...new Set(value as number[])].sort((a, b) => a - b);
+  if (field === "helpers" || field === "dependsOn") return [...new Set(value as number[])].sort((a, b) => a - b);
   return value === "" || value === undefined ? null : value;
 }
 
@@ -465,8 +518,33 @@ async function replaceHelpers(db: Db, itemId: number, helpers: number[]) {
   ]);
 }
 
+// Replaces the items an item waits on with the given ones.
+async function replaceDependencies(db: Db, itemId: number, dependsOn: number[]) {
+  await db.query("DELETE FROM item_dependencies WHERE item_id = $1", [itemId]);
+  await db.query("INSERT INTO item_dependencies (item_id, depends_on_id) SELECT $1, unnest($2::int[])", [
+    itemId,
+    [...new Set(dependsOn)],
+  ]);
+}
+
+// The old and new value of a changed field as its history line keeps them. The items an item waits on
+// are kept with their titles, so the line still reads well after an item is renamed or deleted.
+async function describeForHistory(db: Db, field: keyof ItemUpdate, before: Item, wanted: ItemUpdate): Promise<[unknown, unknown]> {
+  const oldValue = comparable(field, before[field]);
+  const newValue = comparable(field, wanted[field]);
+  if (field !== "dependsOn") return [oldValue, newValue];
+  return [await listItemTitles(db, oldValue as number[]), await listItemTitles(db, newValue as number[])];
+}
+
+// Reads the id and title of each listed item, in the order of the ids.
+async function listItemTitles(db: Db, ids: number[]): Promise<{ id: number; title: string }[]> {
+  const result = await db.query("SELECT id, title FROM items WHERE id = ANY($1::int[])", [ids]);
+  const titles = new Map(result.rows.map((row) => [Number(row.id), String(row.title)]));
+  return ids.map((id) => ({ id, title: titles.get(id) ?? "" }));
+}
+
 // The actions an item's history line can record. The review and date actions are slice 2b's,
-// the sub-task, milestone and template actions slice 2c's.
+// the sub-task, milestone and template actions slice 2c's, the attachment and escalation actions slice 2d's.
 type HistoryAction =
   | "created"
   | "updated"
@@ -483,13 +561,19 @@ type HistoryAction =
   | "milestone_added"
   | "milestone_updated"
   | "template_applied"
-  | "milestones_dated";
+  | "milestones_dated"
+  | "link_added"
+  | "file_added"
+  | "attachment_removed"
+  | "attachment_restored"
+  | "escalated";
 
-// Records one line of an item's history: who, what action, and for a change the field, old and new value.
+// Records one line of an item's history: who (null for a server job), what action, and for a change
+// the field, old and new value.
 export async function writeHistory(
   db: Db,
   itemId: number,
-  by: number,
+  by: number | null,
   action: HistoryAction,
   field: string | null,
   oldValue: unknown,
@@ -503,7 +587,8 @@ export async function writeHistory(
 }
 
 // Tells the people a change concerns (F3): a new owner and new helpers are "assigned",
-// people newly @mentioned in the details get a "mention" with the details text.
+// people newly @mentioned in the details get a "mention" with the details text,
+// and a new blocker owner gets a "mention" asking them to clear it (F26, legacy CHG.fld blockWho).
 async function notifyAboutChanges(
   db: Db,
   before: Item,
@@ -523,6 +608,9 @@ async function notifyAboutChanges(
     const alreadyMentioned = findMentionedMemberIds(before.desc);
     const added = findMentionedMemberIds(wanted.desc ?? "").filter((memberId) => !alreadyMentioned.includes(memberId));
     await notify(db, added, from, "mention", before.id, wanted.desc ?? "");
+  }
+  if (changed.includes("blockWho") && wanted.blockWho != null) {
+    await notify(db, [wanted.blockWho], from, "mention", before.id, `needs you to clear a blocker on: ${title}`);
   }
 }
 
@@ -545,17 +633,19 @@ export function findMentionedMemberIds(text: string): number[] {
 
 // Writes one notification about an item to each listed member, leaving out the sender and anyone who is
 // not an active team member, as the artifact's `notify` does. The text is cut to 600 characters like the artifact's.
+// A server job sends with no sender (null).
 export async function notify(
   db: Db,
   to: number[],
-  from: number,
+  from: number | null,
   kind: "assigned" | "mention" | "review" | "comment",
   itemId: number,
   text: string,
 ) {
   await db.query(
     `INSERT INTO notifications (to_member, from_member, kind, ref_type, ref_id, text, at)
-     SELECT id, $2, $3, 'items', $4, $5, now() FROM team_members WHERE id = ANY($1::int[]) AND id <> $2 AND active`,
+     SELECT id, $2::int, $3, 'items', $4, $5, now() FROM team_members
+     WHERE id = ANY($1::int[]) AND id IS DISTINCT FROM $2::int AND active`,
     [to, from, kind, itemId, text.slice(0, 600)],
   );
 }
@@ -608,10 +698,12 @@ function toItem(row: Record<string, unknown>): Item {
     blockDept: row.block_dept,
     blockEta: row.block_eta,
     escalatedAt: toTimestamp(row.escalated_at),
+    dependsOn: row.depends_on,
     dueReq: row.due_request === null ? null : withIsoTime(row.due_request as { at: string }),
     dueHist: (row.due_history as { at: string }[]).map(withIsoTime),
     subtasks: (row.subtasks as { doneAt: string | null }[]).map(withIsoDoneAt),
     milestones: (row.milestones as { doneAt: string | null }[]).map(withIsoDoneAt),
+    attachmentCount: row.attachment_count,
     archived: row.archived,
     demo: row.demo,
     source: row.source,
