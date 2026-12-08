@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Item, Me, Settings, User } from "@platform/shared";
+import type { Item, ListValue, Me, Prefs, Settings, User } from "@platform/shared";
 import { fetchDevUsers, fetchItems, fetchMe, fetchSettings, findItemIdByLegacyId } from "./api";
 import { CheckinPage } from "./CheckinPage";
 import { ItemListPage } from "./ItemListPage";
@@ -8,6 +8,7 @@ import { ReviewQueuePage } from "./ReviewQueuePage";
 import { findOpenPage, homeOpenPage, SideMenu, type OpenPage } from "./SideMenu";
 import { TeamPage } from "./TeamPage";
 import { ThemeSwitch } from "./ThemeSwitch";
+import { readTextPref, usePrefs } from "./usePrefs";
 
 // The pages that list items (Daily check-in among them) and so can show an item's drawer, and the one an item link opens on otherwise.
 const itemListPageIds = ["work-plan", "projects", "review", "check-in"];
@@ -15,6 +16,9 @@ const itemListPageIds = ["work-plan", "projects", "review", "check-in"];
 // How often the items behind the menu's review count and check-in badge are fetched again, like the pages' data (spec section 5, Q9).
 const menuItemsRefreshMilliseconds = 15_000;
 const workPlanPage = findOpenPage("work-plan")!;
+
+// The pages the top-bar brand does not filter, which say so while a brand is chosen (legacy gBar, line 3905).
+const everyBrandPageIds = ["check-in", "perms"];
 
 // Reads the address after "#", for example "work-plan", "item-12" or "item-it-abc".
 // A malformed address such as "#%E0" cannot be decoded, so it is read as empty: an unknown address.
@@ -48,6 +52,8 @@ export function App() {
   const [itemLinkError, setItemLinkError] = useState("");
   const [menuItems, setMenuItems] = useState<Item[] | null>(null);
   const [checkinSettings, setCheckinSettings] = useState<Settings["checkin"] | null>(null);
+  const [brands, setBrands] = useState<ListValue[]>([]);
+  const { prefs: prefsState, prefsError, setPref } = usePrefs(me?.status === "linked" ? me.user.id : null);
 
   // Loads the test users once when the page opens.
   useEffect(() => {
@@ -119,15 +125,19 @@ export function App() {
     };
   }, [me, address]);
 
-  // Fetches the check-in due time and work days for the menu's check-in badge and countdown once a linked account
-  // signs in. An answer for an earlier user is ignored; while it is missing or failed, the badge and countdown stay hidden.
+  // Fetches the check-in due time and work days for the menu's check-in badge and countdown, and the brands for the
+  // top-bar Brand select, once a linked account signs in. An answer for an earlier user is ignored; while it is missing
+  // or failed, the badge and countdown stay hidden and the select lists only "All brands".
   useEffect(() => {
     setCheckinSettings(null);
+    setBrands([]);
     if (me?.status !== "linked") return;
     let stopped = false;
     fetchSettings(me.user.id)
       .then((settings) => {
-        if (!stopped) setCheckinSettings(settings.checkin);
+        if (stopped) return;
+        setCheckinSettings(settings.checkin);
+        setBrands(settings.brands);
       })
       .catch(() => {});
     return () => {
@@ -156,8 +166,11 @@ export function App() {
     location.hash = openPage.page.id;
   }
 
+  const chosenBrand = prefsState ? readTextPref(prefsState, "gBrand", "") : "";
+  const brand = brands.some((value) => value.id === chosenBrand) ? chosenBrand : "";
+
   // Draws the open page for a linked account. Team & permissions is for admins only; others see Home instead.
-  function renderPage(me: Me) {
+  function renderPage(me: Me, prefs: Prefs["prefs"]) {
     const isAdmin = me.role === "admin";
     const shownPage = openPage.page.adminOnly && !isAdmin ? homeOpenPage : openPage;
     if (shownPage.page.id === "perms") return <TeamPage userId={me.user.id} ownMemberId={me.memberId!} />;
@@ -165,7 +178,7 @@ export function App() {
       return <CheckinPage key={me.user.id} me={me} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
     }
     if (shownPage.page.id === "review") {
-      return <ReviewQueuePage key={me.user.id} me={me} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
+      return <ReviewQueuePage key={me.user.id} me={me} brand={brand} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
     }
     if (itemListPageIds.includes(shownPage.page.id)) {
       return (
@@ -176,6 +189,9 @@ export function App() {
           openItemId={openItemId}
           onOpenItem={openItem}
           onCloseItem={closeItem}
+          brand={brand}
+          prefs={prefs}
+          setPref={setPref}
         />
       );
     }
@@ -198,13 +214,29 @@ export function App() {
       />
       <main className="page">
         <div className="top-bar">
-          {/* Brand filter placeholder (F29): it lists only "All brands" and changes nothing; slice 4 wires it up. */}
           <label className="top-bar-field">
             Brand
-            <select aria-label="Brand shown across the app">
-              <option>All brands</option>
+            <select aria-label="Brand shown across the app" value={brand} onChange={(event) => setPref("gBrand", event.target.value)}>
+              <option value="">All brands</option>
+              {brands
+                .filter((value) => !value.hidden)
+                .map((value) => (
+                  <option key={value.id} value={value.id}>
+                    {value.name}
+                  </option>
+                ))}
             </select>
           </label>
+          {brand && (
+            <span className="top-bar-note">
+              {everyBrandPageIds.includes(openPage.page.id)
+                ? "This page shows every brand."
+                : `Showing ${brands.find((value) => value.id === brand)!.name} only.`}{" "}
+              <button type="button" className="link-button" onClick={() => setPref("gBrand", "")}>
+                Show all brands
+              </button>
+            </span>
+          )}
           <span className="top-bar-spacer" />
           <label className="top-bar-field">
             Dev user
@@ -233,7 +265,13 @@ export function App() {
             {itemLinkError}
           </p>
         )}
-        {me?.status === "linked" && renderPage(me)}
+        {me?.status === "linked" && prefsError && (
+          <p className="banner" role="alert">
+            {prefsError}
+          </p>
+        )}
+        {me?.status === "linked" && !prefsState && <p className="muted">Loading…</p>}
+        {me?.status === "linked" && prefsState && renderPage(me, prefsState)}
       </main>
     </div>
   );

@@ -56,14 +56,16 @@ function findRecentReviews(history: HistoryFeedEntry[], items: Item[]): RecentRe
 // The legacy Review queue page (F5, legacy VIEWR.review, line 2949): the work waiting for review, oldest first,
 // each with approve and send-back for approvers, and "Reviewed in the last 14 days" beside it.
 // Approve buttons follow `Me.can.approve`, the rule the server enforces (spec section 6; legacy used the role).
-// The items and history are fetched again every 15 seconds. An item opens in the drawer over the page.
+// Only items of the top-bar brand show when one is chosen. The items and history are fetched again every 15 seconds. An item opens in the drawer over the page.
 export function ReviewQueuePage({
   me,
+  brand,
   openItemId,
   onOpenItem,
   onCloseItem,
 }: {
   me: Me;
+  brand: string;
   openItemId: number | null;
   onOpenItem: (itemId: number) => void;
   onCloseItem: () => void;
@@ -182,8 +184,9 @@ export function ReviewQueuePage({
     return members?.find((member) => member.id === memberId)?.name ?? fallback;
   }
 
-  const waiting = (items ?? []).filter((item) => item.status === "review" && !item.archived).sort(compareReviewTimes);
-  const recentReviews = findRecentReviews(history ?? [], items ?? []);
+  const brandItems = (items ?? []).filter((item) => !brand || item.brand === brand);
+  const waiting = brandItems.filter((item) => item.status === "review" && !item.archived).sort(compareReviewTimes);
+  const recentReviews = findRecentReviews(history ?? [], brandItems);
   const isReady = items !== null && history !== null && members !== null && settings !== null;
   const nextStep = me.can.approve
     ? "Approve to close, or send back with a note (Revision required)."

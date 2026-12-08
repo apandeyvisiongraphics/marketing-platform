@@ -1,26 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import type { Item, ItemDetail, Me, Member, Settings } from "@platform/shared";
+import type { Item, ItemDetail, Me, Member, Prefs, Settings } from "@platform/shared";
 import { fetchItems, fetchMembers, fetchSettings } from "./api";
 import { CreateItemModal } from "./CreateItemModal";
-import { formatDay, isOverdue } from "./dates";
+import { FilterBar } from "./FilterBar";
 import { ItemDrawer } from "./ItemDrawer";
-import { cadenceLabels, kindLabels, statusLabels } from "./itemLabels";
+import { emptyFilters, isListed, passesFilters, type ItemFilters } from "./itemFilters";
+import { ItemListTable } from "./ItemListTable";
 import { PageHeader } from "./PageHeader";
 import { Toast, type ToastMessage } from "./Toast";
+import { readTextPref } from "./usePrefs";
+import { ViewSwitch } from "./ViewSwitch";
 
 // How often the list is fetched again, so other people's changes show up (spec section 5, Q9).
 const refreshMilliseconds = 15_000;
 
-// Tells whether an item belongs on the list, as the legacy Work plan and Projects lists choose (legacy wpList, line 2661,
-// and pjList, line 2714): the page's kinds, without archived work, paused routines, dropped work, or work closed
-// more than 14 days ago (30 on Projects).
-function isListed(item: Item, isProjects: boolean): boolean {
-  if (isProjects !== (item.kind === "project") || item.archived) return false;
-  if (item.kind === "routine") return item.active;
-  if (item.status === "dropped") return false;
-  const closedDaysAgo = item.status === "done" && item.doneAt ? (Date.now() - Date.parse(item.doneAt)) / 864e5 : 0;
-  return closedDaysAgo <= (isProjects ? 30 : 14);
-}
+// The legacy views of each page (legacy lines 2668 and 2721), in the legacy order.
+const workPlanViews = [
+  { value: "kanban", label: "Kanban" },
+  { value: "matrix", label: "Checklist" },
+  { value: "list", label: "List" },
+];
+const projectViews = [
+  { value: "timeline", label: "Timeline" },
+  { value: "kanban", label: "Kanban" },
+  { value: "score", label: "Scorecard" },
+  { value: "list", label: "List" },
+];
 
 // The Work plan (routines and one-off tasks) or Projects page in its basic List view (part of F9, slice 2a):
 // title, owner, status and due date, a create button, and a click on a row opens the drawer.
@@ -31,20 +36,30 @@ export function ItemListPage({
   openItemId,
   onOpenItem,
   onCloseItem,
+  brand,
+  prefs,
+  setPref,
 }: {
   me: Me;
   isProjects: boolean;
   openItemId: number | null;
   onOpenItem: (itemId: number) => void;
   onCloseItem: () => void;
+  brand: string;
+  prefs: Prefs["prefs"];
+  setPref: (key: string, value: unknown) => void;
 }) {
   const userId = me.user.id;
+  const prefsKey = isProjects ? "pj" : "wp";
+  const sortKey = readTextPref(prefs, `${prefsKey}Sort`, "");
+  const sortDirection = readTextPref(prefs, `${prefsKey}Dir`, "asc");
   const [items, setItems] = useState<Item[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loadError, setLoadError] = useState("");
   const [newItemKind, setNewItemKind] = useState<Item["kind"] | null>(null);
   const [toast, setToast] = useState<ToastMessage>(null);
+  const [filters, setFilters] = useState<ItemFilters>(emptyFilters);
   const newestLoad = useRef(0);
 
   // Loads the team and the settings lists once, for names and pickers. A late answer for another user is ignored.
@@ -121,14 +136,23 @@ export function ItemListPage({
     setToast({ message, undo });
   }
 
-  // Finds a member's first name, or "No owner" like the legacy list.
-  function findOwnerName(memberId: number | null): string {
-    return members?.find((member) => member.id === memberId)?.name ?? "No owner";
+  // Sorts by a List column: ascending first, then flips the direction on each click of the same column (legacy ACT.sortby, line 2617).
+  function sortBy(columnKey: string) {
+    if (sortKey === columnKey) {
+      setPref(`${prefsKey}Dir`, sortDirection === "asc" ? "desc" : "asc");
+      return;
+    }
+    setPref(`${prefsKey}Sort`, columnKey);
+    setPref(`${prefsKey}Dir`, "asc");
   }
 
-  const listed = (items ?? []).filter((item) => isListed(item, isProjects));
-  const hasAnyOfKind = (items ?? []).some((item) => isProjects === (item.kind === "project"));
+  const brandItems = (items ?? []).filter((item) => !brand || item.brand === brand);
+  const hasAnyOfKind = brandItems.some((item) => isProjects === (item.kind === "project"));
   const isReady = items !== null && members !== null && settings !== null;
+  const listed = isReady
+    ? brandItems.filter((item) => isListed(item, isProjects, filters.showDone) && passesFilters(item, filters, me.memberId!, members, settings))
+    : [];
+  const initiativeCodes = [...new Set(brandItems.flatMap((item) => (item.initId ? [item.initId] : [])))].sort();
   return (
     <section>
       <PageHeader
@@ -170,58 +194,29 @@ export function ItemListPage({
         </div>
       )}
       {isReady && hasAnyOfKind && (
-        <div className="table-frame">
-          <table className="item-table">
-            <thead>
-              <tr>
-                <th>Title</th>
-                {!isProjects && <th>Kind</th>}
-                <th>Owner</th>
-                <th>Status</th>
-                {isProjects && <th>Start</th>}
-                <th>Cadence / due</th>
-              </tr>
-            </thead>
-            <tbody>
-              {listed.map((item) => (
-                <tr key={item.id} onClick={() => onOpenItem(item.id)}>
-                  <td className="item-title">
-                    <a href={`#item-${item.id}`}>{item.title}</a>
-                    {item.demo && <span className="tag demo">DEMO</span>}
-                  </td>
-                  {!isProjects && <td>{kindLabels[item.kind]}</td>}
-                  <td>{findOwnerName(item.owner)}</td>
-                  <td>
-                    {item.kind === "routine" ? (
-                      <>
-                        To do <span className="muted">this period</span>
-                      </>
-                    ) : (
-                      statusLabels[item.status]
-                    )}
-                  </td>
-                  {isProjects && <td>{formatDay(item.start)}</td>}
-                  <td>
-                    {item.kind === "routine" && item.cadence ? (
-                      cadenceLabels[item.cadence]
-                    ) : item.due ? (
-                      <span className={isOverdue(item) ? "overdue" : undefined}>{formatDay(item.due)}</span>
-                    ) : (
-                      <span className="muted">—</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {listed.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="muted table-empty">
-                    Nothing matches these filters.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <div className="chips toolbar">
+            <ViewSwitch views={isProjects ? projectViews : workPlanViews} currentView="list" onChange={(view) => setPref(isProjects ? "pjView" : "wpView", view)} />
+            <FilterBar
+              filters={filters}
+              onChange={setFilters}
+              isProjects={isProjects}
+              members={members}
+              settings={settings}
+              initiativeCodes={initiativeCodes}
+            />
+          </div>
+          <ItemListTable
+            items={listed}
+            isProjects={isProjects}
+            members={members}
+            settings={settings}
+            sortKey={sortKey}
+            sortDirection={sortDirection}
+            onSort={sortBy}
+            onOpenItem={onOpenItem}
+          />
+        </>
       )}
       {isReady && newItemKind && (
         <CreateItemModal

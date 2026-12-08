@@ -21,6 +21,7 @@ import type {
   MilestoneCreate,
   MilestoneUpdate,
   OkResult,
+  Prefs,
   SameAsYesterdayResult,
   Settings,
   Subtask,
@@ -67,6 +68,22 @@ export async function updateMember(userId: number, memberId: number, update: Mem
     method: "PATCH",
     headers: { ...devUserHeaders(userId), "content-type": "application/json" },
     body: JSON.stringify(update),
+  });
+  return readResponse(response);
+}
+
+// Gets the signed-in person's saved preferences (views, sort orders, top-bar brand).
+export async function fetchPrefs(userId: number): Promise<Prefs> {
+  const response = await fetch("/api/me/prefs", { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Saves the signed-in person's whole preferences object, replacing the saved one.
+export async function savePrefs(userId: number, prefs: Prefs["prefs"]): Promise<Prefs> {
+  const response = await fetch("/api/me/prefs", {
+    method: "PUT",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify({ prefs }),
   });
   return readResponse(response);
 }
