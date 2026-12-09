@@ -3,7 +3,7 @@
 import { z } from "zod";
 
 // A quarter code, written "YYYY-Qn". It is also the quarter's display label.
-export const QuarterSchema = z.string().regex(/^\d{4}-Q[1-4]$/);
+export const QuarterSchema = z.string().regex(/^\d{4}-Q[1-4]$/, "Write the quarter as YYYY-Qn, for example 2026-Q1.");
 export type Quarter = z.infer<typeof QuarterSchema>;
 
 // A moment in time set by the server, as an ISO 8601 string.
@@ -142,6 +142,20 @@ const PermissionCellSchema = z.object({
   member: z.union([z.literal(0), z.literal(1)]),
 });
 
+// One goal quarter column in settings (F15): its code, and whether it is hidden or archived.
+// It is also the answer of PUT /api/settings/quarters/:id.
+export const QuarterSettingSchema = z.object({ id: QuarterSchema, hidden: z.boolean(), archived: z.boolean() });
+export type QuarterSetting = z.infer<typeof QuarterSettingSchema>;
+
+// The body of PUT /api/settings/quarters/:id (F15): only the sent fields change; a missing quarter is created.
+// order places the column (smallest first) and fits PostgreSQL's integer.
+export const QuarterUpdateSchema = z.strictObject({
+  hidden: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  order: z.number().int().min(-2147483648).max(2147483647).optional(),
+});
+export type QuarterUpdate = z.infer<typeof QuarterUpdateSchema>;
+
 // Every setting the app needs: the lists, templates, quarters and the app_settings keys.
 export const SettingsSchema = z.object({
   brands: z.array(ListValueSchema),
@@ -152,7 +166,7 @@ export const SettingsSchema = z.object({
   salespeople: z.array(ListValueSchema),
   activityTypes: z.array(ListValueSchema),
   templates: z.array(TemplateSchema),
-  quarters: z.array(z.object({ id: QuarterSchema, hidden: z.boolean(), archived: z.boolean() })),
+  quarters: z.array(QuarterSettingSchema),
   checkin: z.object({
     due: TimeOfDaySchema,
     tz: z.literal("Asia/Kolkata"),
@@ -424,9 +438,9 @@ export const WeeklySheetQuerySchema = z.object({
   week: DaySchema.refine((day) => new Date(`${day}T00:00:00Z`).getUTCDay() === 1, "Pick the Monday of the week (YYYY-MM-DD).").optional(),
 });
 
-// The goal of an item until goals exist (slice 6): only "_adhoc" (Ad hoc / business as usual).
-// The goal is required (F2), so there is no "no goal" value; the message is the artifact's toast.
-const AdHocGoalSchema = z.literal("_adhoc", { error: "Pick a goal, or Ad hoc / business as usual." });
+// The goal of an item or request: a goal id or "_adhoc" (Ad hoc / business as usual). The server checks that the id
+// is a goal that is not deleted. The message is the artifact's toast.
+const GoalIdSchema = z.union([RecordIdSchema, z.literal("_adhoc")], { error: "Pick a goal, or Ad hoc / business as usual." });
 
 // An activity type code. Every card needs one (F31), so it cannot be cleared; the message is the artifact's toast.
 const ActivityTypeSchema = z
@@ -439,14 +453,14 @@ const WebUrlSchema = z
   .url({ protocol: /^https?$/, error: "Enter a link that starts with http:// or https://." })
   .max(2000, describeTooLong(2000));
 
-// The body of POST /api/items. The goal must be chosen, and until goals exist (slice 6)
-// the only goal is "_adhoc". The activity type is required (F31). Messages are the artifact's toasts.
+// The body of POST /api/items. The goal must be chosen: a goal id or "_adhoc".
+// The activity type is required (F31). Messages are the artifact's toasts.
 // A project may name a template (templateId), which adds its milestones dated from the start (F2).
 export const ItemCreateSchema = z.strictObject({
   kind: ItemKindSchema,
   title: TitleSchema,
   owner: RecordIdSchema.nullish(),
-  goalId: AdHocGoalSchema,
+  goalId: GoalIdSchema,
   type: CodeSchema.nullish(),
   brand: CodeSchema.nullish(),
   actType: ActivityTypeSchema,
@@ -481,7 +495,7 @@ export const ItemUpdateSchema = z
     priority: PrioritySchema.optional(),
     type: CodeSchema.nullable().optional(),
     brand: CodeSchema.nullable().optional(),
-    goalId: AdHocGoalSchema.optional(),
+    goalId: GoalIdSchema.optional(),
     initId: ShortTextSchema.nullable().optional(),
     cadence: CadenceSchema.nullable().optional(),
     when: ShortTextSchema.nullable().optional(),
@@ -529,7 +543,7 @@ export const ItemBulkUpdateSchema = z.strictObject({
       due: DaySchema.nullable().optional(),
       type: CodeSchema.nullable().optional(),
       brand: CodeSchema.nullable().optional(),
-      goalId: AdHocGoalSchema.optional(),
+      goalId: GoalIdSchema.optional(),
     })
     .refine((changes) => Object.keys(changes).length > 0, "Pick at least one change."),
 });
@@ -809,8 +823,8 @@ const RequestTitleSchema = z
 // Who asked or for which customer: at most 200 characters. Not set is null, never "".
 const RequestNoteSchema = z.string().trim().min(1, "Send null instead of an empty value.").max(200, describeTooLong(200));
 
-// The goal of a request until goals exist (slice 6): "_adhoc" (Ad hoc / business as usual) or null (No goal).
-const RequestGoalSchema = z.literal("_adhoc", { error: 'Send "_adhoc" or null until goals exist.' }).nullable();
+// The goal of a request: a goal id, "_adhoc" (Ad hoc / business as usual) or null (No goal).
+const RequestGoalSchema = GoalIdSchema.nullable();
 
 // The body of POST /api/requests (F13). Everyone may add a request, with any assignee. The server sets the stage
 // (new), the source (manual), the number and the order.
@@ -856,12 +870,12 @@ export const RequestUpdateSchema = z
 export type RequestUpdate = z.infer<typeof RequestUpdateSchema>;
 
 // The body of POST /api/requests/:id/convert (F14): the work to make from a request. Its title, brand and priority
-// come from the request. The goal must be chosen, and until goals exist (slice 6) the only goal is "_adhoc".
+// come from the request. The goal must be chosen: a goal id or "_adhoc".
 // The activity type is required (F31). A project may name a template, which adds its milestones dated from the start.
 export const RequestConvertSchema = z.strictObject({
   kind: z.enum(["project", "task"]),
   owner: RecordIdSchema.optional(),
-  goalId: AdHocGoalSchema,
+  goalId: GoalIdSchema,
   templateId: CodeSchema.optional(),
   start: DaySchema.optional(),
   due: DaySchema.optional(),
@@ -873,6 +887,103 @@ export type RequestConvert = z.infer<typeof RequestConvertSchema>;
 
 // The answer of POST /api/requests/:id/convert: the new work and the request now linked to it.
 export type RequestConvertResult = { item: ItemDetail; request: Request };
+
+// A goal's status (F16): Not started, On track, At risk, Off track, Achieved (legacy GSTATUS).
+const GoalStatusSchema = z.enum(["not", "on", "risk", "off", "done"]);
+
+// A goal metric's unit (F16): Count, Dollars, Percent, Score.
+const MetricUnitSchema = z.enum(["#", "$", "%", "dec"]);
+
+// Whether a goal metric is better when Higher (up) or Lower (down).
+const MetricDirectionSchema = z.enum(["up", "down"]);
+
+// A goal's measure (F16): name, unit, better when, starting value, target and current. A goal without a saved unit
+// or direction answers "#" and "up", the artifact's defaults. Not set is null.
+export const GoalMetricSchema = z.object({
+  name: z.string().nullable(),
+  unit: MetricUnitSchema,
+  dir: MetricDirectionSchema,
+  base: z.number().nullable(),
+  target: z.number().nullable(),
+  current: z.number().nullable(),
+});
+export type GoalMetric = z.infer<typeof GoalMetricSchema>;
+
+// A goal as the API returns it (spec section 5). stratId is a plain strategy code (Q49). kpiIds lists the linked
+// KPIs in id order; commentCount counts its comments. Not set is null; desc is "" when empty. Progress is not
+// stored: the web app computes it (slice 6 brief, decision 1).
+export const GoalSchema = z.object({
+  id: z.number().int(),
+  title: z.string(),
+  quarter: QuarterSchema.nullable(),
+  owner: z.number().int().nullable(),
+  gstatus: GoalStatusSchema,
+  brand: z.string().nullable(),
+  stratId: z.string().nullable(),
+  desc: z.string(),
+  metric: GoalMetricSchema,
+  kpiIds: z.array(z.number().int()),
+  order: z.number(),
+  archived: z.boolean(),
+  demo: z.boolean(),
+  commentCount: z.number().int(),
+  createdAt: TimestampSchema,
+  createdBy: z.number().int().nullable(),
+  updatedAt: TimestampSchema,
+  updatedBy: z.number().int().nullable(),
+});
+export type Goal = z.infer<typeof GoalSchema>;
+
+// A goal title: required, at most 200 characters. The empty message is the artifact's toast.
+const GoalTitleSchema = z
+  .string({ error: "Name the goal first." })
+  .trim()
+  .min(1, "Name the goal first.")
+  .max(200, describeTooLong(200));
+
+// The body of POST /api/goals (F15): the "+ Goal" modal's title, quarter and owner. The server sets the status
+// (Not started), no brand, an empty description and metric, and the order (now in milliseconds).
+export const GoalCreateSchema = z.strictObject({
+  title: GoalTitleSchema,
+  quarter: QuarterSchema,
+  owner: RecordIdSchema.optional(),
+});
+export type GoalCreate = z.infer<typeof GoalCreateSchema>;
+
+// A metric value: a finite number, or null to clear it.
+const MetricValueSchema = z.number().nullable();
+
+// The metric part of PATCH /api/goals/:id: only the sent metric fields change, and at least one must be sent.
+const GoalMetricUpdateSchema = z
+  .strictObject({
+    name: ShortTextSchema.nullable().optional(),
+    unit: MetricUnitSchema.optional(),
+    dir: MetricDirectionSchema.optional(),
+    base: MetricValueSchema.optional(),
+    target: MetricValueSchema.optional(),
+    current: MetricValueSchema.optional(),
+  })
+  .refine((metric) => Object.keys(metric).length > 0, "Send at least one metric field to change.");
+
+// The body of PATCH /api/goals/:id (F15, F16): only the sent fields change, and at least one must be sent.
+// kpiIds replaces the linked KPIs (at most 100). demo (the DEMO / placeholder label) is admin only.
+export const GoalUpdateSchema = z
+  .strictObject({
+    title: GoalTitleSchema.optional(),
+    quarter: QuarterSchema.nullable().optional(),
+    owner: RecordIdSchema.nullable().optional(),
+    gstatus: GoalStatusSchema.optional(),
+    brand: CodeSchema.nullable().optional(),
+    stratId: ShortTextSchema.nullable().optional(),
+    desc: LongTextSchema.optional(),
+    kpiIds: z.array(RecordIdSchema).max(100, "A goal can link at most 100 KPIs.").optional(),
+    order: z.number().int().optional(),
+    archived: z.boolean().optional(),
+    demo: z.boolean().optional(),
+    metric: GoalMetricUpdateSchema.optional(),
+  })
+  .refine((body) => Object.keys(body).length > 0, "Send at least one field to change.");
+export type GoalUpdate = z.infer<typeof GoalUpdateSchema>;
 
 // A record a history line, comment or notification is about.
 const RecordRefSchema = z.object({
