@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type KeyboardEvent, type MouseEvent } from "react";
-import type { Attachment, ItemDetail, LinkCreate } from "@platform/shared";
+import type { Attachment, LinkCreate } from "@platform/shared";
 import { downloadFile } from "./api";
 
 // The largest file the app takes (legacy upload, line 1890).
@@ -41,9 +41,10 @@ function addWebPrefix(url: string): string {
 // The drawer's "Files & links" section (F25, legacy filesSec as redone at line 5313): the count, one row per file
 // (name, kind, size) and then per link (label or address, "Link", host), each with remove; a row to add a link with
 // an optional label; and "Upload file (up to 20 MB)". Links open in a new tab. A file is fetched with the login and
-// saved under its name. The server decides who may change what; its refusals show as toasts.
+// saved under its name. The server decides who may change what; its refusals show as toasts. It shows the attachments of
+// an item or a pipeline request; the drawer passes the calls that add and remove them.
 export function FilesSection({
-  item,
+  attachments,
   userId,
   canEdit,
   onAddLink,
@@ -51,7 +52,7 @@ export function FilesSection({
   onRemove,
   showToast,
 }: {
-  item: ItemDetail;
+  attachments: Attachment[];
   userId: number;
   canEdit: boolean;
   onAddLink: (link: LinkCreate) => Promise<boolean>;
@@ -63,8 +64,8 @@ export function FilesSection({
   const [linkLabel, setLinkLabel] = useState("");
   const [uploadingName, setUploadingName] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const files = item.attachments.filter((attachment) => attachment.kind === "file");
-  const links = item.attachments.filter((attachment) => attachment.kind === "link");
+  const files = attachments.filter((attachment) => attachment.kind === "file");
+  const links = attachments.filter((attachment) => attachment.kind === "link");
 
   // Adds the typed link with its label and empties both boxes once it is saved. An empty address does nothing.
   async function addTypedLink() {
@@ -115,7 +116,7 @@ export function FilesSection({
     }
   }
 
-  // Draws the remove button of a row, only for people who may edit the item.
+  // Draws the remove button of a row, only for people who may edit the record.
   function renderRemove(attachment: Attachment, label: string) {
     if (!canEdit) return <span />;
     return (

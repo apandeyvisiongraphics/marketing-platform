@@ -269,11 +269,32 @@ export async function addLink(userId: number, itemId: number, link: LinkCreate):
   return sendItemChildChange(userId, itemId, "POST", "links", link);
 }
 
-// Uploads one file to an item as multipart form data (F25) and returns it. The browser sets the content type with its boundary.
+// Uploads one file to an item (F25) and returns it.
 export async function uploadFile(userId: number, itemId: number, file: File): Promise<Attachment> {
+  return uploadFileTo(userId, `/api/items/${itemId}/files`, file);
+}
+
+// Adds a link with an optional label to a pipeline request (F25) and returns it.
+export async function addRequestLink(userId: number, requestId: number, link: LinkCreate): Promise<Attachment> {
+  const response = await fetch(`/api/requests/${requestId}/links`, {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(link),
+  });
+  return readResponse(response);
+}
+
+// Uploads one file to a pipeline request (F25) and returns it.
+export async function uploadRequestFile(userId: number, requestId: number, file: File): Promise<Attachment> {
+  return uploadFileTo(userId, `/api/requests/${requestId}/files`, file);
+}
+
+// Posts one file as multipart form data in the field `file` and reads the answer. The browser sets the content type
+// with its boundary.
+async function uploadFileTo(userId: number, path: string, file: File): Promise<Attachment> {
   const form = new FormData();
   form.append("file", file);
-  const response = await fetch(`/api/items/${itemId}/files`, { method: "POST", headers: devUserHeaders(userId), body: form });
+  const response = await fetch(path, { method: "POST", headers: devUserHeaders(userId), body: form });
   return readResponse(response);
 }
 

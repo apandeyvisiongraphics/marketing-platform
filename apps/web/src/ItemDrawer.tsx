@@ -935,7 +935,7 @@ export function ItemDrawer({
             />
           )}
           <FilesSection
-            item={item}
+            attachments={item.attachments}
             userId={userId}
             canEdit={canEdit}
             onAddLink={(link) => saveChild(() => addLink(userId, itemId, link))}
