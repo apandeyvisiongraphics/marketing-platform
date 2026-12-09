@@ -1,4 +1,5 @@
 import { mkdtempSync, readdirSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type pg from "pg";
@@ -17,6 +18,9 @@ let db: DbWithTransactions;
 
 // The file storage of the app under test, in a new empty temporary folder.
 const storage = createTestStorage();
+
+// A second empty temporary folder, for the test that checks a refused upload stores nothing.
+const emptyStorageFolder = mkdtempSync(join(tmpdir(), "marketing-request-files-"));
 
 // The team of every test, by role; filled with their new ids in beforeEach.
 const team = { admin: { user: 0, member: 0 }, member: { user: 0, member: 0 } };
@@ -112,9 +116,10 @@ afterEach(async () => {
   client.release();
 });
 
-// Closes the connections when all tests are done.
+// Closes the connections and removes the second temporary folder when all tests are done.
 afterAll(async () => {
   await pool.end();
+  await rm(emptyStorageFolder, { recursive: true, force: true });
 });
 
 describe("POST /api/requests/:id/links", () => {
@@ -167,15 +172,14 @@ describe("POST /api/requests/:id/files", () => {
   // An empty file name and a file over 20 MB are refused with the item messages, and nothing is stored.
   it("refuses an upload without a file name or over 20 MB without storing anything", async () => {
     const requestId = await createRequest();
-    const folder = mkdtempSync(join(tmpdir(), "marketing-request-files-"));
-    const emptyStorage = createLocalFileStorage(folder);
+    const emptyStorage = createLocalFileStorage(emptyStorageFolder);
     const noName = await uploadAs(team.member.user, requestId, { name: "", content: "x" }, emptyStorage);
     expect(noName.statusCode).toBe(400);
     expect(noName.json()).toEqual({ error: "Choose a file to upload." });
     const tooLarge = await uploadAs(team.member.user, requestId, { name: "big.bin", content: Buffer.alloc(20 * 1024 * 1024 + 1) }, emptyStorage);
     expect(tooLarge.statusCode).toBe(400);
     expect(tooLarge.json()).toEqual({ error: "That file is over 20 MB. Upload it to Drive or OneDrive and add the link." });
-    expect(readdirSync(folder)).toEqual([]);
+    expect(readdirSync(emptyStorageFolder)).toEqual([]);
     expect(await countAttachmentRows(requestId)).toBe(0);
   });
 });

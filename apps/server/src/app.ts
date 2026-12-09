@@ -801,7 +801,7 @@ const badRecordIdMessages = {
   requests: "The request id must be a whole number.",
 } satisfies Record<AttachmentRecordType, string>;
 
-// The largest file an item accepts: 20 MB, as in the artifact.
+// The largest file an item or request accepts: 20 MB, as in the artifact.
 const maximumFileBytes = 20 * 1024 * 1024;
 
 // The largest preferences body accepted: 64 KB (slice 4 brief, decision 1).
