@@ -27,8 +27,8 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 | Part | Features | Branch | PR | Status | Notes |
 |---|---|---|---|---|---|
 | 4-1 Prefs, filters, sort, brand | F29 | feat/prefs-filters | #20 | MERGED | Auto-merged on 2026-12-08: CI green, no sensitive files. |
-| 4-2 Routine log and Checklist | F8 | feat/routine-log | #21 | WAITING FOR PERSON | CI green. Sensitive file: apps/server/migrations/015_routine_log.sql. |
-| 4-3 Kanban board and cards | F9, F10 | feat/kanban | #22 | WAITING FOR PERSON | Stacked on #21; merges after #21. Checks passed locally. |
+| 4-2 Routine log and Checklist | F8 | feat/routine-log | #21 | MERGED | |
+| 4-3 Kanban board and cards | F9, F10 | feat/kanban | #22 | IN PROGRESS | CI running. |
 | 4-4 Card and Kanban check-in | F7 | feat/card-checkin | | TODO | |
 | 4-5 Timeline, Scorecard, stats | F10 | feat/timeline | | TODO | |
 | 4-6 Bulk edit | F30 | feat/bulk-edit | | TODO | |
