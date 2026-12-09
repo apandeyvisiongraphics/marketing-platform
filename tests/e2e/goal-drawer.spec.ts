@@ -353,6 +353,32 @@ test.describe("Goal fields (F16)", () => {
     await expect(statusButton(page, "Not started")).toHaveAttribute("aria-pressed", "true");
     expect((await readGoal(request, goal.id))?.gstatus).toBe("not");
   });
+
+  test("a member without goals changing the title is refused and the title goes back", async ({ page, request }) => {
+    const goal = await createGoal(request, uniqueTitle("member title"));
+    await openGoalByLink(page, mira.userName, goal);
+
+    const save = await fillAndSave(page, goal.id, labels.title, `${goal.title} changed`);
+
+    expect(save.status).toBe(403);
+    await expect(toast(page, messages.noGoalsPermission)).toBeVisible();
+    await expect(drawer(page).getByLabel(labels.title, { exact: true })).toHaveValue(goal.title);
+    expect((await readGoal(request, goal.id))?.title).toBe(goal.title);
+  });
+
+  test("a member without goals changing the owner is refused and the owner goes back", async ({ page, request }) => {
+    const goal = await createGoal(request, uniqueTitle("member owner"));
+    const ashaMember = await findOwnMember(request, asha.userName);
+    await openGoalByLink(page, mira.userName, goal);
+    const ownerSelect = drawer(page).getByRole("combobox", { name: labels.ownerField, exact: true });
+
+    const save = await doAndWaitForGoalSave(page, goal.id, () => ownerSelect.selectOption({ label: ashaMember.name }).then(() => undefined));
+
+    expect(save.status).toBe(403);
+    await expect(toast(page, messages.noGoalsPermission)).toBeVisible();
+    await expect(ownerSelect).toHaveValue(String(goal.owner));
+    expect((await readGoal(request, goal.id))?.owner).toBe(goal.owner);
+  });
 });
 
 test.describe("Measure and progress (F16, decision 1)", () => {
