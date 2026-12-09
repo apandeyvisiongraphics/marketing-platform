@@ -1,7 +1,7 @@
 import type { Item } from "@platform/shared";
 import type { Db } from "./db";
 import { healthLabels, routineStateLabels, valueLabels } from "./item-history";
-import { indiaTodaySql, isClosed, listItems } from "./items";
+import { indiaTodaySql, isClosed, listItemsOfMember } from "./items";
 import { listMembers } from "./members";
 import { findMonday, findPeriodKey } from "./routine-log";
 
@@ -37,7 +37,7 @@ export async function buildWeeklySheet(db: Db, memberId: number, week: string | 
   const member = members.find((candidate) => candidate.id === memberId);
   if (!member) return null;
   const days = await readSheetDays(db, week);
-  const items = (await listItems(db, {})).filter((item) => involvesMember(item, memberId));
+  const items = await listItemsOfMember(db, memberId);
   const checkinDays = await countCheckinDays(db, memberId, days.workDays);
   const notes = await listWeekNotes(db, memberId, days.workDays);
   const memberNames = new Map(members.map((each) => [each.id, each.name]));
@@ -51,11 +51,6 @@ async function readSheetDays(db: Db, week: string | undefined): Promise<SheetDay
   const today = result.rows[0].today as string;
   const monday = week ?? findMonday(today);
   return { today, monday, workDays: [0, 1, 2, 3, 4].map((offset) => addDays(monday, offset)) };
-}
-
-// Tells whether a member owns or helps on an item (legacy involves).
-function involvesMember(item: Item, memberId: number): boolean {
-  return item.owner === memberId || item.helpers.includes(memberId);
 }
 
 // Counts the given days on which the member has a check-in.
@@ -79,6 +74,10 @@ async function listWeekNotes(db: Db, memberId: number, workDays: string[]): Prom
   return result.rows as WeekNote[];
 }
 
+// The member's work as the sheet groups it: open, overdue and due-soon tasks and projects as of today, the items
+// done in the week shown, and the open routines.
+type SheetWork = { open: Item[]; overdue: Item[]; dueSoon: Item[]; done: Item[]; routines: Item[] };
+
 // Writes the whole sheet page from the member's items, days, check-in count and notes.
 function writeSheetHtml(
   member: { name: string; fullName: string },
@@ -88,45 +87,68 @@ function writeSheetHtml(
   notes: WeekNote[],
   memberNames: Map<number, string>,
 ): string {
-  const { today, monday } = days;
-  const open = items.filter((item) => item.kind !== "routine" && !item.archived && !isClosed(item.status));
-  const overdue = open.filter((item) => isOverdue(item, today));
-  const dueSoon = open.filter((item) => item.due !== null && item.due >= today && item.due <= addDays(today, 7));
-  const done = items.filter((item) => item.status === "done" && item.doneAt !== null && isInWeek(indiaDay(item.doneAt), monday));
-  const routines = items.filter((item) => item.kind === "routine" && !item.archived && item.active);
-  const periodDay = today < addDays(monday, 6) ? today : addDays(monday, 6);
-  const fullName = member.fullName && member.fullName !== member.name
-    ? ` <span style="font-weight:400;color:#626265;font-size:15px">${escapeHtml(member.fullName)}</span>` : "";
+  const work = groupSheetWork(items, days);
+  const periodDay = findRoutinePeriodDay(days);
   // Writes one work row of this sheet.
-  const row = (item: Item) => writeItemRow(item, today, memberNames);
+  const row = (item: Item) => writeItemRow(item, days.today, memberNames);
   return (
-    `<!doctype html><html><head><meta charset="utf-8"><title>Weekly sheet · ${escapeHtml(member.name)} · ${formatDay(monday, today, true)}</title>` +
-    `<style>${sheetStyle}</style></head><body><div class="bar"></div><div class="vg">VISION GRAPHICS · MARKETING DESK</div>` +
-    `<div class="k" style="margin-top:10px">Weekly sheet · week of ${formatDay(monday, today, true)}</div><h1>${escapeHtml(member.name)}${fullName}</h1>` +
-    writeTiles(open.length, overdue.length, dueSoon.length, done.length, findRoutinePercent(routines, periodDay), checkinDays, days.workDays.length) +
-    (overdue.length ? `<h2>Needs attention</h2><table>${overdue.map(row).join("")}</table>` : "") +
-    `<h2>Open work by goal</h2>${writeOpenWorkByGoal(open, row)}` +
-    `<h2>Routines this period</h2><table>${writeRoutineRows(routines, periodDay)}</table>` +
-    `<h2>Done in the last 7 days</h2>${writeDoneList(done, today)}` +
-    `<h2>Check-in notes this week</h2>${writeWeekNotes(notes, today, memberNames)}` +
+    writeSheetHead(member, days) +
+    writeTiles(work, findRoutinePercent(work.routines, periodDay), checkinDays, days.workDays.length) +
+    (work.overdue.length ? `<h2>Needs attention</h2><table>${work.overdue.map(row).join("")}</table>` : "") +
+    `<h2>Open work by goal</h2>${writeOpenWorkByGoal(work.open, row)}` +
+    `<h2>Routines this period</h2><table>${writeRoutineRows(work.routines, periodDay)}</table>` +
+    `<h2>Done in the last 7 days</h2>${writeDoneList(work.done, days.today)}` +
+    `<h2>Check-in notes this week</h2>${writeWeekNotes(notes, days.today, memberNames)}` +
     '<h2>Discussion notes</h2><div class="box"></div><h2>Agreed next steps</h2><div class="box"></div>' +
     `<p class="k" style="margin-top:16px">Generated ${escapeHtml(formatNow())} from Marketing Desk</p></body></html>`
   );
 }
 
+// Groups the member's items into the sheet's lists (legacy openWork, overdue, routineOpen).
+function groupSheetWork(items: Item[], days: SheetDays): SheetWork {
+  const { today, monday } = days;
+  const open = items.filter((item) => item.kind !== "routine" && !item.archived && !isClosed(item.status));
+  return {
+    open,
+    overdue: open.filter((item) => isOverdue(item, today)),
+    dueSoon: open.filter((item) => item.due !== null && item.due >= today && item.due <= addDays(today, 7)),
+    done: items.filter((item) => item.status === "done" && item.doneAt !== null && isInWeek(indiaDay(item.doneAt), monday)),
+    routines: items.filter((item) => item.kind === "routine" && !item.archived && item.active),
+  };
+}
+
+// The day whose routine periods the sheet shows: today, kept inside the week shown (no later than its Sunday and
+// no earlier than its Monday).
+function findRoutinePeriodDay(days: SheetDays): string {
+  const sunday = addDays(days.monday, 6);
+  if (days.today > sunday) return sunday;
+  if (days.today < days.monday) return days.monday;
+  return days.today;
+}
+
+// Writes the page head and the sheet's heading: the title, style, brand line, week and the member's names.
+function writeSheetHead(member: { name: string; fullName: string }, days: SheetDays): string {
+  const week = formatDay(days.monday, days.today, true);
+  const fullName = member.fullName && member.fullName !== member.name
+    ? ` <span style="font-weight:400;color:#626265;font-size:15px">${escapeHtml(member.fullName)}</span>` : "";
+  return (
+    `<!doctype html><html><head><meta charset="utf-8"><title>Weekly sheet · ${escapeHtml(member.name)} · ${week}</title>` +
+    `<style>${sheetStyle}</style></head><body><div class="bar"></div><div class="vg">VISION GRAPHICS · MARKETING DESK</div>` +
+    `<div class="k" style="margin-top:10px">Weekly sheet · week of ${week}</div><h1>${escapeHtml(member.name)}${fullName}</h1>`
+  );
+}
+
 // Writes the six tiles: Open, Overdue, Due in 7 days, Done in 7 days, Routines done and Check-ins.
 function writeTiles(
-  open: number,
-  overdue: number,
-  dueSoon: number,
-  done: number,
+  work: SheetWork,
   routinePercent: number | null,
   checkinDays: number,
   workDays: number,
 ): string {
+  const overdue = work.overdue.length;
   return (
-    `<div class="tiles"><div class="t"><b>${open}</b>Open</div><div class="t ${overdue ? "bad" : ""}"><b>${overdue}</b>Overdue</div>` +
-    `<div class="t"><b>${dueSoon}</b>Due in 7 days</div><div class="t"><b>${done}</b>Done in 7 days</div>` +
+    `<div class="tiles"><div class="t"><b>${work.open.length}</b>Open</div><div class="t ${overdue ? "bad" : ""}"><b>${overdue}</b>Overdue</div>` +
+    `<div class="t"><b>${work.dueSoon.length}</b>Due in 7 days</div><div class="t"><b>${work.done.length}</b>Done in 7 days</div>` +
     `<div class="t"><b>${routinePercent === null ? "—" : `${routinePercent}%`}</b>Routines done</div>` +
     `<div class="t"><b>${checkinDays}/${workDays}</b>Check-ins</div></div>`
   );

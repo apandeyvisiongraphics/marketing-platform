@@ -736,7 +736,12 @@ function isFieldsLimitError(error: unknown): boolean {
 // for old browsers (other characters become "_") and the exact name, percent-encoded, for the rest.
 function describeDownload(name: string): string {
   const plainName = name.replace(/[^A-Za-z0-9 ._-]/g, "_");
-  return `attachment; filename="${plainName}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+  return `attachment; filename="${plainName}"; filename*=UTF-8''${encodeRfc5987(name)}`;
+}
+
+// Percent-encodes a file name for filename* (RFC 5987), which also needs ' ( ) * encoded.
+function encodeRfc5987(name: string): string {
+  return encodeURIComponent(name).replace(/['()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
 // Turns the problems a Zod schema found into one short message for a 400 answer.

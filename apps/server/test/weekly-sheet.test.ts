@@ -49,7 +49,7 @@ async function addPerson(name: string, role: string) {
 }
 
 // Sends one request as the given login to a fresh app on the test database.
-function requestAs(userId: number, method: "GET" | "POST", url: string, payload?: object) {
+function requestAs(userId: number, method: "GET" | "POST" | "DELETE", url: string, payload?: object) {
   return buildApp({ db, devAuth: true, storage }).inject({ method, url, payload, headers: { "x-dev-user-id": String(userId) } });
 }
 
@@ -126,7 +126,9 @@ afterAll(async () => {
   await pool.end();
 });
 
-describe("GET /api/members/:id/weekly-sheet.html", () => {
+// Database test files run at once and each holds the app_settings rows in its open transaction, so a test can wait
+// for another file; these tests make several downloads each, so they get more time than the 5 s default.
+describe("GET /api/members/:id/weekly-sheet.html", { timeout: 15000 }, () => {
   it("counts the tiles from the member's work and shows the legacy sections", async () => {
     await addItem({ kind: "task", title: "Late brochure" }, { due_date: addDays(today, -2) });
     const soon = await addItem({ kind: "project", title: "Trade show" }, { due_date: addDays(today, 3) });
@@ -224,17 +226,49 @@ describe("GET /api/members/:id/weekly-sheet.html", () => {
   });
 
   it("downloads as an attachment with safe headers", async () => {
-    await client.query("UPDATE team_members SET name = $2 WHERE id = $1", [sheetMember.member, 'Ann "A"/é']);
+    await client.query("UPDATE team_members SET name = $2 WHERE id = $1", [sheetMember.member, "O'Brien (A)*/é"]);
     const response = await downloadSheet(sheetMember.member, `?week=${monday}`);
     expect(response.statusCode).toBe(200);
     expect(response.headers["content-type"]).toBe("text/html; charset=utf-8");
     expect(response.headers["content-disposition"]).toBe(
-      `attachment; filename="weekly-sheet-ann _a___-${monday}.html"` +
-        `; filename*=UTF-8''${encodeURIComponent(`weekly-sheet-ann "a"/é-${monday}.html`)}`,
+      `attachment; filename="weekly-sheet-o_brien _a____-${monday}.html"` +
+        `; filename*=UTF-8''weekly-sheet-o%27brien%20%28a%29%2A%2F%C3%A9-${monday}.html`,
     );
     expect(response.headers["x-content-type-options"]).toBe("nosniff");
     expect(response.headers["content-security-policy"]).toContain("sandbox");
     expect(response.headers["cache-control"]).toBe("private, no-store");
+  });
+
+  it("shows the routine period of the week asked for, past or future", async () => {
+    const routine = await addItem({ kind: "routine", title: "Weekly post", cadence: "weekly" });
+    const lastMonday = addDays(monday, -7);
+    await client.query(`INSERT INTO routine_log (item_id, period_key, state, "by", at, updated_at) VALUES ($1, $2, 'done', $3, now(), now())`, [
+      routine,
+      `W${lastMonday}`,
+      sheetMember.member,
+    ]);
+    const lastWeek = (await downloadSheet(sheetMember.member, `?week=${lastMonday}`)).body;
+    expect(lastWeek).toContain("☑ Weekly post");
+    expect(readTiles(lastWeek)["Routines done"]).toBe("100%");
+    const thisWeek = (await downloadSheet(sheetMember.member, `?week=${monday}`)).body;
+    expect(readTiles(thisWeek)["Routines done"]).toBe("0%");
+    await client.query(`INSERT INTO routine_log (item_id, period_key, state, "by", at, updated_at) VALUES ($1, $2, 'skip', $3, now(), now())`, [
+      routine,
+      `W${addDays(monday, 14)}`,
+      sheetMember.member,
+    ]);
+    const futureWeek = (await downloadSheet(sheetMember.member, `?week=${addDays(monday, 14)}`)).body;
+    expect(futureWeek).toContain("<td>Skipped</td>");
+  });
+
+  it("leaves out items in the trash and their check-in notes", async () => {
+    const trashed = await addItem({ kind: "task", title: "Trashed brief" }, { due_date: addDays(today, -1) });
+    await addCheckin(monday, trashed, "Note on a trashed item");
+    expect((await requestAs(admin.user, "DELETE", `/api/items/${trashed}`)).statusCode).toBe(200);
+    const body = (await downloadSheet(sheetMember.member, `?week=${monday}`)).body;
+    expect(body).not.toContain("Trashed brief");
+    expect(body).not.toContain("Note on a trashed item");
+    expect(readTiles(body)).toMatchObject({ Open: "0", Overdue: "0" });
   });
 
   it("refuses a week that is not a Monday, and bad or unknown member ids", async () => {
