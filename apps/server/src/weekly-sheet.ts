@@ -40,8 +40,9 @@ export async function buildWeeklySheet(db: Db, memberId: number, week: string | 
   const items = await listItemsOfMember(db, memberId);
   const checkinDays = await countCheckinDays(db, memberId, days.workDays);
   const notes = await listWeekNotes(db, memberId, days.workDays);
+  const goalTitles = await listGoalTitles(db);
   const memberNames = new Map(members.map((each) => [each.id, each.name]));
-  const html = writeSheetHtml(member, items, days, checkinDays, notes, memberNames);
+  const html = writeSheetHtml(member, items, days, checkinDays, notes, memberNames, goalTitles);
   return { fileName: `weekly-sheet-${member.name.toLowerCase()}-${days.monday}.html`, html };
 }
 
@@ -74,6 +75,12 @@ async function listWeekNotes(db: Db, memberId: number, workDays: string[]): Prom
   return result.rows as WeekNote[];
 }
 
+// Reads the title of every goal that is not deleted, by id, so the sheet can group open work by goal.
+async function listGoalTitles(db: Db): Promise<Map<number, string>> {
+  const result = await db.query("SELECT id, title FROM goals WHERE deleted_at IS NULL");
+  return new Map(result.rows.map((row) => [Number(row.id), row.title as string]));
+}
+
 // The member's work as the sheet groups it: open, overdue and due-soon tasks and projects as of today, the items
 // done in the week shown, and the open routines.
 type SheetWork = { open: Item[]; overdue: Item[]; dueSoon: Item[]; done: Item[]; routines: Item[] };
@@ -86,6 +93,7 @@ function writeSheetHtml(
   checkinDays: number,
   notes: WeekNote[],
   memberNames: Map<number, string>,
+  goalTitles: Map<number, string>,
 ): string {
   const work = groupSheetWork(items, days);
   const periodDay = findRoutinePeriodDay(days);
@@ -95,7 +103,7 @@ function writeSheetHtml(
     writeSheetHead(member, days) +
     writeTiles(work, findRoutinePercent(work.routines, periodDay), checkinDays, days.workDays.length) +
     (work.overdue.length ? `<h2>Needs attention</h2><table>${work.overdue.map(row).join("")}</table>` : "") +
-    `<h2>Open work by goal</h2>${writeOpenWorkByGoal(work.open, row)}` +
+    `<h2>Open work by goal</h2>${writeOpenWorkByGoal(work.open, goalTitles, row)}` +
     `<h2>Routines this period</h2><table>${writeRoutineRows(work.routines, periodDay)}</table>` +
     `<h2>Done in the last 7 days</h2>${writeDoneList(work.done, days.today)}` +
     `<h2>Check-in notes this week</h2>${writeWeekNotes(notes, days.today, memberNames)}` +
@@ -154,12 +162,29 @@ function writeTiles(
   );
 }
 
-// Writes the open work grouped by goal, each group sorted by due date (undated last). Goals have no table until
-// slice 6, so every item is "Not linked to a goal", as legacy shows an item whose goal it cannot find.
-function writeOpenWorkByGoal(open: Item[], row: (item: Item) => string): string {
+// Writes the open work grouped by goal title (legacy byGoal), the groups in the order the open items first name
+// them, each group sorted by due date (undated last).
+function writeOpenWorkByGoal(open: Item[], goalTitles: Map<number, string>, row: (item: Item) => string): string {
   if (open.length === 0) return "<p>No open projects or tasks.</p>";
-  const sorted = [...open].sort((first, second) => compareDue(first.due, second.due));
-  return `<div class="g">Not linked to a goal</div><table><tr><th>Item</th><th>Kind</th><th>Status</th><th>Due</th></tr>${sorted.map(row).join("")}</table>`;
+  const groups = new Map<string, Item[]>();
+  for (const item of open) {
+    const groupName = findGoalGroupName(item.goalId, goalTitles);
+    groups.set(groupName, [...(groups.get(groupName) ?? []), item]);
+  }
+  return [...groups]
+    .map(([groupName, groupItems]) => {
+      const sorted = [...groupItems].sort((first, second) => compareDue(first.due, second.due));
+      return `<div class="g">${escapeHtml(groupName)}</div><table><tr><th>Item</th><th>Kind</th><th>Status</th><th>Due</th></tr>${sorted.map(row).join("")}</table>`;
+    })
+    .join("");
+}
+
+// The sheet group of an item's goal: the goal's title, "Ad hoc / business as usual" for ad hoc work (DECISIONS:
+// legacy filed it as not linked), or "Not linked to a goal" for no goal or a deleted or unknown one.
+function findGoalGroupName(goalId: Item["goalId"], goalTitles: Map<number, string>): string {
+  if (goalId === "_adhoc") return "Ad hoc / business as usual";
+  const title = goalId === null ? undefined : goalTitles.get(goalId);
+  return title ?? "Not linked to a goal";
 }
 
 // Orders two due dates, earliest first, with no date last (legacy by('due')).
