@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Item, Me, Settings } from "@platform/shared";
+import { isOpenWorkOf } from "./itemFilters";
 import { findDetroitTime, findIndiaDay, findIndiaTime, findMinutesUntilDue, formatDueTime, isCheckedInToday, isWorkDay, needsCheckin } from "./dates";
 
 // One page in the left menu. id is the legacy page key, title the legacy menu name, icon the legacy SVG drawing.
@@ -55,7 +56,7 @@ const menuSections: { heading: string; pages: MenuPage[] }[] = [
         ),
         badge: "count",
       },
-      // Badge placeholder (F58): my open work; slice 4 (Work plan and projects, My work) wires it up.
+      // Badge (F58): my open work.
       {
         id: "my-work",
         title: "My work",
@@ -218,6 +219,7 @@ export function SideMenu({
     .map((section) => ({ ...section, pages: section.pages.filter((page) => isAdmin || !page.adminOnly) }))
     .filter((section) => section.pages.length > 0);
   const checkinBadge = isLinked && menuItems && checkinSettings ? findCheckinBadge(menuItems, me.memberId!, checkinSettings) : "";
+  const myWorkCount = isLinked && menuItems ? menuItems.filter((item) => isOpenWorkOf(item, me.memberId!)).length : 0;
   const checkinClock = isLinked && checkinSettings && describeCheckinClock(checkinSettings);
 
   // Draws the menu again every minute, so the badge, countdown and clocks follow the time.
@@ -226,9 +228,10 @@ export function SideMenu({
     return () => clearInterval(clockTimer);
   }, []);
 
-  // Draws a page's badge: the review count, the check-in Due or Late, or an empty placeholder for the badges of later slices.
+  // Draws a page's badge: the review count, my open work count (legacy line 4996), the check-in Due or Late, or an empty placeholder for the badges of later slices.
   function renderBadge(page: MenuPage) {
     if (page.id === "review") return <span className={`side-menu-badge ${isAdmin ? "count" : "warning"}`}>{reviewCount || ""}</span>;
+    if (page.id === "my-work") return <span className="side-menu-badge count">{myWorkCount || ""}</span>;
     if (page.id === "check-in") return <span className="side-menu-badge warning">{checkinBadge}</span>;
     return page.badge && <span className={`side-menu-badge ${page.badge}`} />;
   }

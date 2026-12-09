@@ -289,6 +289,12 @@ export async function downloadFile(userId: number, fileUrl: string): Promise<Blo
   return response.blob();
 }
 
+// Downloads a member's weekly sheet for the current week (F24), a printable HTML page built on the server.
+// Like files, it is fetched so the dev login header goes with it.
+export async function downloadWeeklySheet(userId: number, memberId: number): Promise<Blob> {
+  return downloadFile(userId, `/api/members/${memberId}/weekly-sheet.html`);
+}
+
 // Posts today's check-in (India day, set by the server) of the given items (F6) and returns those items after it.
 export async function createCheckins(userId: number, checkin: CheckinCreate): Promise<CheckinResult> {
   const response = await fetch("/api/checkins", {
