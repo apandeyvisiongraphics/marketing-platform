@@ -10,6 +10,7 @@ import {
   DateRequestApproveSchema,
   DateRequestDeclineSchema,
   HistoryQuerySchema,
+  ItemBulkUpdateSchema,
   ItemCreateSchema,
   ItemDuplicateSchema,
   ItemListQuerySchema,
@@ -38,6 +39,7 @@ import { requireAdmin, requirePermission, requireSignedIn, requireUser } from ".
 import { copyYesterdayCheckins, listCheckins, saveCheckins } from "./checkins";
 import type { FileStorage } from "./file-storage";
 import { addFile, addLink, checkFileUploadAllowed, findDownloadableFile, updateAttachment } from "./item-attachments";
+import { bulkUpdateItems } from "./item-bulk";
 import { approveDateRequest, changeItemDate, declineDateRequest } from "./item-dates";
 import { readItemHistoryFeed } from "./item-history";
 import { deleteItem, duplicateItem, listTrash, restoreItem } from "./item-menu";
@@ -220,6 +222,16 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
       return sendItemResult(reply, await updateItem(options.db, id, changes.data, toActor(request.me!)), 200);
     },
   );
+
+  // Applies the same changes to many items at once (F30): status, priority, owner, due, work type, brand or goal.
+  // Every item gets the rules of a single PATCH, all in one transaction; one refusal saves nothing.
+  app.post("/api/items/bulk", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const body = ItemBulkUpdateSchema.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+    }
+    return sendItemResult(reply, await bulkUpdateItems(options.db, body.data, toActor(request.me!)), 200);
+  });
 
   // Sets a routine's state for one period (F8), under the owner rule. The period must be one of the routine's
   // cadence, not in the future and not before the routine was created. The answer is the saved log entry.

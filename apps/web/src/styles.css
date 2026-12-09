@@ -583,3 +583,9 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .sc-panel { margin-top: 12px; }
 .sc-panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .row-link { text-align: left; font: inherit; }
+
+/* Bulk selection bar (legacy .bulkbar, lines 426-427). */
+.bulkbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--ink); color: var(--bg); border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; font-size: 13px; }
+.bulkbar .btn { background: transparent; color: var(--bg); border-color: var(--ink-3); }
+.bulkbar-gap { flex: 1; }
+.select-cell { width: 28px; }

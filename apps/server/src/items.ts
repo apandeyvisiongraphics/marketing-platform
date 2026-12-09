@@ -18,7 +18,7 @@ import { addDays, addTemplateMilestones, findProjectTemplate, type ProjectTempla
 export type ItemRefusal = { statusCode: 400 | 403 | 404 | 409; error: string };
 
 // The fields of an item PATCH, without the undo's expectedUpdatedAt, which is a check and not a field.
-type ItemChanges = Omit<ItemUpdate, "expectedUpdatedAt">;
+export type ItemChanges = Omit<ItemUpdate, "expectedUpdatedAt">;
 
 // Who is writing: their team member id, what their role may do, and whether they are an admin.
 export type Actor = { memberId: number; can: Me["can"]; isAdmin: boolean };
@@ -37,6 +37,7 @@ export const refusals = {
   reassign: { statusCode: 403, error: "Only Priyanka or Amit can assign or reassign work." },
   moveDue: { statusCode: 409, error: "Due dates move by request. Open the card and request a new date." },
   dueNeedsReason: { statusCode: 409, error: "Changing a set date needs a reason. Use Change date in the card." },
+  bulkMoveDue: { statusCode: 409, error: "Due dates move by request, one card at a time." },
   activityTypeNeeded: {
     statusCode: 400,
     error: "Set the activity type first (in the card, under Output). Every card needs one.",
@@ -319,18 +320,31 @@ export async function updateItem(
     const submittedForReview = changed.includes("status") && wanted.status !== changes.status;
     const undoesApproval = isUndo && changed.includes("status") && before.status === "done";
     if (changed.length > 0) {
-      await updateItemRow(transaction, before, wanted, changed, actor.memberId, submittedForReview, undoesApproval);
-      if (changed.includes("helpers")) await replaceHelpers(transaction, id, wanted.helpers ?? []);
-      if (changed.includes("dependsOn")) await replaceDependencies(transaction, id, wanted.dependsOn ?? []);
-      for (const field of changed) {
-        const [oldValue, newValue] = await describeForHistory(transaction, field, before, wanted);
-        const action = findHistoryAction(field, isUndo, undoesApproval && wanted.status === "review");
-        await writeHistory(transaction, id, actor.memberId, action, field, oldValue, newValue);
-      }
+      await saveItemChanges(transaction, before, wanted, changed, actor.memberId, { isUndo, submittedForReview, undoesApproval });
       if (!isUndo) await notifyAboutUpdate(transaction, before, wanted, changed, actor.memberId, submittedForReview);
     }
     return (await findItemDetail(transaction, id)) as ItemDetail;
   });
+}
+
+// Saves the changed fields of one item, its helpers and dependencies, and a history line per changed field.
+// Used by a single PATCH and by each item of a bulk edit, so both save and record a change the same way.
+export async function saveItemChanges(
+  db: Db,
+  before: Item,
+  wanted: ItemChanges,
+  changed: (keyof ItemChanges)[],
+  changedBy: number,
+  { isUndo, submittedForReview, undoesApproval }: { isUndo: boolean; submittedForReview: boolean; undoesApproval: boolean },
+) {
+  await updateItemRow(db, before, wanted, changed, changedBy, submittedForReview, undoesApproval);
+  if (changed.includes("helpers")) await replaceHelpers(db, before.id, wanted.helpers ?? []);
+  if (changed.includes("dependsOn")) await replaceDependencies(db, before.id, wanted.dependsOn ?? []);
+  for (const field of changed) {
+    const [oldValue, newValue] = await describeForHistory(db, field, before, wanted);
+    const action = findHistoryAction(field, isUndo, undoesApproval && wanted.status === "review");
+    await writeHistory(db, before.id, changedBy, action, field, oldValue, newValue);
+  }
 }
 
 // The undo check (F48, Q44): refuses with 409 when the item's stored updated_at is not the one the undo saw.
@@ -363,10 +377,22 @@ async function notifyAboutUpdate(
   submittedForReview: boolean,
 ) {
   await notifyAboutChanges(db, before, wanted, changed, from);
-  if (changed.includes("status") && wanted.status === "review") {
-    const verb = submittedForReview ? "submitted for review" : "sent for review";
-    await notifyReviewers(db, before.id, `${verb}: ${wanted.title ?? before.title}`, from);
-  }
+  await notifyReviewersOfReview(db, before, wanted, changed, from, submittedForReview);
+}
+
+// Tells the reviewers when a change moved the work to Review (F4). The artifact says "submitted for review"
+// when a member's close was turned into a review, and "sent for review" when the status was set to Review.
+export async function notifyReviewersOfReview(
+  db: Db,
+  before: Item,
+  wanted: ItemChanges,
+  changed: (keyof ItemChanges)[],
+  from: number,
+  submittedForReview: boolean,
+) {
+  if (!changed.includes("status") || wanted.status !== "review") return;
+  const verb = submittedForReview ? "submitted for review" : "sent for review";
+  await notifyReviewers(db, before.id, `${verb}: ${wanted.title ?? before.title}`, from);
 }
 
 // Reads one item that is not deleted and locks its row until the transaction ends,
@@ -439,7 +465,7 @@ export async function findUnknownReference(
 // Narrows a change to the people who are new to the item: the owner and the blocker owner only when they change,
 // and only the added helpers. Only they must be active, so someone who has since left the team stays on the item
 // and does not block later changes.
-function keepNewPeople(item: Item, changes: ItemChanges): ItemChanges {
+export function keepNewPeople(item: Item, changes: ItemChanges): ItemChanges {
   const owner = changes.owner === item.owner ? undefined : changes.owner;
   const blockWho = changes.blockWho === item.blockWho ? undefined : changes.blockWho;
   const helpers = changes.helpers && listAddedHelpers(item, changes.helpers);
@@ -502,7 +528,7 @@ export function isClosed(status: Item["status"] | undefined): boolean {
 }
 
 // Lists the sent fields whose value differs from the stored one.
-function listChangedFields(before: Item, wanted: ItemChanges): (keyof ItemChanges)[] {
+export function listChangedFields(before: Item, wanted: ItemChanges): (keyof ItemChanges)[] {
   return (Object.keys(wanted) as (keyof ItemChanges)[]).filter(
     (field) => JSON.stringify(comparable(field, before[field])) !== JSON.stringify(comparable(field, wanted[field])),
   );
@@ -516,7 +542,7 @@ function comparable(field: keyof ItemChanges, value: unknown): unknown {
 }
 
 // The field rules of spec section 6 for the fields that really change, in the artifact's order (legacy `denied`).
-function findFieldRefusal(
+export function findFieldRefusal(
   before: Item,
   wanted: ItemChanges,
   changed: (keyof ItemChanges)[],

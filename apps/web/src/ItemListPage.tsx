@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import type { Item, ItemDetail, Me, Member, Prefs, Settings } from "@platform/shared";
-import { fetchItems, fetchMembers, fetchSettings } from "./api";
+import type { Item, ItemBulkUpdate, ItemDetail, Me, Member, Prefs, Settings } from "@platform/shared";
+import { BulkEditModal } from "./BulkEditModal";
+import { BulkSelectionBar } from "./BulkSelectionBar";
+import { bulkUpdateItems, fetchItems, fetchMembers, fetchSettings } from "./api";
 import { CreateItemModal, type ItemPrefill } from "./CreateItemModal";
 import { FilterBar } from "./FilterBar";
 import { ItemDrawer } from "./ItemDrawer";
+import { countItems } from "./itemLabels";
 import { emptyFilters, isListed, passesFilters, type ItemFilters } from "./itemFilters";
 import { ItemListTable, sortListItems } from "./ItemListTable";
 import { buildKanbanBoard } from "./kanbanColumns";
@@ -37,6 +40,7 @@ const projectViews = [
 // The Work plan (routines and one-off tasks) or Projects page (F9, F10): the Work plan's Kanban (its default), Checklist
 // or List view, or the Projects stats row and Timeline (its default), Kanban, Scorecard or List view; the filters,
 // the create buttons, and the drawer, whose ‹ › follow the shown board or list order.
+// The List view ticks rows for bulk edit and bulk Mark done (F30); changing the brand clears the ticks.
 // The list is fetched again every 15 seconds.
 export function ItemListPage({
   me,
@@ -71,6 +75,9 @@ export function ItemListPage({
   const [newItem, setNewItem] = useState<{ kind: Item["kind"]; prefill: ItemPrefill } | null>(null);
   const [toast, setToast] = useState<ToastMessage>(null);
   const [filters, setFilters] = useState<ItemFilters>(emptyFilters);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [markingDone, setMarkingDone] = useState(false);
   const newestLoad = useRef(0);
   const tickRoutine = useRoutineTick(me, setItems, newestLoad, showToast);
 
@@ -90,6 +97,11 @@ export function ItemListPage({
       cancelled = true;
     };
   }, [userId]);
+
+  // Clears the ticked rows when the top bar brand changes, like legacy (legacy line 3904).
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [brand]);
 
   // Loads the items now and again every 15 seconds. A failed load shows its error until the next one works.
   // Only the newest load is used, so a slow older answer never replaces a newer list or a newer save,
@@ -148,6 +160,63 @@ export function ItemListPage({
     setToast({ message, undo });
   }
 
+  // Ticks or clears one List row.
+  function toggleSelectedItem(itemId: number) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(itemId)) next.delete(itemId);
+      else next.add(itemId);
+      return next;
+    });
+  }
+
+  // Ticks every shown List row, or clears every tick (legacy ACT.selall, line 2619).
+  function toggleAllItems(selectAll: boolean) {
+    setSelectedIds(new Set(selectAll ? sortedListed.map((item) => item.id) : []));
+  }
+
+  // Sends one bulk change for the ticked rows. On success it clears the ticks, shows the toast built from the number
+  // of items changed, and loads the items again. A refusal shows the server's text as a toast. Answers whether it worked.
+  async function sendBulkUpdate(changes: ItemBulkUpdate["changes"], describeResult: (updatedCount: number) => string) {
+    try {
+      const result = await bulkUpdateItems(userId, { ids: selectedItems.map((item) => item.id), changes });
+      setSelectedIds(new Set());
+      showToast(describeResult(result.updated.length));
+      reloadItems();
+      return true;
+    } catch (error) {
+      showToast((error as Error).message);
+      return false;
+    }
+  }
+
+  // Fetches the items again after a bulk change. A load already on its way was asked for before it, so it is ignored.
+  function reloadItems() {
+    const thisLoad = ++newestLoad.current;
+    fetchItems(userId)
+      .then((loadedItems) => {
+        if (thisLoad === newestLoad.current) setItems(loadedItems);
+      })
+      .catch((error: Error) => {
+        if (thisLoad === newestLoad.current) setLoadError(error.message);
+      });
+  }
+
+  // Applies the modal's changes and closes it when the server took them (legacy ACT.bulkgo, line 2636). No Undo (decision 4).
+  async function applyBulkEdit(changes: ItemBulkUpdate["changes"]) {
+    const applied = await sendBulkUpdate(changes, (updatedCount) => `Updated ${countItems(updatedCount)}`);
+    if (applied) setBulkEditOpen(false);
+    return applied;
+  }
+
+  // Marks the ticked work done; the server skips routines (legacy ACT.bulkdone, line 2621). No Undo (decision 4).
+  // The button stays disabled until the server answers.
+  async function markSelectedDone() {
+    setMarkingDone(true);
+    await sendBulkUpdate({ status: "done" }, (updatedCount) => `${countItems(updatedCount)} marked done`);
+    setMarkingDone(false);
+  }
+
   // Sorts by a List column: ascending first, then flips the direction on each click of the same column (legacy ACT.sortby, line 2617).
   function sortBy(columnKey: string) {
     if (sortKey === columnKey) {
@@ -167,6 +236,7 @@ export function ItemListPage({
   const sortedListed = isReady ? sortListItems(listed, isProjects, members, settings, sortKey, sortDirection) : [];
   const initiativeCodes = [...new Set(brandItems.flatMap((item) => (item.initId ? [item.initId] : [])))].sort();
   const board = isReady ? buildKanbanBoard(listed, isProjects, prefs, members, settings, initiativeCodes) : null;
+  const selectedItems = sortedListed.filter((item) => selectedIds.has(item.id));
   const stepItems = currentView === "kanban" && board ? board.columns.flatMap((column) => column.items) : sortedListed;
   return (
     <section>
@@ -282,6 +352,16 @@ export function ItemListPage({
               onTick={tickRoutine}
             />
           )}
+          {currentView === "list" && selectedItems.length > 0 && (
+            <BulkSelectionBar
+              selectedCount={selectedItems.length}
+              canApprove={me.can.approve}
+              onBulkEdit={() => setBulkEditOpen(true)}
+              onMarkDone={markSelectedDone}
+              markingDone={markingDone}
+              onClear={() => setSelectedIds(new Set())}
+            />
+          )}
           {currentView === "list" && (
             <ItemListTable
               items={sortedListed}
@@ -292,6 +372,9 @@ export function ItemListPage({
               sortDirection={sortDirection}
               onSort={sortBy}
               onOpenItem={onOpenItem}
+              selectedIds={selectedIds}
+              onToggleItem={toggleSelectedItem}
+              onToggleAll={toggleAllItems}
             />
           )}
         </>
@@ -306,6 +389,16 @@ export function ItemListPage({
           prefill={newItem.prefill}
           onCreated={openCreatedItem}
           onClose={() => setNewItem(null)}
+          showToast={showToast}
+        />
+      )}
+      {isReady && bulkEditOpen && selectedItems.length > 0 && (
+        <BulkEditModal
+          selectedCount={selectedItems.length}
+          members={members}
+          settings={settings}
+          onApply={applyBulkEdit}
+          onClose={() => setBulkEditOpen(false)}
           showToast={showToast}
         />
       )}
