@@ -189,6 +189,18 @@ export async function listItems(db: Db, filters: ItemListQuery): Promise<Item[]>
   return result.rows.map(toItem);
 }
 
+// Lists the items that are not deleted (so not in the trash) that a member owns or helps on, in the artifact's order.
+export async function listItemsOfMember(db: Db, memberId: number): Promise<Item[]> {
+  const result = await db.query(
+    `SELECT ${itemColumns} FROM items
+     WHERE deleted_at IS NULL
+       AND (owner_id = $1 OR EXISTS (SELECT 1 FROM item_helpers WHERE item_id = items.id AND member_id = $1))
+     ORDER BY sort_order, id`,
+    [memberId],
+  );
+  return result.rows.map(toItem);
+}
+
 // One attachments row as an Attachment, built as JSON by PostgreSQL. A file's url is its download route.
 export const attachmentJson = `json_build_object('id', id, 'kind', kind,
   'url', CASE WHEN kind = 'file' THEN '/api/files/' || id ELSE url END, 'label', label, 'name', name,

@@ -2,7 +2,7 @@ import type { Health, HistoryEntry, RoutineLogEntry, HistoryFeedEntry, HistoryQu
 import type { Db } from "./db";
 
 // The artifact's labels for status, priority, cadence and content stage values (legacy STATUS, PRIORITY, CADENCE, CSTAGE).
-const valueLabels: Record<string, Record<string, string>> = {
+export const valueLabels: Record<string, Record<string, string>> = {
   status: {
     todo: "Assigned",
     doing: "In progress",
@@ -28,7 +28,7 @@ const valueLabels: Record<string, Record<string, string>> = {
 export const healthLabels: Record<Health, string> = { on: "On track", risk: "At risk", blocked: "Blocked", late: "Late" };
 
 // The artifact's labels of the routine states (legacy RSTATE).
-const routineStateLabels: Record<RoutineLogEntry["s"], string> = { todo: "To do", doing: "In progress", done: "Done", skip: "Skipped" };
+export const routineStateLabels: Record<RoutineLogEntry["s"], string> = { todo: "To do", doing: "In progress", done: "Done", skip: "Skipped" };
 
 // The label of each item field in history text, as the artifact's drawer names it (legacy FLBL),
 // and "Archive" for the archive flag, which only an undo line names ("Archive undone").

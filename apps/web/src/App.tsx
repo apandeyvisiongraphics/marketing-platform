@@ -4,6 +4,7 @@ import { fetchDevUsers, fetchItems, fetchMe, fetchSettings, findItemIdByLegacyId
 import { CheckinPage } from "./CheckinPage";
 import { listOptions } from "./options";
 import { ItemListPage } from "./ItemListPage";
+import { MyWorkPage } from "./MyWorkPage";
 import { PageHeader } from "./PageHeader";
 import { ReviewQueuePage } from "./ReviewQueuePage";
 import { findOpenPage, homeOpenPage, SideMenu, type OpenPage } from "./SideMenu";
@@ -11,8 +12,8 @@ import { TeamPage } from "./TeamPage";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { readTextPref, usePrefs } from "./usePrefs";
 
-// The pages that list items (Daily check-in among them) and so can show an item's drawer, and the one an item link opens on otherwise.
-const itemListPageIds = ["work-plan", "projects", "review", "check-in"];
+// The pages that list items (Daily check-in and My work among them) and so can show an item's drawer, and the one an item link opens on otherwise.
+const itemListPageIds = ["work-plan", "projects", "review", "check-in", "my-work"];
 
 // How often the items behind the menu's review count and check-in badge are fetched again, like the pages' data (spec section 5, Q9).
 const menuItemsRefreshMilliseconds = 15_000;
@@ -177,6 +178,9 @@ export function App() {
     if (shownPage.page.id === "perms") return <TeamPage userId={me.user.id} ownMemberId={me.memberId!} />;
     if (shownPage.page.id === "check-in") {
       return <CheckinPage key={me.user.id} me={me} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
+    }
+    if (shownPage.page.id === "my-work") {
+      return <MyWorkPage key={me.user.id} me={me} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} prefs={prefs} setPref={setPref} />;
     }
     if (shownPage.page.id === "review") {
       return <ReviewQueuePage key={me.user.id} me={me} brand={brand} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;

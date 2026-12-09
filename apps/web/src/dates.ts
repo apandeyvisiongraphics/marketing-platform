@@ -1,4 +1,5 @@
 import type { Item } from "@platform/shared";
+import { isClosedStatus } from "./itemLabels";
 
 // A routine cadence: daily, weekly, monthly or quarterly.
 type Cadence = NonNullable<Item["cadence"]>;
@@ -37,7 +38,7 @@ export function formatMoment(timestamp: string): string {
 
 // Tells whether open work is past its due date in India time (legacy overdue, line 1315).
 export function isOverdue(item: Item): boolean {
-  return item.kind !== "routine" && item.status !== "done" && item.status !== "dropped" && item.due !== null && item.due < findIndiaDay();
+  return item.kind !== "routine" && !isClosedStatus(item.status) && item.due !== null && item.due < findIndiaDay();
 }
 
 // The quick date buttons under the drawer's Due field, in the legacy order (legacy dateF, line 1799).

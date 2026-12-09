@@ -283,10 +283,25 @@ export async function updateAttachment(userId: number, attachmentId: number, del
 
 // Downloads an uploaded file from its url (/api/files/<id>, F25). It is fetched rather than linked, because the dev
 // login travels in a request header that a plain link cannot send.
-export async function downloadFile(userId: number, fileUrl: string): Promise<Blob> {
+// It returns the content and the file name the server gave in Content-Disposition, or null when it gave none.
+export async function downloadFile(userId: number, fileUrl: string): Promise<{ content: Blob; fileName: string | null }> {
   const response = await fetch(fileUrl, { headers: devUserHeaders(userId) });
   if (!response.ok) await readResponse(response);
-  return response.blob();
+  return { content: await response.blob(), fileName: readFileName(response.headers.get("content-disposition")) };
+}
+
+// Reads the file name from a Content-Disposition header: the UTF-8 percent-encoded filename* first, else the plain filename.
+function readFileName(disposition: string | null): string | null {
+  if (!disposition) return null;
+  const encodedName = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  if (encodedName) return decodeURIComponent(encodedName.trim());
+  return /filename\s*=\s*"?([^";]+)"?/i.exec(disposition)?.[1] ?? null;
+}
+
+// Downloads a member's weekly sheet for the current week (F24), a printable HTML page built on the server.
+// Like files, it is fetched so the dev login header goes with it.
+export async function downloadWeeklySheet(userId: number, memberId: number): Promise<{ content: Blob; fileName: string | null }> {
+  return downloadFile(userId, `/api/members/${memberId}/weekly-sheet.html`);
 }
 
 // Posts today's check-in (India day, set by the server) of the given items (F6) and returns those items after it.

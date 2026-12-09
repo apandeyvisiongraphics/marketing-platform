@@ -1,5 +1,6 @@
 import type { Item, Member, Settings } from "@platform/shared";
 import { isOverdue } from "./dates";
+import { isClosedStatus } from "./itemLabels";
 
 // The filters of a Work plan or Projects page, kept in memory only and never saved (legacy F(), line 1464).
 // "" means no filter; "_none" picks items with nothing set.
@@ -53,6 +54,16 @@ export function isListed(item: Item, isProjects: boolean, showDone: boolean): bo
 // Tells whether a member owns or helps on an item (legacy involves, line 1325).
 function involvesMember(item: Item, memberId: number): boolean {
   return item.owner === memberId || item.helpers.includes(memberId);
+}
+
+// Tells whether an item is open non-routine work (legacy openWork, line 2088), what the My work groups list.
+export function isOpenWork(item: Item): boolean {
+  return item.kind !== "routine" && !item.archived && !isClosedStatus(item.status);
+}
+
+// Tells whether an item is open non-routine work a member owns or helps on, what the My work menu badge counts (decision 13).
+export function isOpenWorkOf(item: Item, memberId: number): boolean {
+  return isOpenWork(item) && involvesMember(item, memberId);
 }
 
 // Tells whether the search text is in the title, description, owner name, work type or brand (legacy passF, line 1467).
