@@ -47,7 +47,8 @@ const messages = {
   noGoalsPermission: "Your role can view goals but not change them. Ask Priyanka or Amit.",
 };
 
-// The seeded dev users: an ops user with `goals` and a member without it.
+// The seeded dev users: the admin, an ops user with `goals` and a member without it.
+const asha = { userName: "Asha Admin" };
 const manu = { userName: "Manu Manager" };
 const mira = { userName: "Mira Member" };
 
@@ -171,6 +172,24 @@ function headerNewGoalButton(page: Page) {
   return page.getByRole("button", { name: labels.newGoalButton, exact: true });
 }
 
+// Opens a quarter column's menu and picks the given entry.
+async function pickFromColumnMenu(page: Page, quarter: string, entry: string) {
+  await page.getByRole("button", { name: `Column menu for ${quarter}` }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: entry, exact: true }).click();
+}
+
+// Lists the quarter codes in their saved board order, as settings returns them.
+async function listQuarterOrder(request: APIRequestContext): Promise<string[]> {
+  return (await listQuarters(request)).map((stored) => stored.id);
+}
+
+// Tells whether one board column is drawn to the left of another.
+async function isColumnLeftOf(page: Page, leftName: string, rightName: string) {
+  const left = await column(page, leftName).boundingBox();
+  const right = await column(page, rightName).boundingBox();
+  return left !== null && right !== null && left.x < right.x;
+}
+
 // Drags a card by its handle with the mouse and drops it in the given column.
 async function dragToColumn(page: Page, title: string, columnName: string) {
   const from = (await handle(page, title).boundingBox())!;
@@ -197,12 +216,18 @@ test.beforeEach(async ({ request }) => {
   }
 });
 
-// Closes the page so no save is still waiting, puts back each user's prefs and archives the quarters the test created.
+// The largest order a quarter can have (PostgreSQL integer), where finished test quarters are put out of the way.
+const lastPossibleOrder = 2147483647;
+
+// Closes the page so no save is still waiting, puts back each user's prefs, and archives the quarters the test created
+// and moves them to the end, so they never sit between the next test's columns.
 test.afterEach(async ({ page, request }) => {
   await page.close();
   for (const saved of savedPrefs) await request.put("/api/me/prefs", { headers: saved.headers, data: { prefs: saved.prefs } });
   const headers = await headersFor(request, manu.userName);
-  for (const code of createdQuarters) await request.put(`/api/settings/quarters/${code}`, { headers, data: { archived: true } });
+  for (const code of createdQuarters) {
+    await request.put(`/api/settings/quarters/${code}`, { headers, data: { archived: true, order: lastPossibleOrder } });
+  }
 });
 
 test.describe("Goals page (F15)", () => {
@@ -320,6 +345,20 @@ test.describe("Moving goals (F15)", () => {
     await expect(column(page, manuMember.name).getByText(goal.title)).toBeVisible();
   });
 
+  test("dragging a goal to another owner's column saves the owner", async ({ page, request }) => {
+    const quarter = await createQuarter(request);
+    const goal = await createGoal(request, uniqueTitle("drag owner"), quarter);
+    // Asha's column is next to Manu's, so the drop stays inside the window.
+    const ashaMember = await findOwnMember(request, asha.userName);
+    await openGoalsAndSearch(page, manu.userName, goal.title);
+    await page.getByRole("combobox", { name: labels.groupBy }).selectOption({ label: "Owner" });
+
+    await dragToColumn(page, goal.title, ashaMember.name);
+
+    await expect(column(page, ashaMember.name).getByText(goal.title)).toBeVisible();
+    await expect.poll(async () => (await findGoal(request, goal.title))?.owner).toBe(ashaMember.id);
+  });
+
   test("Group by Status shows the five statuses and a move saves the status", async ({ page, request }) => {
     const quarter = await createQuarter(request);
     const goal = await createGoal(request, uniqueTitle("by status"), quarter);
@@ -337,12 +376,48 @@ test.describe("Moving goals (F15)", () => {
 });
 
 test.describe("Quarter columns (F15, decisions 6 and 7)", () => {
+  test("Move right swaps a quarter with its neighbour, and Undo puts the order back", async ({ page, request }) => {
+    const firstOrder = orderBeforeEveryColumn();
+    const first = await createQuarter(request, firstOrder);
+    const second = await createQuarter(request, firstOrder + 1);
+    await openGoalsAndSearch(page, manu.userName, uniqueTitle("move right"));
+
+    const orderBefore = await listQuarterOrder(request);
+    const orderSwapped = [second, first, ...orderBefore.filter((code) => code !== first && code !== second)];
+    expect(orderBefore.slice(0, 2)).toEqual([first, second]);
+
+    await pickFromColumnMenu(page, first, "Move right");
+    const moved = toast(page, `${first} moved`);
+    await expect(moved).toBeVisible();
+    await expect.poll(() => isColumnLeftOf(page, second, first)).toBe(true);
+    await expect.poll(() => listQuarterOrder(request)).toEqual(orderSwapped);
+
+    await moved.getByRole("button", { name: labels.undoButton }).click();
+    await expect.poll(() => listQuarterOrder(request)).toEqual(orderBefore);
+    await expect.poll(() => isColumnLeftOf(page, first, second)).toBe(true);
+  });
+
+  test("Archive quarter hides the column, and Restore column brings it back", async ({ page, request }) => {
+    const quarter = await createQuarter(request);
+    await openGoalsAndSearch(page, manu.userName, uniqueTitle("archive column"));
+
+    await pickFromColumnMenu(page, quarter, "Archive quarter (finished)");
+    await expect(toast(page, `${quarter} archived`)).toBeVisible();
+    await expect(column(page, quarter)).toHaveCount(0);
+
+    await page.getByRole("button", { name: labels.showHiddenChip }).click();
+    await expect(column(page, `${quarter} · archived`)).toHaveCount(1);
+    await pickFromColumnMenu(page, quarter, "Restore column");
+    await expect(toast(page, `${quarter} restored`)).toBeVisible();
+    await expect(column(page, quarter)).toHaveCount(1);
+    await expect.poll(async () => (await listQuarters(request)).find((stored) => stored.id === quarter)?.archived).toBe(false);
+  });
+
   test("Hide column hides a quarter, and the hidden quarters chip shows it again", async ({ page, request }) => {
     const quarter = await createQuarter(request);
     await openGoalsAndSearch(page, manu.userName, uniqueTitle("hide column"));
 
-    await page.getByRole("button", { name: `Column menu for ${quarter}` }).click();
-    await page.getByRole("menu").getByRole("menuitem", { name: labels.hideColumn, exact: true }).click();
+    await pickFromColumnMenu(page, quarter, labels.hideColumn);
     await expect(toast(page, `${quarter} hidden`)).toBeVisible();
     await expect(column(page, quarter)).toHaveCount(0);
 
