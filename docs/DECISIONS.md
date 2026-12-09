@@ -173,4 +173,7 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-09 | Approve with a linked request. | Inside the approve transaction the request moves to Delivered with completedAt and completedOn today (India); history action delivered. Replaces the 2026-12-08 skip. | SPEC F5 and SPEC:599. |
 | 2026-12-09 | Pipeline menu badge. | Count of requests in stage New; the brand filter does not change it. | Legacy L:1486. |
 | 2026-12-09 | Request text limits and deliverable link. | Title 300, requester and account 200, long texts 20,000, link 2,000 and http(s) only. | Spec names none; same limits and link rule as items (security). |
+| 2026-12-09 | Who may change a request's DEMO label. | Admins only, with "Only Amit can change DEMO labels." | SPEC F28: DEMO marking is admin-only; same message as items. |
+| 2026-12-09 | Foreign keys on requests.converted_item_id and requests.goal_id. | None in migration 016. | The trash purge hard-deletes items; goals have no table until slice 6. |
+| 2026-12-09 | Top-bar Brand filter and the Pipeline stats. | The stats count only the requests of the chosen brand, like the list. | SPEC F29: the brand filter limits requests on the Pipeline page; Projects does the same. Legacy counted all requests. |
 | 2026-12-09 | Weekly sheet "Done in 7 days" label. | Keep the legacy label; it counts Monday to Sunday of the week shown. The My work page panel keeps a rolling 7 days, as legacy does. | Brief decision 11 asks for that week; legacy labels kept for the people who know them. |
