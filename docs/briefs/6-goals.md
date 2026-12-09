@@ -136,8 +136,9 @@ Legacy: `goalOpts` L:1995 (options: "No goal" / "Ad hoc / business as usual" / n
 sheet grouping L:3385 (group open items by goal title; unknown goal "Not linked to a goal"). A goal that is archived, deleted or not
 loaded but still set on a record stays shown as its title (or "Goal <id>" if unknown) so a select never loses the current value.
 Server (backend): `apps/server/src/weekly-sheet.ts:158-162` groups by goal title as legacy L:3385 (goals loaded from the goals table,
-deleted ones count as unknown → "Not linked to a goal"; "_adhoc" → "Ad hoc / business as usual" as legacy `goal('_adhoc')` finds none:
-check L:3385 for what legacy shows for "_adhoc" and copy it). Server test.
+deleted ones count as unknown → "Not linked to a goal"; "_adhoc" → group "Ad hoc / business as usual" (legacy's lookup finds no goal for
+"_adhoc" and files it under "Not linked to a goal": a small bug, see DECISIONS). Groups in the order the open items first name them, as
+legacy. Server test.
 Screen (frontend), replacing every "_adhoc only" place found by `grep -n "adHocGoalLabel\|_adhoc" apps/web/src`:
 - Pickers with real goals (goalOpts order and labels): CreateItemModal "Goal", ItemDrawer "Goal" (drop "Goal <id>"), CreateRequestModal
   goal, RequestDrawer goal (save the real id; null for no goal), ConvertRequestModal goal (default the request's goal), BulkEditModal goal

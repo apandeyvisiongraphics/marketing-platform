@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Item, Member, Request as PipelineRequest, RequestConvertResult, RequestUpdate, Settings } from "@platform/shared";
+import type { Goal, Item, Member, Request as PipelineRequest, RequestConvertResult, RequestUpdate, Settings } from "@platform/shared";
 import { updateRequest } from "./api";
 import { ConvertRequestModal } from "./ConvertRequestModal";
 import { findBucketDay, formatDay } from "./dates";
@@ -29,6 +29,7 @@ export function RequestKanbanView({
   columns,
   members,
   settings,
+  goals,
   allItems,
   onOpenRequest,
   onSaved,
@@ -40,6 +41,7 @@ export function RequestKanbanView({
   columns: RequestColumn[];
   members: Member[];
   settings: Settings;
+  goals: Goal[];
   allItems: Item[];
   onOpenRequest: (requestId: number) => void;
   onSaved: (request: PipelineRequest) => void;
@@ -125,6 +127,7 @@ export function RequestKanbanView({
           request={converting}
           members={members}
           settings={settings}
+          goals={goals}
           onConverted={showConvertedWork}
           onClose={() => setConverting(null)}
           showToast={showToast}

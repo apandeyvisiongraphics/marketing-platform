@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { Checkin, Health, Item, Me, Member, Settings } from "@platform/shared";
-import { copyYesterdayCheckins, createCheckins, fetchCheckins, fetchItems, fetchMembers, fetchSettings } from "./api";
+import type { Checkin, Goal, Health, Item, Me, Member, Settings } from "@platform/shared";
+import { copyYesterdayCheckins, createCheckins, fetchCheckins, fetchGoals, fetchItems, fetchMembers, fetchSettings } from "./api";
 import { CheckinForm } from "./CheckinForm";
 import { CheckinHistoryGrid } from "./CheckinHistoryGrid";
 import {
@@ -54,6 +54,7 @@ export function CheckinPage({
   const [checkins, setCheckins] = useState<Checkin[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [goals, setGoals] = useState<Goal[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [toast, setToast] = useState<ToastMessage>(null);
   const newestLoad = useRef(0);
@@ -61,14 +62,16 @@ export function CheckinPage({
   const reloadRef = useRef<() => void>(() => {});
   const workDays = settings?.checkin.days;
 
-  // Loads the team and the settings once, for names, the due time and the work days. A late answer is ignored.
+  // Loads the team, the settings and the goals once, for names, the due time, the work days and the drawer's goal picker.
+  // A late answer is ignored.
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetchMembers(userId), fetchSettings(userId)])
-      .then(([loadedMembers, loadedSettings]) => {
+    Promise.all([fetchMembers(userId), fetchSettings(userId), fetchGoals(userId)])
+      .then(([loadedMembers, loadedSettings, loadedGoals]) => {
         if (cancelled) return;
         setMembers(loadedMembers);
         setSettings(loadedSettings);
+        setGoals(loadedGoals);
       })
       .catch((error: Error) => {
         if (!cancelled) setLoadError(error.message);
@@ -170,7 +173,7 @@ export function CheckinPage({
       }
     />
   );
-  if (!items || !checkins || !members || !settings) {
+  if (!items || !checkins || !members || !settings || !goals) {
     return (
       <section>
         {header}
@@ -298,6 +301,7 @@ export function CheckinPage({
           me={me}
           members={members}
           settings={settings}
+          goals={goals}
           itemId={openItemId}
           stepItemIds={gridItemIds}
           onOpenItem={onOpenItem}

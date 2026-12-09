@@ -251,6 +251,7 @@ export function GoalsPage({
           me={me}
           members={members}
           settings={settings}
+          goals={goals}
           goalId={openGoalId}
           goal={goals.find((goal) => goal.id === openGoalId)}
           items={brandItems}
@@ -269,6 +270,7 @@ export function GoalsPage({
           me={me}
           members={members}
           settings={settings}
+          goals={goals}
           itemId={openItemId}
           stepItemIds={[]}
           onOpenItem={onOpenItem}

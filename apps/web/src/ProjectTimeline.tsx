@@ -1,11 +1,11 @@
 import { useCallback, useState, type MouseEvent } from "react";
-import type { Item, Me, Member, MilestoneUpdate, Settings } from "@platform/shared";
+import type { Goal, Item, Me, Member, MilestoneUpdate, Settings } from "@platform/shared";
 import { addMilestones, fetchItem, updateItem, updateMilestone } from "./api";
 import { sendDateChange } from "./dateChange";
 import { DateChangeModal, type DateTarget } from "./DateChangeModal";
 import { findIndiaDay, formatDay } from "./dates";
+import { findGoalName } from "./goalOptions";
 import { canEditItem } from "./ItemDrawer";
-import { adHocGoalLabel } from "./itemLabels";
 import { TimelineAxis } from "./TimelineAxis";
 import { TimelineLegend } from "./TimelineLegend";
 import { buildTimelineRange, findDayAtFraction, findPercent } from "./timelineRange";
@@ -36,6 +36,7 @@ export function ProjectTimeline({
   projects,
   members,
   settings,
+  goals,
   group,
   zoom,
   setPref,
@@ -47,6 +48,7 @@ export function ProjectTimeline({
   projects: Item[];
   members: Member[];
   settings: Settings;
+  goals: Goal[];
   group: string;
   zoom: string;
   setPref: (key: string, value: unknown) => void;
@@ -77,8 +79,7 @@ export function ProjectTimeline({
   // Gives the group a project's row is under (legacy gk, line 2788).
   function findGroupLabel(item: Item): string {
     if (group === "owner") return members.find((member) => member.id === item.owner)?.name ?? "No owner";
-    // Numbered goals cannot exist until goals arrive in slice 6 (decision 6).
-    if (group === "goal") return item.goalId === "_adhoc" ? adHocGoalLabel : "No goal";
+    if (group === "goal") return findGoalName(goals, item.goalId);
     if (group === "brand") return settings.brands.find((brand) => brand.id === item.brand)?.name ?? "No brand";
     if (group === "type") return settings.workTypes.find((type) => type.id === item.type)?.name ?? "No work type";
     return "";

@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import type { Item, Member, Settings } from "@platform/shared";
+import type { Goal, Item, Member, Settings } from "@platform/shared";
 import { findIndiaDay, findPeriodKey, formatDay, isOverdue } from "./dates";
-import { adHocGoalLabel, cadenceLabels, findProgress, healthLabels, kindLabels, routineStateLabels, statusLabels } from "./itemLabels";
+import { findGoalName } from "./goalOptions";
+import { cadenceLabels, findProgress, healthLabels, kindLabels, routineStateLabels, statusLabels } from "./itemLabels";
 import { findRoutineState } from "./routineLog";
 
 // One List column: its sort key, header, the value it sorts by and how a cell shows (legacy LCOL, lines 2645-2657).
@@ -23,7 +24,7 @@ function findCurrentRoutineState(item: Item) {
 }
 
 // Builds every legacy List column. A routine's Status is its state for the current period, from its log.
-function buildColumns(members: Member[], settings: Settings): Record<string, ListColumn> {
+function buildColumns(members: Member[], settings: Settings, goals: Goal[]): Record<string, ListColumn> {
   // Finds a member's name, or the fallback.
   const findMemberName = (memberId: number | null, fallback: string) => members.find((member) => member.id === memberId)?.name ?? fallback;
   // Finds the name of a work type, or the fallback.
@@ -96,8 +97,8 @@ function buildColumns(members: Member[], settings: Settings): Record<string, Lis
     goal: {
       key: "goal",
       label: "Goal",
-      sortValue: (item) => (item.goalId === "_adhoc" ? adHocGoalLabel : "~"),
-      render: (item) => (item.goalId === "_adhoc" ? adHocGoalLabel : <span className="muted">—</span>),
+      sortValue: (item) => (item.goalId === null ? "~" : findGoalName(goals, item.goalId)),
+      render: (item) => (item.goalId === null ? <span className="muted">—</span> : findGoalName(goals, item.goalId)),
     },
     prog: {
       key: "prog",
@@ -132,10 +133,18 @@ const projectColumnKeys = ["title", "owner", "status", "health", "start", "when"
 
 // Sorts the List rows by the chosen column and direction, so the table and the drawer's ‹ › step through the same order.
 // An unknown column keeps the given order.
-export function sortListItems(items: Item[], isProjects: boolean, members: Member[], settings: Settings, sortKey: string, sortDirection: string): Item[] {
+export function sortListItems(
+  items: Item[],
+  isProjects: boolean,
+  members: Member[],
+  settings: Settings,
+  goals: Goal[],
+  sortKey: string,
+  sortDirection: string,
+): Item[] {
   const columnKeys = isProjects ? projectColumnKeys : workPlanColumnKeys;
   if (!columnKeys.includes(sortKey)) return items;
-  const sortColumn = buildColumns(members, settings)[sortKey];
+  const sortColumn = buildColumns(members, settings, goals)[sortKey];
   const directionSign = sortDirection === "desc" ? -1 : 1;
   return [...items].sort((a, b) => {
     const first = sortColumn.sortValue(a);
@@ -152,6 +161,7 @@ export function ItemListTable({
   isProjects,
   members,
   settings,
+  goals,
   sortKey,
   sortDirection,
   onSort,
@@ -164,6 +174,7 @@ export function ItemListTable({
   isProjects: boolean;
   members: Member[];
   settings: Settings;
+  goals: Goal[];
   sortKey: string;
   sortDirection: string;
   onSort: (columnKey: string) => void;
@@ -172,7 +183,7 @@ export function ItemListTable({
   onToggleItem: (itemId: number) => void;
   onToggleAll: (selectAll: boolean) => void;
 }) {
-  const allColumns = buildColumns(members, settings);
+  const allColumns = buildColumns(members, settings, goals);
   const columns = (isProjects ? projectColumnKeys : workPlanColumnKeys).map((key) => allColumns[key]);
   return (
     <div className="table-frame">

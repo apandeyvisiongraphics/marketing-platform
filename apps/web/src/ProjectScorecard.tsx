@@ -1,9 +1,10 @@
 import { useState } from "react";
-import type { Item, Member, Settings } from "@platform/shared";
+import type { Goal, Item, Member, Settings } from "@platform/shared";
 import { pluralize } from "./checkinStatus";
 import { findIndiaDay, formatDay, isOverdue } from "./dates";
+import { adHocGoalLabel, listGoalGroups } from "./goalOptions";
 import { findNextMilestone } from "./ItemListTable";
-import { adHocGoalLabel, findHealthClass, healthLabels, statusLabels } from "./itemLabels";
+import { findHealthClass, healthLabels, statusLabels } from "./itemLabels";
 
 // One value of a dimension: its key on the item ("" when nothing is set) and its label.
 type DimensionValue = { key: string; label: string };
@@ -21,9 +22,8 @@ const dimensions = [
 // The chosen box: a row key and a column key, "*" for a whole row or column.
 type Selection = { row: string; column: string };
 
-// Gives a dimension's values in the legacy order (legacy dimVals, line 2748). Goals show only "Ad hoc / business as usual"
-// and "No goal" until goals arrive (decision 6).
-function listDimensionValues(dimension: string, members: Member[], settings: Settings): DimensionValue[] {
+// Gives a dimension's values in the legacy order (legacy dimVals, line 2748).
+function listDimensionValues(dimension: string, members: Member[], settings: Settings, goals: Goal[], projects: Item[]): DimensionValue[] {
   if (dimension === "owner") return [{ key: "", label: "No owner" }, ...members.map((member) => ({ key: String(member.id), label: member.name }))];
   if (dimension === "health") return [...Object.entries(healthLabels).map(([key, label]) => ({ key, label })), { key: "", label: "No status yet" }];
   if (dimension === "status") return Object.entries(statusLabels).flatMap(([key, label]) => (key === "dropped" ? [] : [{ key, label }]));
@@ -32,10 +32,8 @@ function listDimensionValues(dimension: string, members: Member[], settings: Set
     const shown = values.filter((value) => !value.hidden).map((value) => ({ key: value.id, label: value.name }));
     return [...shown, { key: "", label: dimension === "type" ? "No work type" : "No brand" }];
   }
-  return [
-    { key: "_adhoc", label: adHocGoalLabel },
-    { key: "", label: "No goal" },
-  ];
+  // Goals (legacy line 2752): Ad hoc, each goal a project can be or is linked to, then "No goal".
+  return [{ key: "_adhoc", label: adHocGoalLabel }, ...listGoalGroups(goals, projects), { key: "", label: "No goal" }];
 }
 
 // Gives a project's key for a dimension (legacy dimOf, line 2756).
@@ -45,7 +43,6 @@ function findDimensionKey(item: Item, dimension: string): string {
   if (dimension === "status") return item.status;
   if (dimension === "type") return item.type ?? "";
   if (dimension === "brand") return item.brand ?? "";
-  // Numbered goals cannot exist until goals arrive in slice 6 (decision 6).
   return item.goalId === null ? "" : String(item.goalId);
 }
 
@@ -74,6 +71,7 @@ export function ProjectScorecard({
   projects,
   members,
   settings,
+  goals,
   rowDimension,
   columnDimension,
   setPref,
@@ -82,6 +80,7 @@ export function ProjectScorecard({
   projects: Item[];
   members: Member[];
   settings: Settings;
+  goals: Goal[];
   rowDimension: string;
   columnDimension: string;
   setPref: (key: string, value: unknown) => void;
@@ -90,8 +89,8 @@ export function ProjectScorecard({
   const [selection, setSelection] = useState<Selection | null>(null);
   // Keeps a value when it is set, or when some project has nothing set for the dimension (legacy line 2759).
   const isUsed = (dimension: string) => (value: DimensionValue) => value.key !== "" || projects.some((item) => findDimensionKey(item, dimension) === "");
-  const rows = listDimensionValues(rowDimension, members, settings).filter(isUsed(rowDimension));
-  const columns = listDimensionValues(columnDimension, members, settings).filter(isUsed(columnDimension));
+  const rows = listDimensionValues(rowDimension, members, settings, goals, projects).filter(isUsed(rowDimension));
+  const columns = listDimensionValues(columnDimension, members, settings, goals, projects).filter(isUsed(columnDimension));
   const largestCount = Math.max(1, ...rows.flatMap((row) => columns.map((column) => findCellItems(row.key, column.key).length)));
   // Gives a dimension's label for the panel heading.
   const dimensionLabel = (dimension: string) => dimensions.find((choice) => choice.value === dimension)?.label ?? "";

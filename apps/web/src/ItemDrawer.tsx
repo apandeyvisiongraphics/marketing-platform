@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react";
-import type { CheckinCreate, Item, ItemDetail, ItemUpdate, Me, Member, Milestone, RoutineLogEntry, Settings } from "@platform/shared";
+import type { CheckinCreate, Goal, Item, ItemDetail, ItemUpdate, Me, Member, Milestone, RoutineLogEntry, Settings } from "@platform/shared";
 import {
   addLink,
   addMilestones,
@@ -34,7 +34,8 @@ import { DeclineDateModal } from "./DeclineDateModal";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
 import { DueChangesSection } from "./DueChangesSection";
 import { FilesSection } from "./FilesSection";
-import { adHocGoalLabel, cadenceLabels, contentStageLabels, kindLabels, priorityLabels, statusLabels } from "./itemLabels";
+import { goalOptions, readGoalId } from "./goalOptions";
+import { cadenceLabels, contentStageLabels, kindLabels, priorityLabels, statusLabels } from "./itemLabels";
 import { ItemRequestLine } from "./ItemRequestLine";
 import { MilestonesSection } from "./MilestonesSection";
 import { activityTypeOptions, listOptions, memberOptions, readCode } from "./options";
@@ -93,6 +94,7 @@ export function ItemDrawer({
   me,
   members,
   settings,
+  goals,
   itemId,
   stepItemIds,
   onOpenItem,
@@ -105,6 +107,7 @@ export function ItemDrawer({
   me: Me;
   members: Member[];
   settings: Settings;
+  goals: Goal[];
   itemId: number;
   stepItemIds: number[];
   onOpenItem: (itemId: number) => void;
@@ -755,17 +758,20 @@ export function ItemDrawer({
                   {listOptions(settings.brands, item.brand)}
                 </select>
               </label>
-              {/* Copies legacy goalSel (line 3756): no choice clears the goal once one is set. Until slice 6 the only
-                  choice is Ad hoc; an imported item's real goal is never sent and shows as "Goal <id>", a placeholder
-                  that matches the History text until slice 6 brings goal titles. */}
+              {/* Copies legacy goalSel (line 3756): no choice clears the goal once one is set. */}
               <label className="field">
                 <span>
                   Goal {item.goalId === null && <span className="hint required">required</span>}
                 </span>
-                <select key={resetCount} defaultValue={item.goalId ?? ""} disabled={!canEdit} onChange={(event) => event.target.value === "_adhoc" && save({ goalId: "_adhoc" })}>
+                <select
+                  key={resetCount}
+                  aria-label="Goal"
+                  defaultValue={item.goalId ?? ""}
+                  disabled={!canEdit}
+                  onChange={(event) => event.target.value !== "" && save({ goalId: readGoalId(event.target.value)! })}
+                >
                   {item.goalId === null && <option value="">Not linked yet (required)</option>}
-                  <option value="_adhoc">{adHocGoalLabel}</option>
-                  {typeof item.goalId === "number" && <option value={item.goalId}>Goal {item.goalId}</option>}
+                  {goalOptions(goals, item.goalId)}
                 </select>
               </label>
               {isRoutine && (

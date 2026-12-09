@@ -218,6 +218,13 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-09 | Goal drawer lists with a top-bar brand chosen. | Progress, linked work and "Link existing work…" use that brand's items. | Same as the card progress decision (legacy withBrand). |
 | 2026-12-09 | Strategy field in the goal drawer. | Not shown until the Plan (slice 10). | Strategies have no table yet; stratId is a plain code (Q49) with nothing to pick from. |
 | 2026-12-09 | Discussion and "Check coverage" in the goal drawer. | Not built in slice 6. | Comments are slice 7; AI features are a later wave. |
+| 2026-12-09 | Ad hoc work in the weekly sheet. | Grouped under "Ad hoc / business as usual". | Legacy files it under "Not linked to a goal" because its goal lookup finds no "_adhoc" goal; ad hoc is a chosen link, so that is a bug. |
+| 2026-12-09 | Slice 6-4 stacked on 6-3. | Branch feat/goal-pickers from feat/goal-drawer. | Both change CreateItemModal and api.ts; 6-3 auto-merges once CI is green. |
+| 2026-12-09 | Goal filter options. | "<title> · <quarter code>", sorted by goal order, as the pickers. | One goal list everywhere (legacy goalOpts L:1995); legacy's filter showed titles unsorted. |
+| 2026-12-09 | Projects linked to an archived, deleted or unknown goal in the scorecard. | Shown in their own row or column, named by the goal title or "Goal <id>". | Legacy dropped them, hiding work; that is a bug. |
+| 2026-12-09 | Kanban cards linked to an archived, deleted or unknown goal. | Their own column after the goal columns, named by the goal title or "Goal <id>"; move toasts name the old goal the same way. | Same as the scorecard decision; the "No goal" column would claim the work has no goal. |
+| 2026-12-09 | Ad hoc and unknown goals in timeline and My work. | Shown as "Ad hoc / business as usual" and "Goal <id>". | The screens already showed the ad hoc label; hiding a link would hide data. |
+| 2026-12-09 | Goal select accessible name. | aria-label "Goal" on each goal select inside a label. | Goal titles inside the label text made other field names ambiguous; the name stays "Goal". |
 | 2026-12-09 | Moving the first quarter left or the last right. | Does nothing and shows no toast. | Legacy toasted "moved" with nothing moved; that is a small bug. |
 | 2026-12-09 | Goal card layout. | Brief layout: status and owner always shown, no strategy line, Achieved struck through. | Strategies arrive with the Plan (slice 10); stratId is a plain code (Q49). |
 | 2026-12-09 | Weekly sheet "Done in 7 days" label. | Keep the legacy label; it counts Monday to Sunday of the week shown. The My work page panel keeps a rolling 7 days, as legacy does. | Brief decision 11 asks for that week; legacy labels kept for the people who know them. |

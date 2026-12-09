@@ -1,7 +1,8 @@
-import type { Item, Member, Settings } from "@platform/shared";
+import type { Goal, Item, Member, Settings } from "@platform/shared";
 import { countDaysUntil, findIndiaDay, formatDay, formatDueTime, formatMoment, isCheckedInToday, isOverdue } from "./dates";
 import { findTodayStatus } from "./checkinStatus";
-import { adHocGoalLabel, findHealthClass, kindLabels, statusLabels } from "./itemLabels";
+import { findGoalName } from "./goalOptions";
+import { findHealthClass, kindLabels, statusLabels } from "./itemLabels";
 
 // Says how far a day is from today, like legacy rel (line 1207): "today", "tomorrow", "yesterday", "in 3d" or "3d late".
 function describeDistance(day: string): string {
@@ -46,6 +47,7 @@ function renderUpdateText(item: Item, members: Member[], checkinSettings: Settin
 export function MyWorkRow({
   item,
   members,
+  goals,
   checkinSettings,
   showOwner,
   canApprove,
@@ -54,6 +56,7 @@ export function MyWorkRow({
 }: {
   item: Item;
   members: Member[];
+  goals: Goal[];
   checkinSettings: Settings["checkin"];
   showOwner: boolean;
   canApprove: boolean;
@@ -61,7 +64,7 @@ export function MyWorkRow({
   onFinish: (item: Item) => void;
 }) {
   const ownerName = members.find((member) => member.id === item.owner)?.name ?? "";
-  const details = [kindLabels[item.kind], ...(showOwner ? [ownerName] : []), statusLabels[item.status], ...(item.goalId === "_adhoc" ? [adHocGoalLabel] : [])];
+  const details = [kindLabels[item.kind], ...(showOwner ? [ownerName] : []), statusLabels[item.status], ...(item.goalId !== null ? [findGoalName(goals, item.goalId)] : [])];
   return (
     <div className={`row-link ${findHealthClass(item)}`}>
       <span>

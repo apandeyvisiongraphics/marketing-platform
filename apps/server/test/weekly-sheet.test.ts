@@ -69,6 +69,12 @@ async function addItem(body: object, columns: Record<string, unknown> = {}): Pro
   return id;
 }
 
+// Adds a goal with the given title and returns its id.
+async function addGoal(title: string): Promise<number> {
+  const result = await client.query("INSERT INTO goals (title, sort_order) VALUES ($1, 0) RETURNING id", [title]);
+  return Number(result.rows[0].id);
+}
+
 // Saves a check-in day of the sheet's member, with one entry note on an item.
 async function addCheckin(date: string, itemId: number, note: string) {
   await client.query(`INSERT INTO daily_checkins (date, member_id, "by", at) VALUES ($1, $2, $2, now()) ON CONFLICT DO NOTHING`, [
@@ -162,7 +168,7 @@ describe("GET /api/members/:id/weekly-sheet.html", { timeout: 15000 }, () => {
     for (const text of [
       "<h2>Needs attention</h2>",
       "<h2>Open work by goal</h2>",
-      '<div class="g">Not linked to a goal</div>',
+      '<div class="g">Ad hoc / business as usual</div>',
       "<th>Item</th><th>Kind</th><th>Status</th><th>Due</th>",
       "☐ Book the stand",
       "<h2>Routines this period</h2>",
@@ -208,6 +214,28 @@ describe("GET /api/members/:id/weekly-sheet.html", { timeout: 15000 }, () => {
     expect(body).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(body).toContain("Full &quot;name&quot; &amp; co");
     expect(body).toContain("note &lt;i&gt;x&lt;/i&gt; for @Sheetadmin");
+  });
+
+  it("groups open work by goal title in the order the items first name them, escaping the titles", async () => {
+    const launch = await addGoal("Launch <b>V2</b>");
+    const removed = await addGoal("Removed goal");
+    await addItem({ kind: "task", title: "Ad hoc chore" });
+    await addItem({ kind: "task", title: "Launch page", goalId: launch }, { due_date: addDays(today, 5) });
+    await addItem({ kind: "task", title: "Loose task" }, { is_ad_hoc: false });
+    await addItem({ kind: "task", title: "Old goal task", goalId: removed });
+    await addItem({ kind: "task", title: "Launch video", goalId: launch }, { due_date: addDays(today, 2) });
+    await client.query("UPDATE goals SET deleted_at = now() WHERE id = $1", [removed]);
+
+    const body = (await downloadSheet(sheetMember.member)).body;
+    const groupNames = [...body.matchAll(/<div class="g">([^<]*)<\/div>/g)].map((match) => match[1]);
+    expect(groupNames).toEqual(["Ad hoc / business as usual", "Launch &lt;b&gt;V2&lt;/b&gt;", "Not linked to a goal"]);
+    expect(body).not.toContain("<b>V2</b>");
+    expect(body).not.toContain("Removed goal");
+    const launchGroup = body.slice(body.indexOf("Launch &lt;b&gt;V2"), body.indexOf("Not linked to a goal"));
+    expect(launchGroup.indexOf("Launch video")).toBeLessThan(launchGroup.indexOf("Launch page"));
+    const notLinkedGroup = body.slice(body.indexOf("Not linked to a goal"), body.indexOf("<h2>Routines this period</h2>"));
+    expect(notLinkedGroup).toContain("Loose task");
+    expect(notLinkedGroup).toContain("Old goal task");
   });
 
   it("shows only the check-in notes of the week asked for", async () => {

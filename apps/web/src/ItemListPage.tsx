@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { Item, ItemBulkUpdate, ItemDetail, Me, Member, Prefs, Settings } from "@platform/shared";
+import type { Goal, Item, ItemBulkUpdate, ItemDetail, Me, Member, Prefs, Settings } from "@platform/shared";
 import { BulkEditModal } from "./BulkEditModal";
 import { BulkSelectionBar } from "./BulkSelectionBar";
-import { bulkUpdateItems, fetchItems, fetchMembers, fetchSettings } from "./api";
+import { bulkUpdateItems, fetchGoals, fetchItems, fetchMembers, fetchSettings } from "./api";
 import { CreateItemModal, type ItemPrefill } from "./CreateItemModal";
 import { FilterBar } from "./FilterBar";
 import { ItemDrawer } from "./ItemDrawer";
@@ -71,6 +71,7 @@ export function ItemListPage({
   const [items, setItems] = useState<Item[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [goals, setGoals] = useState<Goal[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [newItem, setNewItem] = useState<{ kind: Item["kind"]; prefill: ItemPrefill } | null>(null);
   const [toast, setToast] = useState<ToastMessage>(null);
@@ -81,14 +82,16 @@ export function ItemListPage({
   const newestLoad = useRef(0);
   const tickRoutine = useRoutineTick(me, setItems, newestLoad, showToast);
 
-  // Loads the team and the settings lists once, for names and pickers. A late answer for another user is ignored.
+  // Loads the team, the settings lists and the goals once, for names, pickers and goal groupings. A late answer for
+  // another user is ignored.
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetchMembers(userId), fetchSettings(userId)])
-      .then(([loadedMembers, loadedSettings]) => {
+    Promise.all([fetchMembers(userId), fetchSettings(userId), fetchGoals(userId)])
+      .then(([loadedMembers, loadedSettings, loadedGoals]) => {
         if (cancelled) return;
         setMembers(loadedMembers);
         setSettings(loadedSettings);
+        setGoals(loadedGoals);
       })
       .catch((error: Error) => {
         if (!cancelled) setLoadError(error.message);
@@ -229,13 +232,13 @@ export function ItemListPage({
 
   const brandItems = (items ?? []).filter((item) => !brand || item.brand === brand);
   const hasAnyOfKind = brandItems.some((item) => isProjects === (item.kind === "project"));
-  const isReady = items !== null && members !== null && settings !== null;
+  const isReady = items !== null && members !== null && settings !== null && goals !== null;
   const listed = isReady
     ? brandItems.filter((item) => isListed(item, isProjects, filters.showDone) && passesFilters(item, filters, me.memberId!, members, settings))
     : [];
-  const sortedListed = isReady ? sortListItems(listed, isProjects, members, settings, sortKey, sortDirection) : [];
+  const sortedListed = isReady ? sortListItems(listed, isProjects, members, settings, goals, sortKey, sortDirection) : [];
   const initiativeCodes = [...new Set(brandItems.flatMap((item) => (item.initId ? [item.initId] : [])))].sort();
-  const board = isReady ? buildKanbanBoard(listed, isProjects, prefs, members, settings, initiativeCodes) : null;
+  const board = isReady ? buildKanbanBoard(listed, isProjects, prefs, members, settings, goals, initiativeCodes) : null;
   const selectedItems = sortedListed.filter((item) => selectedIds.has(item.id));
   const stepItems = currentView === "kanban" && board ? board.columns.flatMap((column) => column.items) : sortedListed;
   return (
@@ -297,6 +300,7 @@ export function ItemListPage({
               page={isProjects ? "projects" : "workPlan"}
               members={members}
               settings={settings}
+              goals={goals}
               initiativeCodes={initiativeCodes}
             />
           </div>
@@ -306,6 +310,7 @@ export function ItemListPage({
               projects={listed}
               members={members}
               settings={settings}
+              goals={goals}
               group={readTextPref(prefs, "pjGroup", "none")}
               zoom={readTextPref(prefs, "pjZoom", "month")}
               setPref={setPref}
@@ -319,6 +324,7 @@ export function ItemListPage({
               projects={listed}
               members={members}
               settings={settings}
+              goals={goals}
               rowDimension={readTextPref(prefs, "pjRows", "owner")}
               columnDimension={readTextPref(prefs, "pjCols", "health")}
               setPref={setPref}
@@ -368,6 +374,7 @@ export function ItemListPage({
               isProjects={isProjects}
               members={members}
               settings={settings}
+              goals={goals}
               sortKey={sortKey}
               sortDirection={sortDirection}
               onSort={sortBy}
@@ -385,6 +392,7 @@ export function ItemListPage({
           me={me}
           members={members}
           settings={settings}
+          goals={goals}
           initialKind={newItem.kind}
           prefill={newItem.prefill}
           onCreated={openCreatedItem}
@@ -397,6 +405,7 @@ export function ItemListPage({
           selectedCount={selectedItems.length}
           members={members}
           settings={settings}
+          goals={goals}
           onApply={applyBulkEdit}
           onClose={() => setBulkEditOpen(false)}
           showToast={showToast}
@@ -410,6 +419,7 @@ export function ItemListPage({
           me={me}
           members={members}
           settings={settings}
+          goals={goals}
           itemId={openItemId}
           stepItemIds={stepItems.map((item) => item.id)}
           onOpenItem={onOpenItem}

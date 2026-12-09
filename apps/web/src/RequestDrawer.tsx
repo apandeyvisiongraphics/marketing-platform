@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react";
-import type { Me, Member, Request as PipelineRequest, RequestConvertResult, RequestDetail, RequestUpdate, Settings } from "@platform/shared";
+import type { Goal, Me, Member, Request as PipelineRequest, RequestConvertResult, RequestDetail, RequestUpdate, Settings } from "@platform/shared";
 import { addRequestLink, deleteRequest, fetchRequest, updateAttachment, updateRequest, uploadRequestFile } from "./api";
 import { ConvertRequestModal } from "./ConvertRequestModal";
 import { formatMoment } from "./dates";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
 import { FilesSection } from "./FilesSection";
-import { adHocGoalLabel, kindLabels, priorityLabels } from "./itemLabels";
+import { goalOptions, readGoalId } from "./goalOptions";
+import { kindLabels, priorityLabels } from "./itemLabels";
 import { listOptions, memberOptions, readCode } from "./options";
 import { findCompletedDay, formatRequestNumber, requestStageLabels } from "./requestLabels";
 import { RequestWorkBanner } from "./RequestWorkBanner";
@@ -22,6 +23,7 @@ export function RequestDrawer({
   me,
   members,
   settings,
+  goals,
   requestId,
   stepRequestIds,
   onOpenRequest,
@@ -34,6 +36,7 @@ export function RequestDrawer({
   me: Me;
   members: Member[];
   settings: Settings;
+  goals: Goal[];
   requestId: number;
   stepRequestIds: number[];
   onOpenRequest: (requestId: number) => void;
@@ -280,6 +283,7 @@ export function RequestDrawer({
           request={request}
           members={members}
           settings={settings}
+          goals={goals}
           onConverted={showConvertedWork}
           onClose={() => setConvertOpen(false)}
           showToast={showToast}
@@ -455,18 +459,11 @@ export function RequestDrawer({
                   {memberOptions(members, request.assignee)}
                 </select>
               </label>
-              {/* Until slice 6 the only goal is Ad hoc; an imported request's real goal is never sent and shows as
-                  "Goal <id>", like the item drawer. */}
               <label className="field">
                 Goal
-                <select
-                  key={resetCount}
-                  defaultValue={request.goalId ?? ""}
-                  onChange={(event) => save({ goalId: event.target.value === "_adhoc" ? "_adhoc" : null })}
-                >
+                <select key={resetCount} aria-label="Goal" defaultValue={request.goalId ?? ""} onChange={(event) => save({ goalId: readGoalId(event.target.value) })}>
                   <option value="">No goal</option>
-                  <option value="_adhoc">{adHocGoalLabel}</option>
-                  {typeof request.goalId === "number" && <option value={request.goalId}>Goal {request.goalId}</option>}
+                  {goalOptions(goals, request.goalId)}
                 </select>
               </label>
               <label className="field">
