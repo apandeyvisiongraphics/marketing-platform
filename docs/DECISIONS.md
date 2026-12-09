@@ -162,4 +162,15 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-09 | Weekly sheet for a past week. | Done in 7 days and Check-ins follow the week asked for (Monday to Sunday / Monday to Friday, India time); open, overdue and due tiles and the work rows show today's state. | Past state is not stored; brief decision 11 names only those two tiles. |
 | 2026-12-09 | Weekly sheet routines period. | The period that holds the earlier of today and that week's Sunday. | Shows the routines of the week asked for without inventing future periods. |
 | 2026-12-09 | Weekly sheet response headers. | attachment, nosniff, CSP sandbox with inline style only, no-store. | The file is user content served from the API origin. |
+| 2026-12-09 | Slice 5 split. | Four PRs: 5-1 requests core, 5-2 convert, 5-3 Kanban, 5-4 request files; migration 016 only in 5-1. | Keeps PRs small; only one PR needs a person's review for a migration. |
+| 2026-12-09 | Goal on a request before slice 6. | Only "_adhoc" or null; goal_id stays NULL without a foreign key. | Same as Q55 for items; there is no goals table yet. |
+| 2026-12-09 | Request completedAt. | Set by the server: on a move to Delivered when empty, and when Completed on is set; cleared with Completed on. | Copies legacy L:1572 and L:3785; the spec lists completedAt but not in PATCH. |
+| 2026-12-09 | Deleting a request. | Soft delete with the legacy confirm text; trash list and Restore come with slice 8. | SPEC 4.2 soft delete; F46 is slice 8. |
+| 2026-12-09 | Undo after a request move. | Not built; BLOCKED. | The spec names expectedUpdatedAt only for item PATCH. |
+| 2026-12-09 | Drawer "In work" stage button and Kanban drop on In work. | Open Convert to work when nothing is linked (after 5-2). | Legacy board does this (L:2888); a request in work with no work would mislead. |
+| 2026-12-09 | Converting a request that is already in work. | 409 "This request is already in work." | Legacy hides the button; the server must refuse with a message. |
+| 2026-12-09 | Convert defaults and copied attachments. | Legacy maps for kind, template, content type and work type; links and files copied as new rows sharing the storage key. | Copies L:2056-2071; migration 013 allows a shared storage key. |
+| 2026-12-09 | Approve with a linked request. | Inside the approve transaction the request moves to Delivered with completedAt and completedOn today (India); history action delivered. Replaces the 2026-12-08 skip. | SPEC F5 and SPEC:599. |
+| 2026-12-09 | Pipeline menu badge. | Count of requests in stage New; the brand filter does not change it. | Legacy L:1486. |
+| 2026-12-09 | Request text limits and deliverable link. | Title 300, requester and account 200, long texts 20,000, link 2,000 and http(s) only. | Spec names none; same limits and link rule as items (security). |
 | 2026-12-09 | Weekly sheet "Done in 7 days" label. | Keep the legacy label; it counts Monday to Sunday of the week shown. The My work page panel keeps a rolling 7 days, as legacy does. | Brief decision 11 asks for that week; legacy labels kept for the people who know them. |
