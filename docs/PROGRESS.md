@@ -31,6 +31,6 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 | 4-3 Kanban board and cards | F9, F10 | feat/kanban | #22 | MERGED | |
 | 4-4 Card and Kanban check-in | F7 | feat/card-checkin | #23 | MERGED | |
 | 4-5 Timeline, Scorecard, stats | F10 | feat/timeline | #24 | MERGED | |
-| 4-6 Bulk edit | F30 | feat/bulk-edit | | IN PROGRESS | |
-| 4-7 My work and weekly sheet | F24, F58 | feat/my-work | | TODO | |
+| 4-6 Bulk edit | F30 | feat/bulk-edit | #25 | MERGED | |
+| 4-7 My work and weekly sheet | F24, F58 | feat/my-work | | IN PROGRESS | |
 | 4-x Undo of non-status moves, routine ticks, bulk edits | F48 | | | BLOCKED | Spec names no field (see DECISIONS). |
