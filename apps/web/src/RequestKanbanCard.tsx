@@ -69,7 +69,7 @@ export function RequestKanbanCard({
         role="button"
         tabIndex={0}
         data-handle-id={request.id}
-        aria-label={`Move ${title}. Drag, or use the arrow keys.`}
+        aria-label={`Move ${request.title}. Drag, or use the arrow keys.`}
         title="Drag to move"
         onClick={(event) => event.stopPropagation()}
         {...dragState.handleProps}
