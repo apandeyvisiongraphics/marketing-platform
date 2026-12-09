@@ -82,17 +82,22 @@ async function readQuarter(id: string) {
   return result.rows[0];
 }
 
-// Opens the test transaction and adds the default permissions, the quarters and brand used here, and the team.
+// Opens the test transaction and adds the default app settings, the quarters, brand and activity type used here, and the team.
 beforeEach(async () => {
   client = await pool.connect();
   await client.query("BEGIN");
   db = wrapForTransactions(client);
-  await client.query(
-    "INSERT INTO app_settings (key, value) VALUES ('perms', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
-    [JSON.stringify(defaultAppSettings.perms)],
-  );
+  for (const key of ["perms", "checkin", "reminders", "jobs"] as const) {
+    await client.query(
+      "INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+      [key, JSON.stringify(defaultAppSettings[key])],
+    );
+  }
   await client.query("INSERT INTO quarters (id, sort_order) VALUES ('2091-Q1', 1), ('2091-Q2', 2) ON CONFLICT (id) DO NOTHING");
-  await client.query("INSERT INTO list_values (list, code, name) VALUES ('brands', 'vg', 'Vision Graphics') ON CONFLICT (list, code) DO NOTHING");
+  await client.query(
+    `INSERT INTO list_values (list, code, name) VALUES ('brands', 'vg', 'Vision Graphics'), ('activityTypes', 'c_case', 'Case study')
+     ON CONFLICT (list, code) DO NOTHING`,
+  );
   team.admin = await addPerson("Goaladmin", "admin");
   team.ops = await addPerson("Goalops", "ops");
   team.member = await addPerson("Goalmember", "member");
