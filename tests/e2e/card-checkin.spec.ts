@@ -19,7 +19,7 @@ const asha = { userName: "Asha Admin", memberName: "Asha" };
 const mira = { userName: "Mira Member", memberName: "Mira" };
 const manu = { userName: "Manu Manager", memberName: "Manu" };
 
-type LastCheck = { date: string; h: string; note: string } | null;
+type LastCheck = { date: string; h: string; note: string; blocker: string } | null;
 
 // Makes a title no other test or run uses, so tests never touch each other's items.
 function uniqueTitle(what: string) {
@@ -54,9 +54,11 @@ async function readLastCheck(request: APIRequestContext, id: number): Promise<La
   return item.lastCheck;
 }
 
-// Checks an item in as On track through the API, as its owner, so it starts in the On track column.
-async function checkInOnTrack(request: APIRequestContext, userName: string, id: number) {
-  const response = await request.post("/api/checkins", { headers: await headersFor(request, userName), data: { entries: [{ itemId: id, h: "on" }] } });
+// Checks an item in through the API, as its owner, so it starts in the given light's column. Lights other than
+// On track need a note.
+async function checkInAs(request: APIRequestContext, userName: string, id: number, h = "on") {
+  const entry = { itemId: id, h, note: h === "on" ? "" : "e2e start" };
+  const response = await request.post("/api/checkins", { headers: await headersFor(request, userName), data: { entries: [entry] } });
   expect(response.status(), await response.text()).toBe(200);
 }
 
@@ -122,19 +124,47 @@ test.describe("Kanban check-in by Status light (F7)", () => {
   test("dropping on At risk asks for a comment before it checks in", async ({ page, request }) => {
     const title = uniqueTitle("drop at risk");
     const id = await createItem(request, manu, title);
-    await checkInOnTrack(request, manu.userName, id);
+    await checkInAs(request, manu.userName, id);
     await openLightBoard(page, manu.userName, title);
     await moveLeft(page, title);
     const dialog = page.getByRole("dialog", { name: "Check in: At risk" });
     await dialog.getByRole("button", { name: "Check in", exact: true }).click();
     await expect(dialog.getByText("Add a comment for At risk.")).toBeVisible();
-    expect((await readLastCheck(request, id))?.h).toBe("on");
+    await expect.poll(async () => (await readLastCheck(request, id))?.h).toBe("on");
 
     await dialog.getByRole("textbox").fill("Printer is late");
     await dialog.getByRole("button", { name: "Check in", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect.poll(async () => (await readLastCheck(request, id))?.note).toBe("Printer is late");
     expect((await readLastCheck(request, id))?.h).toBe("risk");
+  });
+
+  test("a Blocked check-in from the drop dialog saves the note as the blocker", async ({ page, request }) => {
+    const title = uniqueTitle("drop blocked");
+    const id = await createItem(request, manu, title);
+    await checkInAs(request, manu.userName, id, "late");
+    await openLightBoard(page, manu.userName, title);
+    await moveLeft(page, title);
+    const dialog = page.getByRole("dialog", { name: "Check in: Blocked" });
+    await dialog.getByRole("textbox").fill("Waiting on legal, Asha can clear it");
+    await dialog.getByRole("button", { name: "Check in", exact: true }).click();
+    await expect(page.getByText(`${title}: checked in as Blocked`)).toBeVisible();
+    await expect.poll(async () => (await readLastCheck(request, id))?.h).toBe("blocked");
+    expect((await readLastCheck(request, id))?.blocker).toBe("Waiting on legal, Asha can clear it");
+  });
+
+  test("Cancel in the drop dialog saves nothing", async ({ page, request }) => {
+    const title = uniqueTitle("drop cancel");
+    const id = await createItem(request, manu, title);
+    await checkInAs(request, manu.userName, id);
+    await openLightBoard(page, manu.userName, title);
+    await moveLeft(page, title);
+    const dialog = page.getByRole("dialog", { name: "Check in: At risk" });
+    await dialog.getByRole("textbox").fill("Not sent");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(column(page, "On track").getByText(title, { exact: true })).toBeVisible();
+    expect((await readLastCheck(request, id))?.h).toBe("on");
   });
 
   test("a routine dropped on a light column is not checked in", async ({ page, request }) => {
@@ -159,7 +189,31 @@ test.describe("Card Post today's update (F7)", () => {
 
     await expect(page.getByText(`${title}: update posted`)).toBeVisible();
     await expect.poll(async () => (await readLastCheck(request, id))?.h).toBe("on");
-    await expect(page.getByRole("button", { name: "Updated today" })).toBeVisible();
+    // The card has no role of its own; after the post it sits in On track, the only card the search leaves there.
+    await expect(column(page, "On track").getByRole("button", { name: "Updated today" })).toBeVisible();
+  });
+
+  test("At risk with no note in the card box is refused and saves nothing", async ({ page, request }) => {
+    const title = uniqueTitle("card risk empty");
+    const id = await createItem(request, mira, title);
+    await openLightBoard(page, mira.userName, title);
+    const card = column(page, "No status yet");
+    await card.getByRole("button", { name: "Post today's update" }).click();
+    await card.getByRole("group", { name: "Status light" }).getByRole("button", { name: "At risk", exact: true }).click();
+    await card.getByRole("button", { name: "Post update", exact: true }).click();
+    await expect(page.getByText("Say what is wrong for At risk.")).toBeVisible();
+    expect(await readLastCheck(request, id)).toBeNull();
+  });
+
+  test("a manager can post today's update on a member's item", async ({ page, request }) => {
+    const title = uniqueTitle("card manager");
+    const id = await createItem(request, mira, title);
+    await openLightBoard(page, manu.userName, title);
+    const card = column(page, "No status yet");
+    await card.getByRole("button", { name: "Post today's update" }).click();
+    await card.getByRole("button", { name: "Post update", exact: true }).click();
+    await expect(page.getByText(`${title}: update posted`)).toBeVisible();
+    await expect.poll(async () => (await readLastCheck(request, id))?.h).toBe("on");
   });
 
   test("a member sees no post button on someone else's item and the server refuses", async ({ page, request }) => {
