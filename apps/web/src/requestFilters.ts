@@ -22,15 +22,8 @@ function matchesRequestSearch(request: PipelineRequest, search: string, members:
 
 // Tells whether a request passes the Request type select and the filter bar (legacy plList, line 2860):
 // Person and Mine look at the assignee, "_none" picks requests with nothing set.
-export function passesRequestFilters(
-  request: PipelineRequest,
-  filters: ItemFilters,
-  requestType: string,
-  memberId: number,
-  members: Member[],
-  settings: Settings,
-): boolean {
-  if (requestType && request.reqType !== requestType) return false;
+export function passesRequestFilters(request: PipelineRequest, filters: ItemFilters, memberId: number, members: Member[], settings: Settings): boolean {
+  if (filters.requestType && request.reqType !== filters.requestType) return false;
   if (filters.search && !matchesRequestSearch(request, filters.search, members, settings)) return false;
   if (filters.person === "_none" ? request.assignee !== null : filters.person && request.assignee !== Number(filters.person)) return false;
   if (filters.mine && request.assignee !== memberId) return false;

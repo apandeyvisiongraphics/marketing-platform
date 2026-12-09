@@ -47,7 +47,6 @@ export function PipelinePage({
   const [creating, setCreating] = useState(false);
   const [toast, setToast] = useState<ToastMessage>(null);
   const [filters, setFilters] = useState<ItemFilters>(emptyFilters);
-  const [requestType, setRequestType] = useState("");
   const newestLoad = useRef(0);
 
   // Loads the team and the settings lists once, for names and pickers. A late answer for another user is ignored.
@@ -139,7 +138,7 @@ export function PipelinePage({
   const brandRequests = (requests ?? []).filter((request) => !brand || request.brand === brand);
   const listed = isReady
     ? brandRequests.filter(
-        (request) => isListedRequest(request, filters.showDone) && passesRequestFilters(request, filters, requestType, me.memberId!, members, settings),
+        (request) => isListedRequest(request, filters.showDone) && passesRequestFilters(request, filters, me.memberId!, members, settings),
       )
     : [];
   const sortedListed = isReady ? sortRequests(listed, members, settings, sortKey, sortDirection) : [];
@@ -176,9 +175,9 @@ export function PipelinePage({
       {isReady && brandRequests.length > 0 && (
         <>
           <div className="chips toolbar">
-            <select aria-label="Request type" value={requestType} onChange={(event) => setRequestType(event.target.value)}>
+            <select aria-label="Request type" value={filters.requestType} onChange={(event) => setFilters({ ...filters, requestType: event.target.value })}>
               <option value="">All request types</option>
-              {listOptions(settings.requestTypes, requestType)}
+              {listOptions(settings.requestTypes, filters.requestType)}
             </select>
             <FilterBar filters={filters} onChange={setFilters} page="pipeline" members={members} settings={settings} initiativeCodes={[]} />
           </div>

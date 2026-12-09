@@ -178,7 +178,7 @@ export function RequestDrawer({
     }
   }
 
-  // Finds a member's first name, or the given fallback like the legacy mname().
+  // Finds a member's name as the team list shows it (Member.name, not fullName), or the given fallback like the legacy mname().
   function findName(memberId: number | null, fallback: string): string {
     return members.find((member) => member.id === memberId)?.name ?? fallback;
   }
