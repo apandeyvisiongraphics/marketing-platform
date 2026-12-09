@@ -49,7 +49,7 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 
 | Part | Features | Branch | PR | Status | Notes |
 |---|---|---|---|---|---|
-| 6-1 Goals core | F15, F16 data, real goal ids | feat/goals-core | | IN PROGRESS | Migration 017. |
+| 6-1 Goals core | F15, F16 data, real goal ids | feat/goals-core | | WAITING FOR PERSON | Sensitive: apps/server/migrations/017_goals.sql. |
 | 6-2 Goals board | F15 | feat/goals-board | | TODO | |
 | 6-3 Goal drawer | F16 | feat/goal-drawer | | TODO | |
 | 6-4 Goal pickers | F2, F9, F13, F29, F30, F24 goal fields | feat/goal-pickers | | TODO | |

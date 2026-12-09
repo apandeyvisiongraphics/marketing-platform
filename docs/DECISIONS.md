@@ -206,4 +206,5 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-09 | Item or request whose goal was deleted later. | Can still be edited; an unchanged goalId is not checked again. | Soft-deleted goals keep their links (decision on deleting a goal). |
 | 2026-12-09 | goals.owner_id foreign key. | REFERENCES team_members. | Same as requests.assignee_id in migration 016; owners are team members. |
 | 2026-12-09 | Reading goal history. | Written now, shown in the goal drawer in 6-3 only if the spec names a route; GET /api/history stays items only. | The spec names no goal history route; never invent one. |
+| 2026-12-09 | ON DELETE for items.goal_id and requests.goal_id. | None in migration 017; the slice 8 purge of deleted goals must clear or move those links first. | Soft-deleted goals keep their links; a silent ON DELETE would hide the change from history. |
 | 2026-12-09 | Weekly sheet "Done in 7 days" label. | Keep the legacy label; it counts Monday to Sunday of the week shown. The My work page panel keeps a rolling 7 days, as legacy does. | Brief decision 11 asks for that week; legacy labels kept for the people who know them. |
