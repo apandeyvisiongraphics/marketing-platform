@@ -56,11 +56,11 @@ function describeGoalHistoryRow(row: Record<string, unknown>, names: GoalNames):
   return `${label}: ${formatGoalValue(field, row.old_value, names)} → ${formatGoalValue(field, row.new_value, names)}`;
 }
 
-// Turns one stored goal value into words: names for people, KPIs and brands, "Q1 2091" for a quarter, labels for
-// fixed values. A member or KPI no longer in its table shows as "Someone" or "KPI <id>".
+// Turns one stored goal value into words: names for people, KPIs and brands, a quarter's code as it is
+// (slice 6 brief, decision 5), labels for fixed values. A member or KPI no longer in its table shows as "Someone" or "KPI <id>".
 function formatGoalValue(field: string, value: unknown, names: GoalNames): string {
   if (field === "owner") return value === null ? "No owner" : (names.members.get(Number(value)) ?? "Someone");
-  if (field === "quarter") return value === null ? "No quarter" : `Q${String(value).slice(6)} ${String(value).slice(0, 4)}`;
+  if (field === "quarter") return value === null ? "No quarter" : String(value);
   if (field === "kpiIds") return (value as number[]).map((kpiId) => names.kpis.get(kpiId) ?? `KPI ${kpiId}`).join(", ") || "None";
   if (value === null) return "—";
   if (field === "brand") return names.listValues.get(`brands:${value}`) ?? String(value);

@@ -366,12 +366,14 @@ describe("goal permissions", () => {
     const created = await createGoalAs(team.ops.user);
     expect((await requestAs(team.member.user, "GET", "/api/goals")).statusCode).toBe(200);
     const writes = [
-      requestAs(team.member.user, "POST", "/api/goals", goalBody),
-      requestAs(team.member.user, "PATCH", `/api/goals/${created.id}`, { title: "Changed" }),
-      requestAs(team.member.user, "DELETE", `/api/goals/${created.id}`),
-      requestAs(team.member.user, "PUT", "/api/settings/quarters/2091-Q3", { hidden: true }),
-    ];
-    for (const response of await Promise.all(writes)) {
+      ["POST", "/api/goals", goalBody],
+      ["PATCH", `/api/goals/${created.id}`, { title: "Changed" }],
+      ["DELETE", `/api/goals/${created.id}`, undefined],
+      ["PUT", "/api/settings/quarters/2091-Q3", { hidden: true }],
+    ] as const;
+    // One at a time: the test's single database connection cannot run two requests' queries at once.
+    for (const [method, url, payload] of writes) {
+      const response = await requestAs(team.member.user, method, url, payload);
       expect(response.statusCode).toBe(403);
       expect(response.json()).toEqual(goalsRefusal);
     }
@@ -465,7 +467,7 @@ describe("GET /api/history?type=goals", () => {
       "Brand: — → Vision Graphics",
       "Status: Not started → On track",
       "Owner: No owner → Goalops",
-      "Quarter: Q1 2091 → Q2 2091",
+      "Quarter: 2091-Q1 → 2091-Q2",
       "Title: Grow trade show leads → Trade show leads",
       "Created",
     ]);
