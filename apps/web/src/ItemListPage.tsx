@@ -77,6 +77,7 @@ export function ItemListPage({
   const [filters, setFilters] = useState<ItemFilters>(emptyFilters);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [markingDone, setMarkingDone] = useState(false);
   const newestLoad = useRef(0);
   const tickRoutine = useRoutineTick(me, setItems, newestLoad, showToast);
 
@@ -209,8 +210,11 @@ export function ItemListPage({
   }
 
   // Marks the ticked work done; the server skips routines (legacy ACT.bulkdone, line 2621). No Undo (decision 4).
-  function markSelectedDone() {
-    sendBulkUpdate({ status: "done" }, (updatedCount) => `${countItems(updatedCount)} marked done`);
+  // The button stays disabled until the server answers.
+  async function markSelectedDone() {
+    setMarkingDone(true);
+    await sendBulkUpdate({ status: "done" }, (updatedCount) => `${countItems(updatedCount)} marked done`);
+    setMarkingDone(false);
   }
 
   // Sorts by a List column: ascending first, then flips the direction on each click of the same column (legacy ACT.sortby, line 2617).
@@ -354,6 +358,7 @@ export function ItemListPage({
               canApprove={me.can.approve}
               onBulkEdit={() => setBulkEditOpen(true)}
               onMarkDone={markSelectedDone}
+              markingDone={markingDone}
               onClear={() => setSelectedIds(new Set())}
             />
           )}

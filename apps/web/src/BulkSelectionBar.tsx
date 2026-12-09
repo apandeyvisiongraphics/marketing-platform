@@ -5,12 +5,14 @@ export function BulkSelectionBar({
   canApprove,
   onBulkEdit,
   onMarkDone,
+  markingDone,
   onClear,
 }: {
   selectedCount: number;
   canApprove: boolean;
   onBulkEdit: () => void;
   onMarkDone: () => void;
+  markingDone: boolean;
   onClear: () => void;
 }) {
   return (
@@ -20,7 +22,7 @@ export function BulkSelectionBar({
         Bulk edit…
       </button>
       {canApprove && (
-        <button type="button" className="btn sm" onClick={onMarkDone}>
+        <button type="button" className="btn sm" onClick={onMarkDone} disabled={markingDone}>
           Mark done
         </button>
       )}

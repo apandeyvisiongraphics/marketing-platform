@@ -144,10 +144,10 @@ export function BulkEditModal({
           </label>
           <div className="field">
             <label htmlFor={`${headingId}-due`}>Due</label>
-            <input id={`${headingId}-due`} type="date" value={fields.due} onChange={(event) => setField("due", event.target.value)} />
+            <input id={`${headingId}-due`} type="date" value={fields.due} disabled={fields.removeDue} onChange={(event) => setField("due", event.target.value)} />
             <span className="quick-dates">
               {quickChoices.map((quick) => (
-                <button key={quick.choice} type="button" onClick={() => setField("due", findQuickDay(quick.choice))}>
+                <button key={quick.choice} type="button" disabled={fields.removeDue} onClick={() => setField("due", findQuickDay(quick.choice))}>
                   {quick.label}
                 </button>
               ))}
