@@ -360,3 +360,53 @@ describe("POST /api/requests/:id/convert", () => {
     expect(await readRequestHistory(requestId)).toEqual(historyBefore);
   });
 });
+
+describe("work made from a request becoming Done", () => {
+  // Converts a new request into the member's own task as the ops person; returns the request and item ids.
+  async function createConvertedWork() {
+    const requestId = await createRequest();
+    const response = await convertAs(team.ops.user, requestId, { ...taskConvertBody, owner: team.member.member });
+    return { requestId, itemId: response.json().item.id as number };
+  }
+
+  // Reads a request as the API returns it.
+  async function readRequest(requestId: number) {
+    return (await requestAs(team.admin.user, "GET", `/api/requests/${requestId}`)).json();
+  }
+
+  // An approver's status move to Done (legacy moveField then afterDone) delivers the request, by the caller.
+  it("moves the request to Delivered when PATCH sets the status to done", async () => {
+    const { requestId, itemId } = await createConvertedWork();
+    const response = await requestAs(team.ops.user, "PATCH", `/api/items/${itemId}`, { status: "done" });
+    expect(response.statusCode).toBe(200);
+    const today = (await client.query("SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date::text AS day")).rows[0].day;
+    expect(await readRequest(requestId)).toMatchObject({ stage: "done", completedOn: today, updatedBy: team.ops.member });
+    expect((await readRequestHistory(requestId)).at(-1)).toEqual({
+      by: team.ops.member,
+      action: "delivered",
+      field: "stage",
+      old_value: "converted",
+      new_value: "done",
+    });
+  });
+
+  // A member's close is sent to review instead, so the request stays In work.
+  it("leaves the request In work when a member's close goes to review", async () => {
+    const { requestId, itemId } = await createConvertedWork();
+    const response = await requestAs(team.member.user, "PATCH", `/api/items/${itemId}`, { status: "done" });
+    expect(response.json().status).toBe("review");
+    expect((await readRequest(requestId)).stage).toBe("converted");
+  });
+
+  // Bulk "Mark done" delivers the request of each item made from one, in the bulk edit's transaction.
+  it("moves the request to Delivered when a bulk edit sets the status to done", async () => {
+    const first = await createConvertedWork();
+    const second = await createConvertedWork();
+    const response = await requestAs(team.ops.user, "POST", "/api/items/bulk", { ids: [first.itemId, second.itemId], changes: { status: "done" } });
+    expect(response.statusCode).toBe(200);
+    for (const { requestId } of [first, second]) {
+      expect(await readRequest(requestId)).toMatchObject({ stage: "done", updatedBy: team.ops.member });
+      expect((await readRequestHistory(requestId)).at(-1)).toMatchObject({ by: team.ops.member, action: "delivered" });
+    }
+  });
+});

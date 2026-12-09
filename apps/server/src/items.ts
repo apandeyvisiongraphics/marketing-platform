@@ -13,6 +13,7 @@ import {
 import { runInTransaction, type Db, type DbWithTransactions } from "./db";
 import { readItemHistory } from "./item-history";
 import { addDays, addTemplateMilestones, findProjectTemplate, type ProjectTemplate } from "./project-templates";
+import { deliverLinkedRequest } from "./requests";
 
 // A refused item write: the HTTP status and the message the web app shows.
 export type ItemRefusal = { statusCode: 400 | 403 | 404 | 409; error: string };
@@ -357,6 +358,7 @@ export async function updateItem(
 
 // Saves the changed fields of one item, its helpers and dependencies, and a history line per changed field.
 // Used by a single PATCH and by each item of a bulk edit, so both save and record a change the same way.
+// Work that becomes Done moves the pipeline request it came from to Delivered (F5, legacy afterDone from moveField).
 export async function saveItemChanges(
   db: Db,
   before: Item,
@@ -372,6 +374,9 @@ export async function saveItemChanges(
     const [oldValue, newValue] = await describeForHistory(db, field, before, wanted);
     const action = findHistoryAction(field, isUndo, undoesApproval && wanted.status === "review");
     await writeHistory(db, before.id, changedBy, action, field, oldValue, newValue);
+  }
+  if (changed.includes("status") && wanted.status === "done" && before.requestId !== null) {
+    await deliverLinkedRequest(db, before.requestId, changedBy);
   }
 }
 
