@@ -24,6 +24,10 @@ import type {
   MilestoneUpdate,
   OkResult,
   Prefs,
+  Request as PipelineRequest,
+  RequestCreate,
+  RequestDetail,
+  RequestUpdate,
   RoutineLogEntry,
   SameAsYesterdayResult,
   Settings,
@@ -339,6 +343,51 @@ export async function fetchHistorySince(userId: number, since: Date): Promise<Hi
 // Finds the new id of an item from its old artifact id (`it-…`), so old links keep working (F49).
 export async function findItemIdByLegacyId(userId: number, legacyId: string): Promise<number> {
   const response = await fetch(`/api/legacy/items/${encodeURIComponent(legacyId)}`, { headers: devUserHeaders(userId) });
+  const found: LegacyLookup = await readResponse(response);
+  return found.id;
+}
+
+// Gets every pipeline request that is not deleted (F13), for the Pipeline page and its menu badge.
+export async function fetchRequests(userId: number): Promise<PipelineRequest[]> {
+  const response = await fetch("/api/requests", { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Gets one pipeline request with its history, for the request drawer.
+export async function fetchRequest(userId: number, requestId: number): Promise<RequestDetail> {
+  const response = await fetch(`/api/requests/${requestId}`, { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Adds a pipeline request (F13) and returns it as the server saved it, with its number.
+export async function createRequest(userId: number, request: RequestCreate): Promise<PipelineRequest> {
+  const response = await fetch("/api/requests", {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  return readResponse(response);
+}
+
+// Saves only the given fields of a pipeline request (F13) and returns the request as the server saved it.
+export async function updateRequest(userId: number, requestId: number, changes: RequestUpdate): Promise<PipelineRequest> {
+  const response = await fetch(`/api/requests/${requestId}`, {
+    method: "PATCH",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  return readResponse(response);
+}
+
+// Moves a pipeline request to the trash for 30 days. The server needs the `pipeline` permission.
+export async function deleteRequest(userId: number, requestId: number): Promise<OkResult> {
+  const response = await fetch(`/api/requests/${requestId}`, { method: "DELETE", headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Finds the new id of a request from its old artifact id (`rq-…`), so old links keep working (F49).
+export async function findRequestIdByLegacyId(userId: number, legacyId: string): Promise<number> {
+  const response = await fetch(`/api/legacy/requests/${encodeURIComponent(legacyId)}`, { headers: devUserHeaders(userId) });
   const found: LegacyLookup = await readResponse(response);
   return found.id;
 }
