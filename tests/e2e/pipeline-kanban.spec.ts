@@ -101,9 +101,20 @@ async function openPipeline(page: Page, userName: string, search: string) {
   await page.getByLabel(labels.search, { exact: true }).fill(search);
 }
 
+// The "Kanban by" select. It is found as a select, because card handles whose title holds "by" match the label too.
+function kanbanBySelect(page: Page) {
+  return page.getByRole("combobox", { name: labels.kanbanBy });
+}
+
 // Picks a grouping in "Kanban by".
 async function groupBy(page: Page, grouping: string) {
-  await page.getByLabel(labels.kanbanBy).selectOption({ label: grouping });
+  await kanbanBySelect(page).selectOption({ label: grouping });
+}
+
+// Reads one of Asha's saved prefs from the server, to know a view choice was stored before signing in again.
+async function readAshaPref(request: APIRequestContext, key: string): Promise<unknown> {
+  const prefs = (await (await request.get("/api/me/prefs", { headers: await headersFor(request, asha.userName) })).json()).prefs;
+  return prefs[key];
 }
 
 // A board column, found by its title.
@@ -160,7 +171,7 @@ test.describe("Pipeline Kanban columns (F13)", () => {
   test("the Pipeline opens as a Kanban by Stage with the seven stage columns", async ({ page, request }) => {
     const created = await createRequest(request, uniqueTitle("default"));
     await openPipeline(page, asha.userName, created.title);
-    await expect(page.getByLabel(labels.kanbanBy)).toHaveValue("stage");
+    await expect(kanbanBySelect(page)).toHaveValue("stage");
     for (const stage of ["New", "Reviewing", "Accepted", "On hold", "In work", "Delivered", "Declined"]) {
       await expect(column(page, stage)).toHaveCount(1);
     }
@@ -281,8 +292,9 @@ test.describe("Pipeline view choices (F13, decision 16)", () => {
     await openPipeline(page, asha.userName, created.title);
     await groupBy(page, "Request type");
     await expect(column(page, "New video").getByText(created.title)).toBeVisible();
+    await expect.poll(() => readAshaPref(request, "plBy")).toBe("reqType");
     await openPipeline(page, asha.userName, created.title);
-    await expect(page.getByLabel(labels.kanbanBy)).toHaveValue("reqType");
+    await expect(kanbanBySelect(page)).toHaveValue("reqType");
     await expect(column(page, "New video").getByText(created.title)).toBeVisible();
   });
 
@@ -291,8 +303,9 @@ test.describe("Pipeline view choices (F13, decision 16)", () => {
     await openPipeline(page, asha.userName, created.title);
     await page.getByRole("button", { name: "List", exact: true }).click();
     await expect(page.getByRole("row").filter({ hasText: created.title })).toBeVisible();
+    await expect.poll(() => readAshaPref(request, "plView")).toBe("list");
     await openPipeline(page, asha.userName, created.title);
     await expect(page.getByRole("row").filter({ hasText: created.title })).toBeVisible();
-    await expect(page.getByLabel(labels.kanbanBy)).toHaveCount(0);
+    await expect(kanbanBySelect(page)).toHaveCount(0);
   });
 });
