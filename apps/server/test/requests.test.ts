@@ -57,6 +57,12 @@ async function createRequestAs(userId: number, body: object = requestBody) {
   return response.json();
 }
 
+// Adds a goal straight to the database and returns its id.
+async function addGoal(title: string): Promise<number> {
+  const result = await client.query("INSERT INTO goals (title, sort_order) VALUES ($1, 0) RETURNING id", [title]);
+  return Number(result.rows[0].id);
+}
+
 // Takes one permission away from members, as an admin would in Team & permissions.
 async function denyMembers(permission: string) {
   await client.query(`UPDATE app_settings SET value = jsonb_set(value, ARRAY[$1, 'member'], '0') WHERE key = 'perms'`, [permission]);
@@ -198,7 +204,8 @@ describe("POST /api/requests", () => {
     [{ title: "No priority" }, "priority: Invalid option: expected one of \"urgent\"|\"high\"|\"medium\"|\"low\""],
     [{ ...requestBody, requester: "x".repeat(201) }, "requester: Keep it under 200 characters."],
     [{ ...requestBody, details: "x".repeat(20001) }, "details: Keep it under 20000 characters."],
-    [{ ...requestBody, goalId: 7 }, 'goalId: Send "_adhoc" or null until goals exist.'],
+    [{ ...requestBody, goalId: "none" }, "goalId: Pick a goal, or Ad hoc / business as usual."],
+    [{ ...requestBody, goalId: 2147483000 }, "goalId: No goal has this id."],
     [{ ...requestBody, stage: "done" }, 'Unrecognized key: "stage"'],
     [{ ...requestBody, assignee: 99999999999 }, "assignee: Too big: expected number to be <=2147483647"],
     [{ ...requestBody, reqType: "nothing" }, "reqType: This code is not in the requestTypes list."],
@@ -377,6 +384,33 @@ describe("PATCH /api/requests/:id", () => {
     const created = await createRequestAs(team.member.user);
     expect((await requestAs(team.member.user, "PATCH", `/api/requests/${created.id}`, { goalId: "_adhoc" })).json().goalId).toBe("_adhoc");
     expect((await requestAs(team.member.user, "PATCH", `/api/requests/${created.id}`, { goalId: null })).json().goalId).toBeNull();
+  });
+
+  // A request is added with a real goal and moved to another one (slice 6 brief, decision 4): goal_id and is_ad_hoc
+  // change together, and history names both goals by their titles.
+  it("adds a request with a goal and changes the goal", async () => {
+    const firstGoal = await addGoal("Grow trade show leads");
+    const secondGoal = await addGoal("Launch the new press");
+    const created = await createRequestAs(team.member.user, { ...requestBody, goalId: firstGoal });
+    expect(created.goalId).toBe(firstGoal);
+    await requestAs(team.member.user, "PATCH", `/api/requests/${created.id}`, { goalId: "_adhoc" });
+    const response = await requestAs(team.member.user, "PATCH", `/api/requests/${created.id}`, { goalId: secondGoal });
+    expect(response.json().goalId).toBe(secondGoal);
+    const stored = await client.query("SELECT is_ad_hoc, goal_id FROM requests WHERE id = $1", [created.id]);
+    expect(stored.rows[0]).toEqual({ is_ad_hoc: false, goal_id: secondGoal });
+    const detail = (await requestAs(team.member.user, "GET", `/api/requests/${created.id}`)).json();
+    expect(detail.history[0].t).toBe("Goal: Ad hoc / business as usual → Launch the new press");
+  });
+
+  // A deleted goal is refused like an unknown one, and nothing is written.
+  it("refuses a deleted goal", async () => {
+    const goalId = await addGoal("Old goal");
+    await client.query("UPDATE goals SET deleted_at = now() WHERE id = $1", [goalId]);
+    const created = await createRequestAs(team.member.user);
+    const response = await requestAs(team.member.user, "PATCH", `/api/requests/${created.id}`, { goalId });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "goalId: No goal has this id." });
+    expect(await readHistory(created.id)).toHaveLength(1);
   });
 
   // A value equal to the stored one is not a change: nothing is written and no permission beyond `pipeline` is needed.

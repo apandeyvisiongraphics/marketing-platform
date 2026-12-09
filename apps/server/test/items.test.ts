@@ -57,6 +57,12 @@ async function createItemAs(userId: number, body: object = taskBody): Promise<nu
   return response.json().id;
 }
 
+// Adds a goal straight to the database and returns its id.
+async function addGoal(title: string): Promise<number> {
+  const result = await client.query("INSERT INTO goals (title, sort_order) VALUES ($1, 0) RETURNING id", [title]);
+  return Number(result.rows[0].id);
+}
+
 // Gives members one permission from the matrix, as an admin would in Team & permissions.
 async function allowMembers(permission: string) {
   await client.query(
@@ -181,10 +187,21 @@ describe("POST /api/items", () => {
     expect(response.json()).toMatchObject({ ...expected, kind: fields.kind, status: "todo" });
   });
 
+  // Work can be created for a real goal (slice 6 brief, decision 4): goal_id is set and it is not Ad hoc.
+  it("creates work linked to a goal", async () => {
+    const goalId = await addGoal("Grow trade show leads");
+    const response = await requestAs(team.member.user, "POST", "/api/items", { ...taskBody, goalId });
+    expect(response.statusCode).toBe(201);
+    expect(response.json().goalId).toBe(goalId);
+    const stored = await client.query("SELECT is_ad_hoc, goal_id FROM items WHERE id = $1", [response.json().id]);
+    expect(stored.rows[0]).toEqual({ is_ad_hoc: false, goal_id: goalId });
+  });
+
   // The goal, title, activity type and quantity rules answer with the artifact's messages.
   it.each([
     [{ goalId: undefined }, "goalId: Pick a goal, or Ad hoc / business as usual."],
-    [{ goalId: 5 }, "goalId: Pick a goal, or Ad hoc / business as usual."],
+    [{ goalId: "none" }, "goalId: Pick a goal, or Ad hoc / business as usual."],
+    [{ goalId: 2147483000 }, "goalId: No goal has this id."],
     [{ title: "   " }, "title: Give it a title first."],
     [{ actType: undefined }, "actType: Pick an activity type. It is what the Output dashboard counts."],
     [{ qty: 0 }, "qty: Quantity is a whole number, 1 or more."],
@@ -346,18 +363,43 @@ describe("PATCH /api/items/:id fields", () => {
     expect(overLimit.json()).toEqual({ error: `${field}: Keep it under ${limit} characters.` });
   });
 
-  // An item linked to a real goal (imported) can be made Ad hoc: the goal link is cleared in the same
-  // save, and history names the old goal by its id until the goals table exists.
-  it("makes an item with a goal Ad hoc and clears the goal", async () => {
+  // An item is linked to a real goal and made Ad hoc again: goal_id and is_ad_hoc change together,
+  // and history names the goal by its title.
+  it("links an item to a goal and makes it Ad hoc again", async () => {
     const id = await createItemAs(team.member.user);
-    await client.query("UPDATE items SET is_ad_hoc = false, goal_id = 12 WHERE id = $1", [id]);
-    expect((await requestAs(team.member.user, "GET", `/api/items/${id}`)).json().goalId).toBe(12);
+    const goalId = await addGoal("Grow trade show leads");
+    const linked = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { goalId });
+    expect(linked.statusCode).toBe(200);
+    expect(linked.json().goalId).toBe(goalId);
+    expect(linked.json().history[0].t).toBe("Goal: Ad hoc / business as usual → Grow trade show leads");
+    expect((await client.query("SELECT is_ad_hoc, goal_id FROM items WHERE id = $1", [id])).rows[0]).toEqual({ is_ad_hoc: false, goal_id: goalId });
     const response = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { goalId: "_adhoc" });
-    expect(response.statusCode).toBe(200);
     expect(response.json().goalId).toBe("_adhoc");
-    expect(response.json().history[0].t).toBe("Goal: Goal 12 → Ad hoc / business as usual");
+    expect(response.json().history[0].t).toBe("Goal: Grow trade show leads → Ad hoc / business as usual");
     const stored = await client.query("SELECT is_ad_hoc, goal_id FROM items WHERE id = $1", [id]);
     expect(stored.rows[0]).toEqual({ is_ad_hoc: true, goal_id: null });
+  });
+
+  // A goal id must be a goal that is not deleted (slice 6 brief, decision 4); an archived goal is still accepted.
+  // An item that keeps a goal deleted since can still be changed.
+  it("refuses an unknown or deleted goal and accepts an archived one", async () => {
+    const id = await createItemAs(team.member.user);
+    const deletedGoal = await addGoal("Old goal");
+    const archivedGoal = await addGoal("Archived goal");
+    await client.query("UPDATE goals SET deleted_at = now() WHERE id = $1", [deletedGoal]);
+    await client.query("UPDATE goals SET archived = true WHERE id = $1", [archivedGoal]);
+    for (const goalId of [deletedGoal, 2147483000]) {
+      const refused = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { goalId });
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json()).toEqual({ error: "goalId: No goal has this id." });
+    }
+    const created = await requestAs(team.member.user, "POST", "/api/items", { ...taskBody, goalId: deletedGoal });
+    expect(created.json()).toEqual({ error: "goalId: No goal has this id." });
+    expect((await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { goalId: archivedGoal })).json().goalId).toBe(archivedGoal);
+    await client.query("UPDATE goals SET deleted_at = now() WHERE id = $1", [archivedGoal]);
+    const kept = await requestAs(team.member.user, "PATCH", `/api/items/${id}`, { goalId: archivedGoal, title: "Renamed" });
+    expect(kept.statusCode).toBe(200);
+    expect(kept.json()).toMatchObject({ goalId: archivedGoal, title: "Renamed" });
   });
 
   // An unknown item answers 404.
@@ -661,7 +703,7 @@ describe("PATCH /api/items/:id refused and failed writes", () => {
 });
 
 describe("GET /api/legacy/:type/:legacyId", () => {
-  // An imported item is found by its old artifact id; unknown ids and goals (no table yet) answer 404.
+  // An imported item is found by its old artifact id; an unknown id answers 404.
   it("finds an item by its old id", async () => {
     const id = await createItemAs(team.member.user);
     await client.query("UPDATE items SET legacy_id = 'it-test-legacy' WHERE id = $1", [id]);

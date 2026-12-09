@@ -42,5 +42,15 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 | 5-1 Requests core | F13, F58 pipeline badge, F49 request links | feat/pipeline-requests | #27 | MERGED | Merged by the person on 2026-12-09 after review of migration 016. |
 | 5-2 Convert to work | F14, F5 linked request | feat/convert-request | #29 | MERGED | Auto-merged on 2026-12-09: CI green, no sensitive files. |
 | 5-3 Pipeline Kanban | F13 Kanban | feat/pipeline-kanban | #30 | MERGED | Auto-merged on 2026-12-09: CI green, no sensitive files. |
-| 5-4 Request files and links | F25 for requests | feat/request-files | | IN PROGRESS | |
+| 5-4 Request files and links | F25 for requests | feat/request-files | #31 | MERGED | Auto-merged on 2026-12-09: CI green, no sensitive files. |
 | 5-x Undo of request moves | F48 | | | BLOCKED | Spec names no field for requests (see DECISIONS). |
+
+## Slice 6: goals
+
+| Part | Features | Branch | PR | Status | Notes |
+|---|---|---|---|---|---|
+| 6-1 Goals core | F15, F16 data, real goal ids | feat/goals-core | | WAITING FOR PERSON | Sensitive: apps/server/migrations/017_goals.sql. |
+| 6-2 Goals board | F15 | feat/goals-board | | TODO | |
+| 6-3 Goal drawer | F16 | feat/goal-drawer | | TODO | |
+| 6-4 Goal pickers | F2, F9, F13, F29, F30, F24 goal fields | feat/goal-pickers | | TODO | |
+| 6-x Link KPIs picker | F16 | | | BLOCKED | Kpi columns come in slice 9 (Q39). |
