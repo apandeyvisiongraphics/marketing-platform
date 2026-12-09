@@ -18,6 +18,10 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
  * - Approving the work (afterDone L:3710-3716) moves the request to Delivered with Completed on today.
  * Our platform: a drawer "In work" press on an unlinked request opens the modal (decision 7); converting twice is 409
  * (decision 8); a member giving the work to someone else is refused with the item reassign text (decision 12).
+ *
+ * Not tested here: a member without `pipeline`. Every seeded role has `pipeline` (defaults.ts) and no route
+ * changes permissions yet, so "Your role cannot change pipeline requests." cannot be reached from an end-to-end
+ * test. An unlinked account is tested instead.
  */
 
 // The screen labels from brief section 4.
@@ -40,11 +44,12 @@ const messages = {
   alreadyInWork: "This request is already in work.",
   reassignRefused: "Only Priyanka or Amit can assign or reassign work.",
   noActivityType: "actType: Pick an activity type. It is what the Output dashboard counts.",
+  unlinked: "No team member is linked to this email.",
 };
 
 // The dev users and the first names their team members have in the seed.
 const asha = { userName: "Asha Admin", memberName: "Asha" };
-const mira = { userName: "Mira Member", memberName: "Mira" };
+const mira = { userName: "Mira Member", memberName: "Mira", email: "mira@example.com" };
 
 type StoredRequest = { id: number; title: string; stage: string; convertedTo: number | null; completedOn: string | null; completedAt: string | null };
 type StoredItem = { id: number; kind: string; title: string; status: string; source: string; requestId: number | null; milestones: unknown[] };
@@ -258,6 +263,22 @@ test.describe("Convert through the API (F14, F5)", () => {
     expect(response.status()).toBe(403);
     expect((await response.json()).error).toBe(messages.reassignRefused);
     expect((await readRequest(request, created.id)).stage).toBe("new");
+  });
+
+  test("an unlinked account is refused a convert", async ({ request }) => {
+    const created = await createRequest(request, uniqueTitle("unlinked"));
+    const ashaHeaders = await headersFor(request, asha.userName);
+    const miraMemberId = await findMemberId(request, mira.memberName);
+    const cleared = await request.patch(`/api/members/${miraMemberId}`, { headers: ashaHeaders, data: { email: null } });
+    expect(cleared.status(), await cleared.text()).toBe(200);
+    try {
+      const response = await convertAs(request, mira.userName, created.id, { kind: "task", goalId: "_adhoc", actType: "c_blog" });
+      expect(response.status()).toBe(403);
+      expect((await response.json()).error).toBe(messages.unlinked);
+    } finally {
+      await request.patch(`/api/members/${miraMemberId}`, { headers: ashaHeaders, data: { email: mira.email } });
+    }
+    expect(await readRequest(request, created.id)).toMatchObject({ stage: "new", convertedTo: null });
   });
 
   test("a convert without an activity type is refused", async ({ request }) => {
