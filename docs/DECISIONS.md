@@ -202,4 +202,8 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-09 | Quarter label. | The code as it is, e.g. "2026-Q1", also inside texts. | The person's answer to Q48 overrides legacy qLabel. |
 | 2026-12-09 | Moving a quarter column left or right. | Two quarter PUTs swapping order; the toast reports a failure. | The spec has only one-quarter PUT. |
 | 2026-12-09 | Goal permission message. | "Your role can view goals but not change them. Ask Priyanka or Amit." | Legacy L:3658. |
+| 2026-12-09 | KPI archived after it was linked to a goal. | Stays linked; only newly added kpiIds must exist and not be archived. | Same as helpers and dependencies; otherwise removing one KPI would be refused. |
+| 2026-12-09 | Item or request whose goal was deleted later. | Can still be edited; an unchanged goalId is not checked again. | Soft-deleted goals keep their links (decision on deleting a goal). |
+| 2026-12-09 | goals.owner_id foreign key. | REFERENCES team_members. | Same as requests.assignee_id in migration 016; owners are team members. |
+| 2026-12-09 | Reading goal history. | Written now, shown in the goal drawer in 6-3 only if the spec names a route; GET /api/history stays items only. | The spec names no goal history route; never invent one. |
 | 2026-12-09 | Weekly sheet "Done in 7 days" label. | Keep the legacy label; it counts Monday to Sunday of the week shown. The My work page panel keeps a rolling 7 days, as legacy does. | Brief decision 11 asks for that week; legacy labels kept for the people who know them. |

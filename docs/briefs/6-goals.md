@@ -71,3 +71,30 @@ No new library. The board reuses the slice 4/5 Kanban pieces (`KanbanBoard.tsx` 
 ## 5. Security checklist (`.claude/agents/backend.md`)
 Server-side `goals` permission on every goal and quarter write; strict Zod bodies; whole-number ids; parameterised SQL; one transaction
 per action with structured history (`record_type = 'goals'`); no data leaks in 404s; e2e covers a member (no `goals`) being refused.
+
+## 6. Screen for 6-2 (goals board, F15)
+Legacy L:2573-2606, L:5247-5262, L:2027-2031, L:4737. Quarter label = code (decision 5).
+- Page header: title "Marketing goals by quarter", kicker "Goals", help "Drag a goal to move it to another quarter. Open a goal to see
+  the projects, routines and tasks behind it."; chip button "Show hidden and archived quarters (<n>)" (only when n > 0; aria-pressed;
+  pref `gShowHidden`); primary button "+ Goal" (shown to everyone; the server decides and a refusal shows its message as a toast, as items do).
+- Toolbar: select "Group by" (Quarter, Owner, Status; pref `glBy`), search "Search goals" (title + desc), select "Owner" ("Every owner"),
+  select Brand ("All brands"), select Status ("Any status" + GSTATUS labels), chip "Show archived goals", link "Clear filters" when any
+  filter is on. The top-bar Brand filter also filters goals (legacy `withBrand`).
+- Columns by Quarter: visible quarters (not hidden, not archived; all when showing hidden) in quarter order (decision 6); label
+  "<code>", " · archived" / " · hidden" suffix; a first column "Other quarters" when a shown goal's quarter is not a shown column (drop
+  there is ignored). Each quarter column has a "+ Goal" add button (opens the modal with that quarter) and a column menu "Column menu
+  for <code>" with "Hide column"/"Show column", "Archive quarter (finished)"/"Restore column", "Move left", "Move right". Toasts
+  "<code> hidden" / "shown" / "archived" / "restored" / "moved", each with Undo (PUT back the old values). After the last column a button
+  "+ Add <next code>" → toast "<next code> added".
+- By Owner: "No owner" column (folded) + active members; by Status: the five GSTATUS columns. Dragging saves owner / gstatus.
+  Dropping in Quarter view saves quarter; toast "Quarter: <code>" style as items' moveField ("<Field>: <value>") with Undo.
+- Column empty text: "No goals in this quarter" (quarter view), "Nothing here yet." (owner/status).
+- Empty page (no goals at all): heading "No goals yet", text "Add the marketing team's goals for each quarter. Then open a goal to add
+  the projects and routines that deliver it.", button "+ Add the first goal".
+- Card (lean, L:4737): title; when metric target set: "<metric name or Target>" and "<current> / <target>" with unit format as items'
+  number format; progress bar (decision 1); owner avatar; "<status label>[ · <n>%]". Clicking a card opens the goal (6-3 drawer; in 6-2
+  it sets `#goal-<id>` only if the drawer exists, else nothing).
+- Modal "New goal": fields "Goal" (placeholder "e.g. Raise qualified leads to 2,500 in 6 months"), "Quarter" (not archived quarters,
+  default the clicked column or the first visible quarter), "Owner" (default the signed-in member); buttons "Cancel", "Create and open".
+  Empty title → "Name the goal first." in the modal, no request.
+- Permission: a member without `goals` sees everything; writes answer 403 and show the server message as a toast.
