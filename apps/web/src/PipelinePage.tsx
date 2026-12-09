@@ -31,9 +31,9 @@ const pipelineViews = [
 // (`plBy`) on the Kanban, the Request type select and the filter bar, and below it the Kanban or the List view sorted by
 // the `plSort` / `plDir` prefs, or the empty state when there are no requests at all, whatever the brand (legacy body,
 // line 2870). Only requests of the top-bar brand show when one is chosen; when the brand or the filters hide every
-// request, the List says so. A card or row opens the request drawer, whose ‹ › follow the board or list order. Work made by "Convert to work" opens in the item drawer over this page, like legacy openDrawer;
-// a change there loads the requests again, since closing the work can deliver its request. The requests are fetched
-// again every 15 seconds.
+// request, the List says so. A card or row opens the request drawer, whose ‹ › follow the board or list order. Work
+// made by "Convert to work" opens in the item drawer over this page, like legacy openDrawer; a change there loads the
+// requests again, since closing the work can deliver its request. The requests are fetched again every 15 seconds.
 export function PipelinePage({
   me,
   brand,
@@ -86,20 +86,42 @@ export function PipelinePage({
     };
   }, [userId]);
 
-  // Loads the requests, and every item for the cards' linked work lines, now and again every 15 seconds. A failed load
-  // shows its error until the next one works. Only the newest load is used, so a slow older answer never replaces a
-  // newer list or a newer save, and none is used after leaving the page.
+  // Loads every item, archived ones too (legacy refRec), for the Kanban cards' linked work lines, now and again every
+  // 15 seconds while the Kanban shows; the List never reads them. A failed load keeps the last items, so the cards only
+  // lose that line. An answer that comes back after leaving the Kanban is ignored.
+  useEffect(() => {
+    if (currentView !== "kanban") return;
+    let stopped = false;
+
+    // Fetches the items for the cards.
+    function loadItems() {
+      fetchAllItems(userId)
+        .then((loadedItems) => {
+          if (!stopped) setItems(loadedItems);
+        })
+        .catch(() => {});
+    }
+    loadItems();
+    const refreshTimer = setInterval(loadItems, refreshMilliseconds);
+    return () => {
+      stopped = true;
+      clearInterval(refreshTimer);
+    };
+  }, [userId, currentView]);
+
+  // Loads the requests now and again every 15 seconds. A failed load shows its error until the next one works.
+  // Only the newest load is used, so a slow older answer never replaces a newer list or a newer save,
+  // and none is used after leaving the page.
   useEffect(() => {
     let stopped = false;
 
-    // Fetches the requests and items and clears or shows the error, if this is still the newest load.
+    // Fetches the requests and clears or shows the error, if this is still the newest load.
     function loadRequests() {
       const thisLoad = ++newestLoad.current;
-      Promise.all([fetchRequests(userId), fetchAllItems(userId)])
-        .then(([loadedRequests, loadedItems]) => {
+      fetchRequests(userId)
+        .then((loadedRequests) => {
           if (stopped || thisLoad !== newestLoad.current) return;
           setRequests(loadedRequests);
-          setItems(loadedItems);
           setLoadError("");
         })
         .catch((error: Error) => {
@@ -136,11 +158,9 @@ export function PipelinePage({
   // A load already on its way was asked for before the change, so its answer is ignored.
   function reloadRequests() {
     const thisLoad = ++newestLoad.current;
-    Promise.all([fetchRequests(userId), fetchAllItems(userId)])
-      .then(([loadedRequests, loadedItems]) => {
-        if (thisLoad !== newestLoad.current) return;
-        setRequests(loadedRequests);
-        setItems(loadedItems);
+    fetchRequests(userId)
+      .then((loadedRequests) => {
+        if (thisLoad === newestLoad.current) setRequests(loadedRequests);
       })
       .catch((error: Error) => {
         if (thisLoad === newestLoad.current) setLoadError(error.message);

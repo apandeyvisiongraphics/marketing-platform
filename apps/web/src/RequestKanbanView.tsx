@@ -55,12 +55,13 @@ export function RequestKanbanView({
     return columns.find((column) => column.key === columnKey)?.label ?? columnKey;
   }
 
-  // Saves one field change and shows "<title> · <Label>: <old> → <new>" (legacy moveField, line 1583); a refusal shows
-  // the server's message.
-  async function saveMove(request: PipelineRequest, changes: RequestUpdate, oldText: string, newText: string) {
+  // Saves one field change, shows "<title> · <Label>: <old> → <new>" (legacy moveField, line 1583) and announces the new
+  // column; a refusal shows the server's message and announces nothing.
+  async function saveMove(request: PipelineRequest, toKey: string, changes: RequestUpdate, oldText: string, newText: string) {
     try {
       onSaved(await updateRequest(userId, request.id, changes));
       showToast(`${request.title} · ${fieldLabel}: ${oldText} → ${newText}`);
+      setAnnouncement(`${request.title} moved to ${findLabel(toKey)}.`);
     } catch (error) {
       showToast((error as Error).message);
     }
@@ -71,7 +72,7 @@ export function RequestKanbanView({
   function moveNeededBy(request: PipelineRequest, columnKey: string) {
     if (columnKey === "past") return showToast("Pick a past date in the card itself.");
     const day = columnKey === "none" ? null : findBucketDay(columnKey as "week" | "next" | "later");
-    saveMove(request, { neededBy: day }, formatDay(request.neededBy), formatDay(day));
+    saveMove(request, columnKey, { neededBy: day }, formatDay(request.neededBy), formatDay(day));
   }
 
   // Handles a drop or key move to another column (legacy move, line 2888); a move inside a column changes nothing,
@@ -79,9 +80,8 @@ export function RequestKanbanView({
   function dropRequest(request: PipelineRequest, fromKey: string, toKey: string) {
     if (fromKey === toKey) return;
     if (groupBy === "stage" && toKey === "converted" && request.convertedTo === null) return setConverting(request);
-    setAnnouncement(`${request.title} moved to ${findLabel(toKey)}.`);
     if (groupBy === "neededBy") return moveNeededBy(request, toKey);
-    saveMove(request, buildRequestChange(groupBy, toKey), findLabel(fromKey), findLabel(toKey));
+    saveMove(request, toKey, buildRequestChange(groupBy, toKey), findLabel(fromKey), findLabel(toKey));
   }
 
   // Closes the Convert modal once the work is made, puts the linked request on the board, shows the legacy toast and

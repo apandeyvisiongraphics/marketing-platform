@@ -32,7 +32,8 @@ function describeLinkedWork(item: Item): string {
 // One Pipeline Kanban card (legacy reqCard override, lines 5205-5216): the ≡ handle, a priority edge, "REQ-0001 <title>",
 // chips for Urgent or High priority, stage, request type, brand, Vector, assignee or "Not assigned" (the grouped one
 // hidden), the needed-by chip, the files and comments indicators, "From <requester> · <customer>" or "No requester yet",
-// and the linked work's line when the request is in work. Delivered and declined requests show as closed.
+// and the linked work's line whenever its converted work is found (In work, and Delivered too). Delivered and declined
+// requests show as closed.
 // A click on the card opens the request drawer.
 export function RequestKanbanCard({
   request,

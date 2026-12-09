@@ -1,6 +1,6 @@
 import type { Member, Prefs, Request as PipelineRequest, Settings } from "@platform/shared";
 import { findDueBucket } from "./dates";
-import { buildListColumns, dueColumns, priorityColumns, type KanbanColumn } from "./kanbanColumns";
+import { buildListColumns, buildPersonColumns, dueColumns, priorityColumns, type KanbanColumn } from "./kanbanColumns";
 import { requestStageLabels } from "./requestLabels";
 import { readTextPref } from "./usePrefs";
 
@@ -26,16 +26,14 @@ const stageColumns: KanbanColumn[] = Object.entries(requestStageLabels).map(([st
 function buildRequestColumns(groupBy: string, members: Member[], settings: Settings): KanbanColumn[] {
   if (groupBy === "reqType") return buildListColumns(settings.requestTypes, "No type");
   if (groupBy === "brand") return buildListColumns(settings.brands, "No brand");
-  if (groupBy === "assignee") {
-    return [{ key: "", label: "Not assigned", folds: true }, ...members.map((member) => ({ key: String(member.id), label: member.name, folds: false }))];
-  }
+  if (groupBy === "assignee") return buildPersonColumns(members, "Not assigned");
   if (groupBy === "priority") return priorityColumns;
   if (groupBy === "neededBy") return dueColumns;
   return stageColumns;
 }
 
 // Gives the key of the column a request belongs in for a grouping (legacy lines 2886 and 5243).
-export function findRequestColumnKey(request: PipelineRequest, groupBy: string): string {
+function findRequestColumnKey(request: PipelineRequest, groupBy: string): string {
   if (groupBy === "reqType") return request.reqType ?? "";
   if (groupBy === "brand") return request.brand ?? "";
   if (groupBy === "assignee") return request.assignee === null ? "" : String(request.assignee);

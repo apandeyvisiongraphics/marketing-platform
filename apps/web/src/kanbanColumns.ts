@@ -64,11 +64,14 @@ export function buildListColumns(values: Settings["brands"], noneLabel: string):
   return [{ key: "", label: noneLabel, folds: true }, ...shown];
 }
 
+// Builds an open column per member, after a folded column for nobody with the given label (legacy personCols, line 1562).
+export function buildPersonColumns(members: Member[], noneLabel: string): KanbanColumn[] {
+  return [{ key: "", label: noneLabel, folds: true }, ...members.map((member) => ({ key: String(member.id), label: member.name, folds: false }))];
+}
+
 // Builds the columns of a grouping, in the legacy order (legacy lines 2679 and 2734, and prioCols, line 5025).
 function buildColumns(groupBy: string, members: Member[], settings: Settings, initiativeCodes: string[]): KanbanColumn[] {
-  if (groupBy === "owner") {
-    return [{ key: "", label: "No owner", folds: true }, ...members.map((member) => ({ key: String(member.id), label: member.name, folds: false }))];
-  }
+  if (groupBy === "owner") return buildPersonColumns(members, "No owner");
   if (groupBy === "type") return buildListColumns(settings.workTypes, "No work type");
   if (groupBy === "brand") return buildListColumns(settings.brands, "No brand");
   if (groupBy === "goal") return [{ key: "", label: "No goal", folds: true }, { key: "_adhoc", label: adHocGoalLabel, folds: false }];
