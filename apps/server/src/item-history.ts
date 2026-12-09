@@ -99,13 +99,19 @@ export async function readItemHistoryFeed(db: Db, query: HistoryQuery): Promise<
   }));
 }
 
+// The fixed SQL that lists the ids of the records of each history feed type that are not deleted.
+const notDeletedIdsOfType = {
+  items: "SELECT id FROM items WHERE deleted_at IS NULL",
+  goals: "SELECT id FROM goals WHERE deleted_at IS NULL",
+} as const;
+
 // Reads the history rows of one record type written since a moment, newest first, leaving out the lines of deleted
-// records, optionally only the lines one member wrote. The record type is also the name of its table.
-export async function readHistoryFeedRows(db: Db, recordType: "items" | "goals", query: HistoryQuery) {
+// records, optionally only the lines one member wrote.
+export async function readHistoryFeedRows(db: Db, recordType: keyof typeof notDeletedIdsOfType, query: HistoryQuery) {
   const result = await db.query(
     `SELECT id, record_id, at, "by", action, field, old_value, new_value, legacy_text FROM record_history
      WHERE record_type = $3 AND at >= $1 AND ($2::int IS NULL OR "by" = $2)
-       AND record_id IN (SELECT id FROM ${recordType} WHERE deleted_at IS NULL)
+       AND record_id IN (${notDeletedIdsOfType[recordType]})
      ORDER BY at DESC, id DESC`,
     [query.since, query.memberId ?? null, recordType],
   );
