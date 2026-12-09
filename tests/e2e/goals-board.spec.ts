@@ -122,6 +122,16 @@ async function createGoal(request: APIRequestContext, title: string, quarter: st
   return changed.json();
 }
 
+// The largest order a quarter can have (PostgreSQL integer), where finished test quarters are put out of the way.
+const lastPossibleOrder = 2147483647;
+
+// Creates a goal in its own quarter at the end of the board, so the page shows the board and not the "No goals yet"
+// page, even on a clean database. The test's own quarters stay first.
+async function createGoalSoTheBoardShows(request: APIRequestContext) {
+  const quarter = await createQuarter(request, lastPossibleOrder);
+  await createGoal(request, uniqueTitle("board shows"), quarter);
+}
+
 // Finds a goal by title in the goals list, or undefined when there is none.
 async function findGoal(request: APIRequestContext, title: string): Promise<StoredGoal | undefined> {
   const goals: StoredGoal[] = await (await request.get("/api/goals", { headers: await headersFor(request, manu.userName) })).json();
@@ -216,9 +226,6 @@ test.beforeEach(async ({ request }) => {
   }
 });
 
-// The largest order a quarter can have (PostgreSQL integer), where finished test quarters are put out of the way.
-const lastPossibleOrder = 2147483647;
-
 // Closes the page so no save is still waiting, puts back each user's prefs, and archives the quarters the test created
 // and moves them to the end, so they never sit between the next test's columns.
 test.afterEach(async ({ page, request }) => {
@@ -239,6 +246,7 @@ test.describe("Goals page (F15)", () => {
 
   test("a quarter column is labelled with its code and says when it is empty", async ({ page, request }) => {
     const quarter = await createQuarter(request);
+    await createGoalSoTheBoardShows(request);
     await openGoalsAndSearch(page, manu.userName, uniqueTitle("nothing matches"));
     await expect(column(page, quarter).getByText(messages.emptyQuarter)).toBeVisible();
   });
@@ -264,6 +272,7 @@ test.describe("New goal modal (F15)", () => {
 
   test("a column's + Goal opens the modal with that quarter picked", async ({ page, request }) => {
     const quarter = await createQuarter(request);
+    await createGoalSoTheBoardShows(request);
     await openGoalsAndSearch(page, manu.userName, uniqueTitle("column add"));
     await column(page, quarter).getByRole("button", { name: `+ Goal in ${quarter}` }).click();
     await expect(newGoalDialog(page).getByLabel(labels.quarterField)).toHaveValue(quarter);
@@ -392,6 +401,7 @@ test.describe("Moving goals (F15)", () => {
 test.describe("Quarter columns (F15, decisions 6 and 7)", () => {
   test("a member without goals choosing Hide column is refused", async ({ page, request }) => {
     const quarter = await createQuarter(request);
+    await createGoalSoTheBoardShows(request);
     const quartersBefore = await listQuarters(request);
     await openGoalsAndSearch(page, mira.userName, uniqueTitle("member hide"));
 
@@ -406,6 +416,7 @@ test.describe("Quarter columns (F15, decisions 6 and 7)", () => {
     const firstOrder = orderBeforeEveryColumn();
     const first = await createQuarter(request, firstOrder);
     const second = await createQuarter(request, firstOrder + 1);
+    await createGoalSoTheBoardShows(request);
     await openGoalsAndSearch(page, manu.userName, uniqueTitle("move right"));
 
     const orderBefore = await listQuarterOrder(request);
@@ -425,6 +436,7 @@ test.describe("Quarter columns (F15, decisions 6 and 7)", () => {
 
   test("Archive quarter hides the column, and Restore column brings it back", async ({ page, request }) => {
     const quarter = await createQuarter(request);
+    await createGoalSoTheBoardShows(request);
     await openGoalsAndSearch(page, manu.userName, uniqueTitle("archive column"));
 
     await pickFromColumnMenu(page, quarter, "Archive quarter (finished)");
@@ -441,6 +453,7 @@ test.describe("Quarter columns (F15, decisions 6 and 7)", () => {
 
   test("Hide column hides a quarter, and the hidden quarters chip shows it again", async ({ page, request }) => {
     const quarter = await createQuarter(request);
+    await createGoalSoTheBoardShows(request);
     await openGoalsAndSearch(page, manu.userName, uniqueTitle("hide column"));
 
     await pickFromColumnMenu(page, quarter, labels.hideColumn);
@@ -456,6 +469,7 @@ test.describe("Quarter columns (F15, decisions 6 and 7)", () => {
   });
 
   test("+ Add <next quarter> adds the quarter after the highest one", async ({ page, request }) => {
+    await createGoalSoTheBoardShows(request);
     const highest = (await listQuarters(request)).map((stored) => stored.id).sort().at(-1)!;
     const year = Number(highest.slice(0, 4));
     const number = Number(highest.slice(6));
