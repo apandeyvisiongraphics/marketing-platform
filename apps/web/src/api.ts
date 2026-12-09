@@ -9,6 +9,8 @@ import type {
   DateChangeResult,
   HistoryFeedEntry,
   Item,
+  ItemBulkResult,
+  ItemBulkUpdate,
   ItemCreate,
   ItemDetail,
   ItemUpdate,
@@ -135,6 +137,16 @@ export async function updateItem(userId: number, itemId: number, changes: ItemUp
     method: "PATCH",
     headers: { ...devUserHeaders(userId), "content-type": "application/json" },
     body: JSON.stringify(changes),
+  });
+  return readResponse(response);
+}
+
+// Applies the same changes to many items in one server transaction (F30), all or nothing, and returns the ids it changed.
+export async function bulkUpdateItems(userId: number, bulkUpdate: ItemBulkUpdate): Promise<ItemBulkResult> {
+  const response = await fetch("/api/items/bulk", {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(bulkUpdate),
   });
   return readResponse(response);
 }

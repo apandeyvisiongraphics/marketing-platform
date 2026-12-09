@@ -39,6 +39,11 @@ export const cadenceLabels: Record<NonNullable<Item["cadence"]>, string> = {
 // The only goal until goals arrive in slice 6 (Q55), with the legacy name.
 export const adHocGoalLabel = "Ad hoc / business as usual";
 
+// Counts items the legacy way, "1 item" or "3 items" (legacy plural, line 1188).
+export function countItems(count: number): string {
+  return `${count} ${count === 1 ? "item" : "items"}`;
+}
+
 // A routine's states for one period and their legacy names, in the legacy order (legacy RSTATE, line 1081).
 export const routineStateLabels: Record<RoutineLogEntry["s"], string> = { todo: "To do", doing: "In progress", done: "Done", skip: "Skipped" };
 

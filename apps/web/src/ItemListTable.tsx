@@ -146,6 +146,7 @@ export function sortListItems(items: Item[], isProjects: boolean, members: Membe
 
 // The legacy List view (legacy listView, lines 2606-2616): a click on a header sorts by it ascending, a second click
 // descending, with ↑ or ↓ beside the sorted header. A click on a row opens the item. The rows arrive already sorted.
+// Each row has a "Select" tick box and the header a "Select all" box that ticks or clears every shown row (F30).
 export function ItemListTable({
   items,
   isProjects,
@@ -155,6 +156,9 @@ export function ItemListTable({
   sortDirection,
   onSort,
   onOpenItem,
+  selectedIds,
+  onToggleItem,
+  onToggleAll,
 }: {
   items: Item[];
   isProjects: boolean;
@@ -164,6 +168,9 @@ export function ItemListTable({
   sortDirection: string;
   onSort: (columnKey: string) => void;
   onOpenItem: (itemId: number) => void;
+  selectedIds: Set<number>;
+  onToggleItem: (itemId: number) => void;
+  onToggleAll: (selectAll: boolean) => void;
 }) {
   const allColumns = buildColumns(members, settings);
   const columns = (isProjects ? projectColumnKeys : workPlanColumnKeys).map((key) => allColumns[key]);
@@ -172,6 +179,14 @@ export function ItemListTable({
       <table className="item-table">
         <thead>
           <tr>
+            <th className="select-cell">
+              <input
+                type="checkbox"
+                aria-label="Select all"
+                checked={items.length > 0 && items.every((item) => selectedIds.has(item.id))}
+                onChange={(event) => onToggleAll(event.target.checked)}
+              />
+            </th>
             {columns.map((column) => (
               <th key={column.key}>
                 <button type="button" className="sort-button" onClick={() => onSort(column.key)}>
@@ -185,6 +200,9 @@ export function ItemListTable({
         <tbody>
           {items.map((item) => (
             <tr key={item.id} onClick={() => onOpenItem(item.id)}>
+              <td className="select-cell" onClick={(event) => event.stopPropagation()}>
+                <input type="checkbox" aria-label={`Select ${item.title}`} checked={selectedIds.has(item.id)} onChange={() => onToggleItem(item.id)} />
+              </td>
               {columns.map((column) => (
                 <td key={column.key} className={column.key === "title" ? "item-title" : undefined}>
                   {column.render(item)}
@@ -194,7 +212,7 @@ export function ItemListTable({
           ))}
           {items.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="muted table-empty">
+              <td colSpan={columns.length + 1} className="muted table-empty">
                 Nothing matches these filters.
               </td>
             </tr>
