@@ -506,7 +506,7 @@ function listAddedHelpers(item: Item, helpers: number[]): number[] {
 }
 
 // Tells whether every id belongs to an active team member.
-async function areActiveMembers(db: Db, memberIds: number[]): Promise<boolean> {
+export async function areActiveMembers(db: Db, memberIds: number[]): Promise<boolean> {
   const result = await db.query("SELECT count(*)::int AS total FROM team_members WHERE id = ANY($1::int[]) AND active", [
     memberIds,
   ]);
@@ -514,7 +514,7 @@ async function areActiveMembers(db: Db, memberIds: number[]): Promise<boolean> {
 }
 
 // Tells whether a code is a value of the settings list (hidden values count, they stay on old records).
-async function isListCode(db: Db, list: string, code: string): Promise<boolean> {
+export async function isListCode(db: Db, list: string, code: string): Promise<boolean> {
   const result = await db.query("SELECT 1 FROM list_values WHERE list = $1 AND code = $2", [list, code]);
   return result.rows.length > 0;
 }
@@ -878,7 +878,7 @@ function toItem(row: Record<string, unknown>): Item {
 }
 
 // Turns a timestamp read from PostgreSQL into an ISO 8601 string, or null when it is not set.
-function toTimestamp(value: unknown): string | null {
+export function toTimestamp(value: unknown): string | null {
   return value instanceof Date ? value.toISOString() : null;
 }
 

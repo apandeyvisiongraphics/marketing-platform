@@ -75,7 +75,7 @@ const listOfField: Record<string, string> = {
 };
 
 // The names history text needs: team members by id, and list values by "list:code".
-type Names = { members: Map<number, string>; listValues: Map<string, string> };
+export type Names = { members: Map<number, string>; listValues: Map<string, string> };
 
 // Reads an item's history, newest first, with the display text for each line.
 export async function readItemHistory(db: Db, itemId: number): Promise<HistoryEntry[]> {
@@ -85,7 +85,7 @@ export async function readItemHistory(db: Db, itemId: number): Promise<HistoryEn
     [itemId],
   );
   const names = await readNames(db);
-  return result.rows.map((row) => toHistoryEntry(row, names));
+  return result.rows.map((row) => toHistoryEntry(row, describeHistoryRow(row, names)));
 }
 
 // Reads the history of items that are not deleted written since a moment, newest first, optionally only
@@ -99,11 +99,14 @@ export async function readItemHistoryFeed(db: Db, query: HistoryQuery): Promise<
     [query.since, query.memberId ?? null],
   );
   const names = await readNames(db);
-  return result.rows.map((row) => ({ ...toHistoryEntry(row, names), ref: { type: "items" as const, id: Number(row.record_id) } }));
+  return result.rows.map((row) => ({
+    ...toHistoryEntry(row, describeHistoryRow(row, names)),
+    ref: { type: "items" as const, id: Number(row.record_id) },
+  }));
 }
 
-// Turns one record_history row into a history line with its display text.
-function toHistoryEntry(row: Record<string, unknown>, names: Names): HistoryEntry {
+// Turns one record_history row and its display text into a history line.
+export function toHistoryEntry(row: Record<string, unknown>, text: string): HistoryEntry {
   return {
     id: Number(row.id),
     at: (row.at as Date).toISOString(),
@@ -112,12 +115,12 @@ function toHistoryEntry(row: Record<string, unknown>, names: Names): HistoryEntr
     field: row.field === null ? null : String(row.field),
     old: row.old_value,
     new: row.new_value,
-    t: describeHistoryRow(row, names),
+    t: text,
   };
 }
 
 // Reads every team member's name and every list value's name, to turn ids and codes into words.
-async function readNames(db: Db): Promise<Names> {
+export async function readNames(db: Db): Promise<Names> {
   const members = await db.query("SELECT id, name FROM team_members");
   const listValues = await db.query("SELECT list, code, name FROM list_values");
   return {

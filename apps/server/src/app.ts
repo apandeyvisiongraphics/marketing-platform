@@ -22,6 +22,8 @@ import {
   MilestoneCreateSchema,
   MilestoneUpdateSchema,
   PrefsSchema,
+  RequestCreateSchema,
+  RequestUpdateSchema,
   RoutineLogUpdateSchema,
   SameAsYesterdaySchema,
   SendBackSchema,
@@ -60,6 +62,15 @@ import {
 import { resolveMe } from "./me";
 import { listMembers, updateMember } from "./members";
 import { readPrefs, savePrefs } from "./prefs";
+import {
+  createRequest,
+  deleteRequest,
+  findRequestDetail,
+  findRequestIdByLegacyId,
+  listRequests,
+  requestRefusals,
+  updateRequest,
+} from "./requests";
 import { setRoutineState } from "./routine-log";
 import { readSettings } from "./settings";
 import { listUsers } from "./users";
@@ -668,8 +679,69 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     return readItemHistoryFeed(options.db, query.data);
   });
 
+  // Lists the pipeline requests that are not deleted, in every stage, in creation order (F13), for any linked member.
+  app.get("/api/requests", { preHandler: requireUser(options.db, options.devAuth) }, async () => listRequests(options.db));
+
+  // Returns one request with its links, files and history, newest first, for the drawer.
+  app.get<{ Params: { id: string } }>(
+    "/api/requests/:id",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The request id must be a whole number." });
+      }
+      const found = await findRequestDetail(options.db, id);
+      if (!found) {
+        return reply.code(404).send({ error: requestRefusals.notFound.error });
+      }
+      return found;
+    },
+  );
+
+  // Adds a pipeline request (F13) for any linked member: stage New, entered by hand, numbered by the server.
+  // Admins and the assignee are told, and people @named in the details.
+  app.post("/api/requests", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const body = RequestCreateSchema.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+    }
+    return sendItemResult(reply, await createRequest(options.db, body.data, toActor(request.me!)), 201);
+  });
+
+  // Changes only the sent fields of a request (F13). Needs `pipeline`; an assignee change also needs `reassign`.
+  // History and notifications are written in the same transaction.
+  app.patch<{ Params: { id: string } }>(
+    "/api/requests/:id",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The request id must be a whole number." });
+      }
+      const changes = RequestUpdateSchema.safeParse(request.body);
+      if (!changes.success) {
+        return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
+      }
+      return sendItemResult(reply, await updateRequest(options.db, id, changes.data, toActor(request.me!)), 200);
+    },
+  );
+
+  // Moves a request to the trash (decision 4). Needs `pipeline`; the refusal is the artifact's toast.
+  app.delete<{ Params: { id: string } }>(
+    "/api/requests/:id",
+    { preHandler: requirePermission(options.db, options.devAuth, "pipeline", requestRefusals.delete.error) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The request id must be a whole number." });
+      }
+      return sendItemResult(reply, await deleteRequest(options.db, id, toActor(request.me!)), 200);
+    },
+  );
+
   // Finds a record's new id from its old artifact id, so old links like #item-it-… keep working (F49, Q45).
-  // Goals and requests have no table until slices 6 and 5, so their old ids are not found yet.
+  // Goals have no table until slice 6, so their old ids are not found yet.
   app.get<{ Params: { type: string; legacyId: string } }>(
     "/api/legacy/:type/:legacyId",
     { preHandler: requireUser(options.db, options.devAuth) },
@@ -679,7 +751,7 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         return reply.code(400).send({ error: describeInvalidInput(params.error.issues) });
       }
       const { type, legacyId } = params.data;
-      const id = type === "items" ? await findItemIdByLegacyId(options.db, legacyId) : null;
+      const id = await findIdByLegacyId(options.db, type, legacyId);
       if (id === null) {
         return reply.code(404).send({ error: "No record has this old id." });
       }
@@ -697,12 +769,19 @@ const maximumFileBytes = 20 * 1024 * 1024;
 // The largest preferences body accepted: 64 KB (slice 4 brief, decision 1).
 const maximumPrefsBytes = 64 * 1024;
 
-// The caller of an item write. requireUser has already made sure they are a linked, active member.
+// The caller of an item or request write. requireUser has already made sure they are a linked, active member.
 function toActor(me: Me): Actor {
   return { memberId: me.memberId!, can: me.can, isAdmin: me.role === "admin" };
 }
 
-// Answers an item write: its result with the success status, or the refusal's status and message.
+// Finds the new id of an item or request from its old artifact id. Goals have no table until slice 6, so null.
+async function findIdByLegacyId(db: DbWithTransactions, type: LegacyLookup["type"], legacyId: string): Promise<number | null> {
+  if (type === "items") return findItemIdByLegacyId(db, legacyId);
+  if (type === "requests") return findRequestIdByLegacyId(db, legacyId);
+  return null;
+}
+
+// Answers an item or request write: its result with the success status, or the refusal's status and message.
 function sendItemResult<Result extends object>(reply: FastifyReply, result: Result | ItemRefusal, successCode: 200 | 201) {
   if ("statusCode" in result) {
     return reply.code(result.statusCode).send({ error: result.error });

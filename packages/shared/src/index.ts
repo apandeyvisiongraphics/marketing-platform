@@ -754,6 +754,107 @@ export const HistoryQuerySchema = z.object({
 });
 export type HistoryQuery = z.infer<typeof HistoryQuerySchema>;
 
+// Where a pipeline request is (F13): New, Reviewing, Accepted, On hold, In work (converted), Delivered (done), Declined.
+const RequestStageSchema = z.enum(["new", "review", "accepted", "hold", "converted", "done", "declined"]);
+
+// A pipeline request as the API returns it (spec section 5). num is shown as REQ-0001. goalId is "_adhoc" for
+// Ad hoc / business as usual and null for no goal. convertedTo is the id of the item it was converted to.
+// completedAt is set by the server. attachmentCount counts its links and files that are not removed,
+// commentCount its comments. Not set is null; purpose and details are "" when empty.
+export const RequestSchema = z.object({
+  id: z.number().int(),
+  num: z.number().int(),
+  title: z.string(),
+  reqType: z.string().nullable(),
+  stage: RequestStageSchema,
+  brand: z.string().nullable(),
+  priority: PrioritySchema,
+  salesperson: z.string().nullable(),
+  requester: z.string().nullable(),
+  account: z.string().nullable(),
+  neededBy: DaySchema.nullable(),
+  assignee: z.number().int().nullable(),
+  goalId: z.union([z.number().int(), z.literal("_adhoc")]).nullable(),
+  purpose: z.string(),
+  details: z.string(),
+  brief: z.string().nullable(),
+  convertedTo: z.number().int().nullable(),
+  source: z.enum(["manual", "vector"]),
+  externalRef: z.string().nullable(),
+  deliverableUrl: z.string().nullable(),
+  completedAt: TimestampSchema.nullable(),
+  completedOn: DaySchema.nullable(),
+  order: z.number(),
+  demo: z.boolean(),
+  attachmentCount: z.number().int(),
+  commentCount: z.number().int(),
+  createdAt: TimestampSchema,
+  createdBy: z.number().int().nullable(),
+  updatedAt: TimestampSchema,
+  updatedBy: z.number().int().nullable(),
+});
+export type Request = z.infer<typeof RequestSchema>;
+
+// One request with its links and files (oldest first) and its history (newest first): what the drawer shows.
+export const RequestDetailSchema = RequestSchema.extend({ attachments: z.array(AttachmentSchema), history: z.array(HistoryEntrySchema) });
+export type RequestDetail = z.infer<typeof RequestDetailSchema>;
+
+// A request title: required, at most 300 characters (slice 5 brief). The empty message is the artifact's toast.
+const RequestTitleSchema = z
+  .string({ error: "Say what is needed first." })
+  .trim()
+  .min(1, "Say what is needed first.")
+  .max(300, describeTooLong(300));
+
+// Who asked or for which customer: at most 200 characters. Not set is null, never "".
+const RequestNoteSchema = z.string().trim().min(1, "Send null instead of an empty value.").max(200, describeTooLong(200));
+
+// The goal of a request until goals exist (slice 6): "_adhoc" (Ad hoc / business as usual) or null (No goal).
+const RequestGoalSchema = z.literal("_adhoc", { error: 'Send "_adhoc" or null until goals exist.' }).nullable();
+
+// The body of POST /api/requests (F13). Everyone may add a request, with any assignee. The server sets the stage
+// (new), the source (manual), the number and the order.
+export const RequestCreateSchema = z.strictObject({
+  title: RequestTitleSchema,
+  reqType: CodeSchema.nullish(),
+  brand: CodeSchema.nullish(),
+  requester: RequestNoteSchema.nullish(),
+  account: RequestNoteSchema.nullish(),
+  neededBy: DaySchema.nullish(),
+  priority: PrioritySchema,
+  assignee: RecordIdSchema.nullish(),
+  goalId: RequestGoalSchema.optional(),
+  purpose: LongTextSchema.optional(),
+  details: LongTextSchema.optional(),
+});
+export type RequestCreate = z.infer<typeof RequestCreateSchema>;
+
+// The body of PATCH /api/requests/:id (F13): only the sent fields change, and at least one must be sent.
+// completedAt is never sent: the server sets it when the stage moves to Delivered or completedOn gets a date,
+// and clears it with completedOn. deliverableUrl is an http or https link.
+export const RequestUpdateSchema = z
+  .strictObject({
+    title: RequestTitleSchema.optional(),
+    reqType: CodeSchema.nullable().optional(),
+    stage: RequestStageSchema.optional(),
+    brand: CodeSchema.nullable().optional(),
+    priority: PrioritySchema.optional(),
+    salesperson: CodeSchema.nullable().optional(),
+    requester: RequestNoteSchema.nullable().optional(),
+    account: RequestNoteSchema.nullable().optional(),
+    neededBy: DaySchema.nullable().optional(),
+    assignee: RecordIdSchema.nullable().optional(),
+    goalId: RequestGoalSchema.optional(),
+    purpose: LongTextSchema.optional(),
+    details: LongTextSchema.optional(),
+    brief: LongTextSchema.nullable().optional(),
+    deliverableUrl: WebUrlSchema.nullable().optional(),
+    completedOn: DaySchema.nullable().optional(),
+    demo: z.boolean().optional(),
+  })
+  .refine((body) => Object.keys(body).length > 0, "Send at least one field to change.");
+export type RequestUpdate = z.infer<typeof RequestUpdateSchema>;
+
 // A record a history line, comment or notification is about.
 const RecordRefSchema = z.object({
   type: z.enum(["items", "goals", "requests", "updates"]),

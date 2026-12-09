@@ -32,5 +32,15 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 | 4-4 Card and Kanban check-in | F7 | feat/card-checkin | #23 | MERGED | |
 | 4-5 Timeline, Scorecard, stats | F10 | feat/timeline | #24 | MERGED | |
 | 4-6 Bulk edit | F30 | feat/bulk-edit | #25 | MERGED | |
-| 4-7 My work and weekly sheet | F24, F58 | feat/my-work | #26 | WAITING FOR PERSON | CI green (e2e 207 passed, 1 skipped). Needs review of `.claude/settings.json` (auto permission mode commit). |
+| 4-7 My work and weekly sheet | F24, F58 | feat/my-work | #26 | MERGED | Merged by the person on 2026-12-09. |
 | 4-x Undo of non-status moves, routine ticks, bulk edits | F48 | | | BLOCKED | Spec names no field (see DECISIONS). |
+
+## Slice 5: pipeline
+
+| Part | Features | Branch | PR | Status | Notes |
+|---|---|---|---|---|---|
+| 5-1 Requests core | F13, F58 pipeline badge, F49 request links | feat/pipeline-requests | | IN PROGRESS | Migration 016. |
+| 5-2 Convert to work | F14, F5 linked request | feat/convert-request | | TODO | |
+| 5-3 Pipeline Kanban | F13 Kanban | feat/pipeline-kanban | | TODO | |
+| 5-4 Request files and links | F25 for requests | feat/request-files | | TODO | |
+| 5-x Undo of request moves | F48 | | | BLOCKED | Spec names no field for requests (see DECISIONS). |

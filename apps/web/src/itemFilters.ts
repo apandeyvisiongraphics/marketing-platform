@@ -2,9 +2,10 @@ import type { Item, Member, Settings } from "@platform/shared";
 import { isOverdue } from "./dates";
 import { isClosedStatus } from "./itemLabels";
 
-// The filters of a Work plan or Projects page, kept in memory only and never saved (legacy F(), line 1464).
-// "" means no filter; "_none" picks items with nothing set.
+// The filters of a Work plan, Projects or Pipeline page, kept in memory only and never saved (legacy F(), line 1464).
+// "" means no filter; "_none" picks items with nothing set. requestType is the Pipeline's Request type select (legacy rtype).
 export type ItemFilters = {
+  requestType: string;
   search: string;
   person: string;
   kind: string;
@@ -20,6 +21,7 @@ export type ItemFilters = {
 };
 
 export const emptyFilters: ItemFilters = {
+  requestType: "",
   search: "",
   person: "",
   kind: "",
