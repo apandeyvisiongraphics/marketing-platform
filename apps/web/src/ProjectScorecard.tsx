@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Goal, Item, Member, Settings } from "@platform/shared";
 import { pluralize } from "./checkinStatus";
 import { findIndiaDay, formatDay, isOverdue } from "./dates";
-import { adHocGoalLabel, findGoalName, findPickableGoals } from "./goalOptions";
+import { adHocGoalLabel, listGoalGroups } from "./goalOptions";
 import { findNextMilestone } from "./ItemListTable";
 import { findHealthClass, healthLabels, statusLabels } from "./itemLabels";
 
@@ -22,16 +22,6 @@ const dimensions = [
 // The chosen box: a row key and a column key, "*" for a whole row or column.
 type Selection = { row: string; column: string };
 
-// Gives the Goal values (legacy dimVals, line 2752): Ad hoc, the pickable goals, any other goal a project still links
-// to (archived, deleted or unknown, so its projects stay counted), then "No goal".
-function listGoalValues(goals: Goal[], projects: Item[]): DimensionValue[] {
-  const shown = findPickableGoals(goals).map((goal) => ({ key: String(goal.id), label: goal.title }));
-  const otherGoalIds = new Set(projects.flatMap((project) => (typeof project.goalId === "number" ? [project.goalId] : [])));
-  for (const value of shown) otherGoalIds.delete(Number(value.key));
-  const others = [...otherGoalIds].map((goalId) => ({ key: String(goalId), label: findGoalName(goals, goalId) }));
-  return [{ key: "_adhoc", label: adHocGoalLabel }, ...shown, ...others, { key: "", label: "No goal" }];
-}
-
 // Gives a dimension's values in the legacy order (legacy dimVals, line 2748).
 function listDimensionValues(dimension: string, members: Member[], settings: Settings, goals: Goal[], projects: Item[]): DimensionValue[] {
   if (dimension === "owner") return [{ key: "", label: "No owner" }, ...members.map((member) => ({ key: String(member.id), label: member.name }))];
@@ -42,7 +32,8 @@ function listDimensionValues(dimension: string, members: Member[], settings: Set
     const shown = values.filter((value) => !value.hidden).map((value) => ({ key: value.id, label: value.name }));
     return [...shown, { key: "", label: dimension === "type" ? "No work type" : "No brand" }];
   }
-  return listGoalValues(goals, projects);
+  // Goals (legacy line 2752): Ad hoc, each goal a project can be or is linked to, then "No goal".
+  return [{ key: "_adhoc", label: adHocGoalLabel }, ...listGoalGroups(goals, projects), { key: "", label: "No goal" }];
 }
 
 // Gives a project's key for a dimension (legacy dimOf, line 2756).

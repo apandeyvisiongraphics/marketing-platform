@@ -5,8 +5,19 @@ export const adHocGoalLabel = "Ad hoc / business as usual";
 
 // Lists the goals that pickers and Goal groupings offer: not archived, in their board order (legacy goalOpts, line 1995,
 // and goalCols, line 1564).
-export function findPickableGoals(goals: Goal[]): Goal[] {
+function findPickableGoals(goals: Goal[]): Goal[] {
   return goals.filter((goal) => !goal.archived).sort((first, second) => first.order - second.order);
+}
+
+// Lists one group per goal for the Goal groupings (Kanban columns, Scorecard rows): the pickable goals titled as such,
+// then each archived, deleted or unknown goal that some item still links to, named with findGoalName, so that work
+// stays under its own goal.
+export function listGoalGroups(goals: Goal[], items: Item[]): { key: string; label: string }[] {
+  const pickable = findPickableGoals(goals).map((goal) => ({ key: String(goal.id), label: goal.title }));
+  const otherGoalIds = new Set(items.flatMap((item) => (typeof item.goalId === "number" ? [item.goalId] : [])));
+  for (const group of pickable) otherGoalIds.delete(Number(group.key));
+  const others = [...otherGoalIds].map((goalId) => ({ key: String(goalId), label: findGoalName(goals, goalId) }));
+  return [...pickable, ...others];
 }
 
 // Names the goal set on a record (legacy gName, line 3762): Ad hoc, the goal's title, "Goal <id>" when the goal is
