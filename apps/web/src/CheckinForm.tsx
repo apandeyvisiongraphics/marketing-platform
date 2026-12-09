@@ -1,11 +1,11 @@
 import { useState } from "react";
 import type { Checkin, CheckinCreate, CheckinEntry, Health, Item, Me, Member, Settings } from "@platform/shared";
 import { createCheckins } from "./api";
-import { findDayLight, findGoLive, pluralize } from "./checkinStatus";
+import { buildCheckinEntry, findDayLight, findGoLive, pluralize } from "./checkinStatus";
 import { findIndiaDay, findPreviousWorkDay, formatDay, formatDueTime, formatLongDay, isCheckedInToday, isWorkDay } from "./dates";
 import { canEditItem } from "./ItemDrawer";
 import { healthLabels, kindLabels, statusLabels } from "./itemLabels";
-import { showMentionsAsNames, storeMentionsAsIds } from "./RichTextField";
+import { showMentionsAsNames } from "./RichTextField";
 
 // One row's picked light and typed comment; no light is null.
 type Draft = { health: Health | null; note: string };
@@ -70,12 +70,12 @@ export function CheckinForm({
     for (const item of editableItems) {
       const draft = findDraft(item);
       if (!draft.health) continue;
-      const note = storeMentionsAsIds(draft.note.trim(), members);
-      if (draft.health !== "on" && !note) {
+      const entry = buildCheckinEntry(item, draft.health, draft.note, members);
+      if (draft.health !== "on" && !entry.note) {
         setError(`${item.title}: add a comment for ${healthLabels[draft.health]}.`);
         return;
       }
-      picked.push({ itemId: item.id, h: draft.health, note, ...(draft.health === "blocked" && { blocker: note }) });
+      picked.push(entry);
     }
     if (picked.length === 0) {
       setError("Pick a status for each item, then submit.");

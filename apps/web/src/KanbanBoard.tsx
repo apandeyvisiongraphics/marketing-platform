@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Item, Me, Member } from "@platform/shared";
+import type { Health, Item, Me, Member } from "@platform/shared";
 import { canEditItem } from "./ItemDrawer";
 import { KanbanCard } from "./KanbanCard";
 import type { BoardColumn } from "./kanbanColumns";
@@ -21,6 +21,8 @@ export function KanbanBoard({
   onAdd,
   onDrop,
   onRefused,
+  onPostUpdate,
+  showToast,
 }: {
   columns: BoardColumn[];
   groupBy: string;
@@ -34,6 +36,8 @@ export function KanbanBoard({
   onAdd: (columnKey: string) => void;
   onDrop: (item: Item, fromKey: string, toKey: string, ids: number[]) => void;
   onRefused: () => void;
+  onPostUpdate: (item: Item, light: Health, note: string) => Promise<boolean>;
+  showToast: (message: string) => void;
 }) {
   const [unfolded, setUnfolded] = useState<string[]>([]);
   const { dropTarget, buildHandleProps } = useKanbanDrag({ columns, canMove: (item) => canEditItem(item, me), onRefused, onDrop });
@@ -84,6 +88,8 @@ export function KanbanBoard({
                     handleProps={buildHandleProps(item, column.key)}
                     onOpen={() => onOpenItem(item.id)}
                     onToggleDone={() => onToggleDone(item)}
+                    onPostUpdate={(light, note) => onPostUpdate(item, light, note)}
+                    showToast={showToast}
                   />
                 </div>
               ))}

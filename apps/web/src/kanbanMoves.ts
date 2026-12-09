@@ -1,8 +1,8 @@
-import type { Item, ItemUpdate, Me, RoutineLogEntry } from "@platform/shared";
+import type { Health, Item, ItemUpdate, Me, RoutineLogEntry } from "@platform/shared";
 import { submitItemForReview, updateItem } from "./api";
 import { findBucketDay, findDueBucket, findPeriodKey, formatDay } from "./dates";
 import { findColumnKey, type KanbanColumn } from "./kanbanColumns";
-import { statusLabels } from "./itemLabels";
+import { healthLabels, statusLabels } from "./itemLabels";
 import { findRoutineState } from "./routineLog";
 
 // What a Kanban move needs from the page: who acts, the board's grouping and columns, and how to show the results.
@@ -14,6 +14,8 @@ export type KanbanMoveSetup = {
   onSaved: (item: Item) => void;
   onTickRoutine: (item: Item, periodKey: string, state: RoutineLogEntry["s"]) => void;
   onAskDateChange: (item: Item, to: string) => void;
+  onAskCheckin: (item: Item, light: Health) => void;
+  onCheckin: (item: Item, light: Health, note: string) => void;
   showToast: (message: string, undo?: () => void) => void;
 };
 
@@ -103,9 +105,20 @@ function moveDue(setup: KanbanMoveSetup, item: Item, bucket: string) {
   saveMove(setup, item, { due: day }, formatDay(null), formatDay(day));
 }
 
+// Drops a card on a Status light column (legacy boardCheckin, line 2359): routines and "No status yet" only explain,
+// On track checks in at once, and the other lights ask for a comment first. No Undo (decision 4).
+function dropOnLight(setup: KanbanMoveSetup, item: Item, columnKey: string) {
+  if (item.kind === "routine") return setup.showToast("Routines are ticked in the Work plan checklist, not checked in.");
+  if (columnKey === "") return setup.showToast("Drop it on On track, At risk, Blocked or Late to check in.");
+  if (columnKey !== "on") return setup.onAskCheckin(item, columnKey as Health);
+  setup.onCheckin(item, "on", "");
+}
+
 // Puts a card into another column of the board with the same rules as editing it (legacy move, lines 2685-2690):
-// routines on Status tick this period (done, to do, else in progress), Cadence moves routines only, Due follows moveDue.
+// routines on Status tick this period (done, to do, else in progress), Cadence moves routines only, Due follows moveDue,
+// and Status light checks in, even onto the card's own column as legacy does.
 export function moveCardToColumn(setup: KanbanMoveSetup, item: Item, columnKey: string) {
+  if (setup.groupBy === "health") return dropOnLight(setup, item, columnKey);
   const fromKey = findColumnKey(item, setup.groupBy);
   if (fromKey === columnKey) return;
   const oldText = findColumnLabel(setup.columns, fromKey);

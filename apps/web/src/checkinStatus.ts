@@ -1,4 +1,5 @@
-import type { Checkin, CheckinEntry, Health, Item, Settings } from "@platform/shared";
+import type { Checkin, CheckinCreate, CheckinEntry, Health, Item, Member, Settings } from "@platform/shared";
+import { storeMentionsAsIds } from "./RichTextField";
 import { findIndiaDay, findMinutesUntilDue, formatDay, isCheckedInToday, isOverdue, isWorkDay, needsCheckin } from "./dates";
 
 // An item's state on one day in the check-in page: a light, no check-in after the due time, due today,
@@ -90,4 +91,11 @@ export function shortenTitle(title: string): string {
 // Writes a count with its word, "1 item" or "3 items" (legacy plural).
 export function pluralize(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+// Builds one check-in entry like legacy recordCheckin (line 2344): the note trimmed with @ names stored as ids,
+// and for Blocked the note is also the blocker.
+export function buildCheckinEntry(item: Item, light: Health, note: string, members: Member[]): CheckinCreate["entries"][number] {
+  const storedNote = storeMentionsAsIds(note.trim(), members);
+  return { itemId: item.id, h: light, note: storedNote, ...(light === "blocked" && { blocker: storedNote }) };
 }
