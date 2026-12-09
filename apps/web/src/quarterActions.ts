@@ -56,8 +56,21 @@ export function planQuarterAdd(quarters: QuarterSetting[]): QuarterPlan {
   return { writes: [{ quarterId, changes: { order: quarters.length } }], undoWrites: [], message: `${quarterId} added` };
 }
 
-// Makes the PUTs one after another and stops at the first refusal, which it throws. The PUTs already saved stay, so the
-// caller reloads the settings to show what was saved (DEC 2026-12-09).
-export async function saveQuarterWrites(userId: number, writes: QuarterWrite[]) {
-  for (const write of writes) await saveQuarter(userId, write.quarterId, write.changes);
+// Makes the PUTs one after another and stops at the first refusal, which it throws. When some were already saved, the
+// opposite PUTs are sent back first, best effort, ignoring their errors; the caller then reloads the settings
+// (DEC 2026-12-09).
+export async function saveQuarterWrites(userId: number, writes: QuarterWrite[], oppositeWrites: QuarterWrite[]) {
+  for (const [place, write] of writes.entries()) {
+    try {
+      await saveQuarter(userId, write.quarterId, write.changes);
+    } catch (error) {
+      if (place > 0) await sendBackQuietly(userId, oppositeWrites);
+      throw error;
+    }
+  }
+}
+
+// Sends PUTs one after another and ignores any refusal, to put a half-saved change back as far as possible.
+async function sendBackQuietly(userId: number, writes: QuarterWrite[]) {
+  for (const write of writes) await saveQuarter(userId, write.quarterId, write.changes).catch(() => {});
 }

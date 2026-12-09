@@ -5,7 +5,7 @@ import { findInitials } from "./ReviewQueueCard";
 
 // One Goals board card (lean card, legacy line 4737, slice 6 brief section 6): the ≡ handle, a status edge, the title,
 // "<metric name or Target>" and "<current> / <target>" when a target is set, the progress bar, the owner's avatar and
-// "<status>[ · <n>%]". Achieved goals show as closed. The title is a button; it opens the goal once the drawer exists (6-3).
+// "<status>[ · <n>%]". Achieved goals show as closed. The title is plain text until the goal drawer exists (6-3).
 export function GoalCard({ goal, progress, members, dragState }: { goal: Goal; progress: number | null; members: Member[]; dragState: CardDragState }) {
   const owner = members.find((member) => member.id === goal.owner);
   const { metric } = goal;
@@ -27,9 +27,7 @@ export function GoalCard({ goal, progress, members, dragState }: { goal: Goal; p
       </span>
       <span className={`edge g-${goal.gstatus}`} aria-hidden="true" />
       <div className="card-body">
-        <button type="button" className="card-title">
-          {goal.title}
-        </button>
+        <span className="card-title">{goal.title}</span>
         {metric.target ? (
           <p className="card-line goal-metric">
             <span>{metric.name || "Target"}</span>

@@ -92,11 +92,11 @@ export function GoalKanbanView({
     }
   }
 
-  // Saves the PUTs of a column change and shows the toast, with Undo when the change can be taken back. A refusal shows
-  // the server's message. Either way the quarters are reloaded, so the board shows what was saved.
+  // Saves the PUTs of a column change and shows the toast, with Undo when the change can be taken back. A refusal sends
+  // back what was half saved and shows the server's first message. Either way the quarters are reloaded.
   async function saveQuarterPlan(plan: QuarterPlan) {
     try {
-      await saveQuarterWrites(userId, plan.writes);
+      await saveQuarterWrites(userId, plan.writes, plan.undoWrites);
       showToast(plan.message, plan.undoWrites.length > 0 ? () => undoQuarterPlan(plan) : undefined);
     } catch (error) {
       showToast((error as Error).message);
@@ -105,11 +105,11 @@ export function GoalKanbanView({
     }
   }
 
-  // Puts the quarters back as they were before a column change; a refusal shows the server's message. Either way the
-  // quarters are reloaded.
+  // Puts the quarters back as they were before a column change; a refusal sends back what was half saved and shows the
+  // server's first message. Either way the quarters are reloaded.
   async function undoQuarterPlan(plan: QuarterPlan) {
     try {
-      await saveQuarterWrites(userId, plan.undoWrites);
+      await saveQuarterWrites(userId, plan.undoWrites, plan.writes);
     } catch (error) {
       showToast((error as Error).message);
     } finally {

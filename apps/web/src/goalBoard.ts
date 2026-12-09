@@ -18,6 +18,7 @@ export const otherQuartersKey = "_none";
 // The Goals board filters, kept in memory only like legacy F('gl') (line 2585). "" means no filter.
 export type GoalFilters = { search: string; owner: string; brand: string; status: string; showArchived: boolean };
 
+// No filter set and archived goals hidden: how the board opens and what "Clear filters" goes back to.
 export const emptyGoalFilters: GoalFilters = { search: "", owner: "", brand: "", status: "", showArchived: false };
 
 // Tells whether a filter other than "Show archived goals" is set, which shows "Clear filters" (legacy fActive, line 1465).

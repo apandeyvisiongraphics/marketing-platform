@@ -16,7 +16,7 @@ const refreshMilliseconds = 15_000;
 // header with "Show hidden and archived quarters (<n>)" (pref `gShowHidden`, only when some quarter is hidden or
 // archived) and "+ Goal", the toolbar with "Group by" (pref `glBy`, Quarter by default) and the filters, then the board,
 // or the empty state when there are no goals at all. Only goals with no brand or the top-bar brand show when one is
-// chosen. Progress comes from the goals' linked items (brief decision 1). The goals and items are fetched again every
+// chosen, and progress then counts only linked items of that brand (brief decision 1, legacy withBrand). The goals and items are fetched again every
 // 15 seconds; the settings again after each quarter column change.
 export function GoalsPage({
   me,
@@ -37,7 +37,9 @@ export function GoalsPage({
   const [items, setItems] = useState<Item[]>([]);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [loadError, setLoadError] = useState("");
+  const [membersError, setMembersError] = useState("");
+  const [settingsError, setSettingsError] = useState("");
+  const [goalsError, setGoalsError] = useState("");
   const [creatingInQuarter, setCreatingInQuarter] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage>(null);
   const [filters, setFilters] = useState<GoalFilters>(emptyGoalFilters);
@@ -51,7 +53,7 @@ export function GoalsPage({
         if (!cancelled) setMembers(loadedMembers);
       })
       .catch((error: Error) => {
-        if (!cancelled) setLoadError(error.message);
+        if (!cancelled) setMembersError(error.message);
       });
     return () => {
       cancelled = true;
@@ -77,10 +79,10 @@ export function GoalsPage({
           if (stopped || thisLoad !== newestLoad.current) return;
           setGoals(loadedGoals);
           setItems(loadedItems);
-          setLoadError("");
+          setGoalsError("");
         })
         .catch((error: Error) => {
-          if (!stopped && thisLoad === newestLoad.current) setLoadError(error.message);
+          if (!stopped && thisLoad === newestLoad.current) setGoalsError(error.message);
         });
     }
     loadGoals();
@@ -91,11 +93,15 @@ export function GoalsPage({
     };
   }, [userId]);
 
-  // Fetches the settings, again after a quarter column change so the board shows the saved columns.
+  // Fetches the settings, again after a quarter column change so the board shows the saved columns. A failed load shows
+  // its error until the next settings load works.
   function reloadSettings() {
     fetchSettings(userId)
-      .then(setSettings)
-      .catch((error: Error) => setLoadError(error.message));
+      .then((loadedSettings) => {
+        setSettings(loadedSettings);
+        setSettingsError("");
+      })
+      .catch((error: Error) => setSettingsError(error.message));
   }
 
   // Puts a goal the board saved or the modal created into the list, so its card shows it at once.
@@ -126,7 +132,9 @@ export function GoalsPage({
     setToast({ message, undo });
   }
 
+  const loadError = membersError || settingsError || goalsError;
   const isReady = goals !== null && members !== null && settings !== null;
+  const brandItems = items.filter((item) => !brand || item.brand === brand);
   const hiddenQuarterCount = settings ? settings.quarters.filter((quarter) => quarter.hidden || quarter.archived).length : 0;
   const shownQuarters = settings ? findShownQuarters(settings.quarters, showHidden) : [];
   const listed = isReady ? goals.filter((goal) => passesGoalFilters(goal, filters, brand)) : [];
@@ -188,7 +196,7 @@ export function GoalsPage({
           columns={columns}
           quarters={settings.quarters}
           members={members}
-          items={items}
+          items={brandItems}
           onSaved={showSavedGoal}
           onAddGoal={openNewGoal}
           onQuartersChanged={reloadSettings}
