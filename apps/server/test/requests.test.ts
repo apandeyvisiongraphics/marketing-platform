@@ -311,6 +311,36 @@ describe("PATCH /api/requests/:id", () => {
     expect(detail.history.slice(0, 2).map((line: { t: string }) => line.t)).toEqual(["Completed on: cleared", "Completed on: 2026-12-01"]);
   });
 
+  // A move to Delivered sets only completedAt; clearing Completed on (completedOn: null) still clears it and writes history.
+  it("clears completedAt set by Delivered when completedOn is cleared", async () => {
+    const created = await createRequestAs(team.member.user);
+    const delivered = (await requestAs(team.ops.user, "PATCH", `/api/requests/${created.id}`, { stage: "done" })).json();
+    expect(delivered).toMatchObject({ completedOn: null });
+    expect(delivered.completedAt).not.toBeNull();
+    const cleared = await requestAs(team.ops.user, "PATCH", `/api/requests/${created.id}`, { completedOn: null });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json()).toMatchObject({ completedOn: null, completedAt: null });
+    expect((await readHistory(created.id)).at(-1)).toEqual({
+      by: team.ops.member,
+      action: "updated",
+      field: "completedOn",
+      old_value: null,
+      new_value: null,
+    });
+    const detail = (await requestAs(team.ops.user, "GET", `/api/requests/${created.id}`)).json();
+    expect(detail.history[0].t).toBe("Completed on: cleared");
+  });
+
+  // Resending a list code that is unchanged is accepted even when the code has since left its list.
+  it("accepts an unchanged code that is no longer in its list", async () => {
+    await client.query("INSERT INTO list_values (list, code, name) VALUES ('requestTypes', 'old_type', 'Old type') ON CONFLICT DO NOTHING");
+    const created = await createRequestAs(team.member.user, { ...requestBody, reqType: "old_type" });
+    await client.query("DELETE FROM list_values WHERE list = 'requestTypes' AND code = 'old_type'");
+    const response = await requestAs(team.ops.user, "PATCH", `/api/requests/${created.id}`, { reqType: "old_type", title: "Renamed" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ reqType: "old_type", title: "Renamed" });
+  });
+
   // completedAt is the server's: sending it is bad input.
   it("refuses completedAt in the body", async () => {
     const created = await createRequestAs(team.member.user);

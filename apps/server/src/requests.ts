@@ -155,8 +155,8 @@ export async function updateRequest(
     if (changed.includes("assignee") && !actor.can.reassign) return requestRefusals.assign;
     if (!actor.can.pipeline) return requestRefusals.change;
     if (changed.includes("demo") && !actor.isAdmin) return itemRefusals.demoLabel;
-    const assignee = changed.includes("assignee") ? changes.assignee : undefined;
-    const unknownReference = await findUnknownRequestReference(transaction, { ...changes, assignee });
+    const changedValues = Object.fromEntries(changed.map((field) => [field, changes[field]]));
+    const unknownReference = await findUnknownRequestReference(transaction, changedValues);
     if (unknownReference) return { statusCode: 400, error: unknownReference };
     if (changed.length > 0) {
       await updateRequestRow(transaction, before, changes, changed, actor.memberId);
@@ -209,10 +209,13 @@ async function findUnknownRequestReference(
   return null;
 }
 
-// Lists the sent fields whose value differs from the stored one.
+// Lists the sent fields whose value differs from the stored one. Clearing completedOn is also a change when only
+// completedAt is set (a move to Delivered sets it alone, and the drawer shows its day as Completed on).
 function listChangedFields(before: Request, changes: RequestUpdate): (keyof RequestUpdate)[] {
   return (Object.keys(changes) as (keyof RequestUpdate)[]).filter(
-    (field) => JSON.stringify(comparable(field, before[field])) !== JSON.stringify(comparable(field, changes[field])),
+    (field) =>
+      (field === "completedOn" && changes.completedOn === null && before.completedAt !== null) ||
+      JSON.stringify(comparable(field, before[field])) !== JSON.stringify(comparable(field, changes[field])),
   );
 }
 
@@ -234,7 +237,10 @@ async function updateRequestRow(db: Db, before: Request, changes: RequestUpdate,
     values.push(comparable(field, changes[field]));
     assignments.push(`${column} = $${values.length}`);
   }
-  if (changed.includes("goalId")) assignments.push(`is_ad_hoc = ${changes.goalId === "_adhoc"}`, "goal_id = NULL");
+  if (changed.includes("goalId")) {
+    values.push(changes.goalId === "_adhoc");
+    assignments.push(`is_ad_hoc = $${values.length}`, "goal_id = NULL");
+  }
   if (changed.includes("completedOn")) {
     assignments.push(changes.completedOn === null ? "completed_at = NULL" : "completed_at = COALESCE(completed_at, now())");
   } else if (changed.includes("stage") && changes.stage === "done") {
