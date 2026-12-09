@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { HistoryFeedEntry, Item, ItemDetail, Me, Member, Settings } from "@platform/shared";
 import { approveItem, fetchHistorySince, fetchItems, fetchMembers, fetchSettings, sendItemBack, updateItem } from "./api";
-import { formatMoment, isOverdue } from "./dates";
+import { formatMoment } from "./dates";
 import { ItemDrawer } from "./ItemDrawer";
+import { findHealthClass } from "./itemLabels";
 import { PageHeader } from "./PageHeader";
 import { ReviewQueueCard } from "./ReviewQueueCard";
 import { Toast, type ToastMessage } from "./Toast";
@@ -15,16 +16,6 @@ const reviewedWindowMilliseconds = 14 * 864e5;
 
 // The latest review of one item: the item and its newest approved or sent-back history line.
 type RecentReview = { item: Item; entry: HistoryFeedEntry };
-
-// Gives the colour bar class of a row from the item's health (legacy hcls, line 1326): closed work is blue,
-// blocked, late or overdue work red, at-risk amber, on-track green, and the rest grey.
-function findHealthClass(item: Item): string {
-  if (item.status === "done") return "health-done";
-  if (item.health === "blocked" || item.health === "late" || isOverdue(item)) return "health-late";
-  if (item.health === "risk") return "health-risk";
-  if (item.health === "on") return "health-on";
-  return "health-none";
-}
 
 // Orders items waiting for review oldest first, those without a submit time last (legacy by('reviewAt')).
 function compareReviewTimes(first: Item, second: Item): number {

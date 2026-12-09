@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react";
-import type { CheckinCreate, DateChange, Item, ItemDetail, ItemUpdate, Me, Member, Milestone, RoutineLogEntry, Settings } from "@platform/shared";
+import type { CheckinCreate, Item, ItemDetail, ItemUpdate, Me, Member, Milestone, RoutineLogEntry, Settings } from "@platform/shared";
 import {
   addLink,
   addMilestones,
@@ -26,6 +26,7 @@ import {
 import { BlockerSection } from "./BlockerSection";
 import { CheckinSection } from "./CheckinSection";
 import { ContentSection } from "./ContentSection";
+import { buildDateChange, describeDateChange } from "./dateChange";
 import { DateChangeModal, type DateTarget, type ItemDateField } from "./DateChangeModal";
 import { DateRequestSection } from "./DateRequestSection";
 import { findQuickDay, formatMoment, quickDueChoices } from "./dates";
@@ -49,15 +50,6 @@ const askApprovers = " Ask Priyanka or Amit.";
 
 // The modal open over the drawer: moving a set date to a new day (F19), or declining a date change request.
 type DateModal = { kind: "change"; target: DateTarget; to: string } | { kind: "decline" } | null;
-
-// The name of each date in the toast after it moved.
-const changedDateNames: Record<DateTarget["field"], string> = { due: "Due date", publishDate: "Publish date", milestone: "Milestone date" };
-
-// Builds the date-change body for a target: a milestone is named by its id.
-function buildDateChange(target: DateTarget, to: string, reason: string): DateChange {
-  if (target.field === "milestone") return { field: "milestone", milestoneId: target.milestone.id, to, reason };
-  return { field: target.field, to, reason };
-}
 
 // Tells whether a status closes the work.
 function isClosed(status: Item["status"]): boolean {
@@ -330,7 +322,7 @@ export function ItemDrawer({
       return result.item;
     });
     if (!saved) return false;
-    showToast(outcome.applied ? `${changedDateNames[target.field]} changed` : "Request sent to Priyanka and Amit");
+    showToast(describeDateChange(target, outcome.applied));
     closeDateModal();
     return true;
   }

@@ -9,6 +9,9 @@ import { ItemListTable, sortListItems } from "./ItemListTable";
 import { buildKanbanBoard } from "./kanbanColumns";
 import { KanbanView } from "./KanbanView";
 import { PageHeader } from "./PageHeader";
+import { ProjectScorecard } from "./ProjectScorecard";
+import { ProjectStats } from "./ProjectStats";
+import { ProjectTimeline } from "./ProjectTimeline";
 import { RoutineChecklist } from "./RoutineChecklist";
 import { Toast, type ToastMessage } from "./Toast";
 import { readTextPref } from "./usePrefs";
@@ -24,9 +27,6 @@ const workPlanViews = [
   { value: "matrix", label: "Checklist" },
   { value: "list", label: "List" },
 ];
-// The views built so far on each page.
-const workPlanBuiltViews = ["kanban", "matrix", "list"];
-const projectBuiltViews = ["kanban", "list"];
 const projectViews = [
   { value: "timeline", label: "Timeline" },
   { value: "kanban", label: "Kanban" },
@@ -34,8 +34,9 @@ const projectViews = [
   { value: "list", label: "List" },
 ];
 
-// The Work plan (routines and one-off tasks) or Projects page (F9, F10): the Kanban (the legacy default), Checklist or
-// List view, the filters, the create buttons, and the drawer, whose ‹ › follow the shown board or list order.
+// The Work plan (routines and one-off tasks) or Projects page (F9, F10): the Work plan's Kanban (its default), Checklist
+// or List view, or the Projects stats row and Timeline (its default), Kanban, Scorecard or List view; the filters,
+// the create buttons, and the drawer, whose ‹ › follow the shown board or list order.
 // The list is fetched again every 15 seconds.
 export function ItemListPage({
   me,
@@ -60,8 +61,9 @@ export function ItemListPage({
   const prefsKey = isProjects ? "pj" : "wp";
   const sortKey = readTextPref(prefs, `${prefsKey}Sort`, "");
   const sortDirection = readTextPref(prefs, `${prefsKey}Dir`, "asc");
-  const savedView = readTextPref(prefs, `${prefsKey}View`, "kanban");
-  const currentView = (isProjects ? projectBuiltViews : workPlanBuiltViews).includes(savedView) ? savedView : "kanban";
+  const defaultView = isProjects ? "timeline" : "kanban";
+  const savedView = readTextPref(prefs, `${prefsKey}View`, defaultView);
+  const currentView = (isProjects ? projectViews : workPlanViews).some((view) => view.value === savedView) ? savedView : defaultView;
   const [items, setItems] = useState<Item[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -171,7 +173,11 @@ export function ItemListPage({
       <PageHeader
         kicker={isProjects ? "One-time work with milestones" : "Ongoing and one-off work"}
         title={isProjects ? "Projects" : "Work plan"}
-        subtitle={isProjects ? undefined : "Routines repeat daily, weekly, monthly or quarterly and reset each period. One-off tasks come from the pipeline or the team."}
+        subtitle={
+          isProjects
+            ? "Drag milestone dots on the Timeline to move dates. Click a dot to rename it or mark it done. Click an empty spot on a row to add a milestone there."
+            : "Routines repeat daily, weekly, monthly or quarterly and reset each period. One-off tasks come from the pipeline or the team."
+        }
         actions={
           isReady &&
           (isProjects ? (
@@ -196,6 +202,7 @@ export function ItemListPage({
         </p>
       )}
       {!isReady && !loadError && <p className="muted">Loading…</p>}
+      {isReady && isProjects && hasAnyOfKind && <ProjectStats items={brandItems} checkinSettings={settings.checkin} />}
       {isReady && !hasAnyOfKind && (
         <div className="empty-state">
           <h3>{isProjects ? "No projects yet" : "No routines or tasks yet"}</h3>
@@ -211,7 +218,6 @@ export function ItemListPage({
           <div className="chips toolbar">
             <ViewSwitch
               views={isProjects ? projectViews : workPlanViews}
-              builtViews={isProjects ? projectBuiltViews : workPlanBuiltViews}
               currentView={currentView}
               onChange={(view) => setPref(`${prefsKey}View`, view)}
             />
@@ -224,6 +230,31 @@ export function ItemListPage({
               initiativeCodes={initiativeCodes}
             />
           </div>
+          {currentView === "timeline" && (
+            <ProjectTimeline
+              me={me}
+              projects={listed}
+              members={members}
+              settings={settings}
+              group={readTextPref(prefs, "pjGroup", "none")}
+              zoom={readTextPref(prefs, "pjZoom", "month")}
+              setPref={setPref}
+              onOpenItem={onOpenItem}
+              onSaved={showSavedItem}
+              showToast={showToast}
+            />
+          )}
+          {currentView === "score" && (
+            <ProjectScorecard
+              projects={listed}
+              members={members}
+              settings={settings}
+              rowDimension={readTextPref(prefs, "pjRows", "owner")}
+              columnDimension={readTextPref(prefs, "pjCols", "health")}
+              setPref={setPref}
+              onOpenItem={onOpenItem}
+            />
+          )}
           {currentView === "kanban" && (
             <KanbanView
               me={me}

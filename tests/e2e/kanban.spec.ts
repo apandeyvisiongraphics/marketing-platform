@@ -240,13 +240,11 @@ test.describe("Kanban columns (F9)", () => {
 });
 
 test.describe("Projects board (F10)", () => {
-  test("Projects opens on Kanban and Group by has no Cadence or Initiative", async ({ page, request }) => {
-    const headers = await headersFor(request, manu.userName);
-    const { prefs } = await (await request.get("/api/me/prefs", { headers })).json();
-    await request.put("/api/me/prefs", { headers, data: { prefs: { ...prefs, pjView: undefined } } });
+  test("the Projects Kanban's Group by has no Cadence or Initiative", async ({ page }) => {
     await page.goto("/");
     await page.getByLabel(labels.devUserPicker).selectOption({ label: manu.userName });
     await page.getByRole("link", { name: "Projects" }).click();
+    await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Kanban", exact: true }).click();
 
     await expect(page.getByRole("group", { name: "View" }).getByRole("button", { name: "Kanban", exact: true })).toHaveAttribute("aria-pressed", "true");
     const groupBy = page.getByLabel(labels.groupBy);

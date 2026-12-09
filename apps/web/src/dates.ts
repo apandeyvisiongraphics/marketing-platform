@@ -109,7 +109,7 @@ export function isCheckedInToday(item: Item): boolean {
 }
 
 // Gives the "YYYY-MM-DD" day that many days after a day (before it when negative).
-function addDays(day: string, days: number): string {
+export function addDays(day: string, days: number): string {
   const [year, month, date] = day.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, date + days)).toISOString().slice(0, 10);
 }
@@ -152,7 +152,7 @@ export function formatShortWeekday(day: string): string {
 }
 
 // Gives the Monday of the week a "YYYY-MM-DD" day is in (legacy monday, line 1201).
-function findMonday(day: string): string {
+export function findMonday(day: string): string {
   const [year, month, date] = day.split("-").map(Number);
   return addDays(day, -((new Date(Date.UTC(year, month - 1, date)).getUTCDay() + 6) % 7));
 }

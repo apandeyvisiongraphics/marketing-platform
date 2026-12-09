@@ -150,3 +150,6 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-09 | Which light puts a card in a Status light column. | Today's check-in light; a card with no check-in today goes to "No status yet". | Matches the totals on the Check-in page (slice 3) and keeps a stale light from looking current. Legacy used the stored `health` field. |
 | 2026-12-09 | Card update box textarea name. | Accessible name "Today's update". | Legacy has no label; a field needs a name for screen readers. |
 | 2026-12-09 | @ names in the Daily check-in grid pop-up reason. | Saved as mention ids, through the shared check-in entry builder. | Legacy recordCheckin turns names into ids on every path. |
+| 2026-12-09 | Projects default view. | Timeline. | Legacy P('pjView','timeline'). |
+| 2026-12-09 | Timeline move of a milestone that already has a date, by someone without `dates`. | Opens the request modal, as the drawer does. | SPEC F10/F19: dated-milestone moves go through F19 rules. Legacy patched it directly. |
+| 2026-12-09 | Keyboard use of timeline markers. | Enter opens the popover to type a date; no arrow-key moves. "+ Milestone" covers the empty-spot click. | Day-by-day arrow moves would save on every key; the popover gives the same result. |

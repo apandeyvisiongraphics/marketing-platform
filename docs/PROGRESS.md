@@ -29,8 +29,8 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 | 4-1 Prefs, filters, sort, brand | F29 | feat/prefs-filters | #20 | MERGED | Auto-merged on 2026-12-08: CI green, no sensitive files. |
 | 4-2 Routine log and Checklist | F8 | feat/routine-log | #21 | MERGED | |
 | 4-3 Kanban board and cards | F9, F10 | feat/kanban | #22 | MERGED | |
-| 4-4 Card and Kanban check-in | F7 | feat/card-checkin | | IN PROGRESS | |
-| 4-5 Timeline, Scorecard, stats | F10 | feat/timeline | | TODO | |
+| 4-4 Card and Kanban check-in | F7 | feat/card-checkin | #23 | MERGED | |
+| 4-5 Timeline, Scorecard, stats | F10 | feat/timeline | | IN PROGRESS | |
 | 4-6 Bulk edit | F30 | feat/bulk-edit | | TODO | |
 | 4-7 My work and weekly sheet | F24, F58 | feat/my-work | | TODO | |
 | 4-x Undo of non-status moves, routine ticks, bulk edits | F48 | | | BLOCKED | Spec names no field (see DECISIONS). |
