@@ -41,6 +41,6 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 |---|---|---|---|---|---|
 | 5-1 Requests core | F13, F58 pipeline badge, F49 request links | feat/pipeline-requests | #27 | MERGED | Merged by the person on 2026-12-09 after review of migration 016. |
 | 5-2 Convert to work | F14, F5 linked request | feat/convert-request | #29 | MERGED | Auto-merged on 2026-12-09: CI green, no sensitive files. |
-| 5-3 Pipeline Kanban | F13 Kanban | feat/pipeline-kanban | | IN PROGRESS | |
-| 5-4 Request files and links | F25 for requests | feat/request-files | | TODO | |
+| 5-3 Pipeline Kanban | F13 Kanban | feat/pipeline-kanban | #30 | MERGED | Auto-merged on 2026-12-09: CI green, no sensitive files. |
+| 5-4 Request files and links | F25 for requests | feat/request-files | | IN PROGRESS | |
 | 5-x Undo of request moves | F48 | | | BLOCKED | Spec names no field for requests (see DECISIONS). |
