@@ -18,7 +18,7 @@ type RecentReview = { item: Item; entry: HistoryFeedEntry };
 
 // Gives the colour bar class of a row from the item's health (legacy hcls, line 1326): closed work is blue,
 // blocked, late or overdue work red, at-risk amber, on-track green, and the rest grey.
-function findHealthClass(item: Item): string {
+export function findHealthClass(item: Item): string {
   if (item.status === "done") return "health-done";
   if (item.health === "blocked" || item.health === "late" || isOverdue(item)) return "health-late";
   if (item.health === "risk") return "health-risk";

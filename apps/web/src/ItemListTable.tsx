@@ -18,7 +18,7 @@ export function findNextMilestone(item: Item) {
 }
 
 // Gives the percent done from the milestones of a project, else the sub-tasks, else 100 when done (legacy progress, line 1319).
-function findProgress(item: Item): number | null {
+export function findProgress(item: Item): number | null {
   const parts = item.kind === "project" && item.milestones.length > 0 ? item.milestones : item.subtasks;
   if (parts.length > 0) return Math.round((parts.filter((part) => part.done).length / parts.length) * 100);
   return item.status === "done" ? 100 : null;
