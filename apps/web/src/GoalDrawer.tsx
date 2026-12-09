@@ -85,6 +85,8 @@ export function GoalDrawer({
   const saveQueue = useRef(Promise.resolve());
   const savesOnTheirWay = useRef(0);
   const refusedSinceRedraw = useRef(false);
+  // Counts history loads, so only the newest one's answer is shown.
+  const newestHistoryLoad = useRef(0);
 
   // Loads the goal's history when the drawer opens.
   useEffect(() => {
@@ -124,14 +126,19 @@ export function GoalDrawer({
   }, [savedFlash]);
 
   // Fetches the goals' history (GET /api/history?type=goals) and keeps this goal's lines, newest first as the server
-  // sends them. A failed load shows its error in the History section.
+  // sends them. A failed load shows its error in the History section. Only the newest load is used, so a slow older
+  // answer never replaces the history after a later save.
   function reloadHistory() {
+    const thisLoad = ++newestHistoryLoad.current;
     fetchHistorySince(userId, historyStart, "goals")
       .then((entries) => {
+        if (thisLoad !== newestHistoryLoad.current) return;
         setHistory(entries.filter((entry) => entry.ref.id === goalId));
         setHistoryError("");
       })
-      .catch((error: Error) => setHistoryError(error.message));
+      .catch((error: Error) => {
+        if (thisLoad === newestHistoryLoad.current) setHistoryError(error.message);
+      });
   }
 
   // Queues one field change behind the saves already on their way, so the server gets them in order.
