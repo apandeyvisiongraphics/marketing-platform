@@ -227,6 +227,20 @@ test.describe("Pipeline Kanban columns (F13)", () => {
   });
 });
 
+test.describe("Converted request cards (F13, F14)", () => {
+  test("a converted request's card in In work shows its work kind and status", async ({ page, request }) => {
+    // Legacy L:5207 writes "→ " + KIND[kind] + ": " + STATUS label; a new one-off task is "One-off task" and "Assigned".
+    const created = await createRequest(request, uniqueTitle("converted card"));
+    const converted = await request.post(`/api/requests/${created.id}/convert`, {
+      headers: await headersFor(request, asha.userName),
+      data: { kind: "task", goalId: "_adhoc", actType: "c_blog" },
+    });
+    expect(converted.status(), await converted.text()).toBe(200);
+    await openPipeline(page, asha.userName, created.title);
+    await expect(column(page, "In work").getByText("→ One-off task: Assigned", { exact: true })).toBeVisible();
+  });
+});
+
 test.describe("Pipeline Kanban moves (F13)", () => {
   test("ArrowRight moves a card from New to Reviewing and saves the stage", async ({ page, request }) => {
     const created = await createRequest(request, uniqueTitle("arrow"));
