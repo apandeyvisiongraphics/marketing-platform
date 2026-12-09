@@ -294,7 +294,7 @@ export function ItemListPage({
             <FilterBar
               filters={filters}
               onChange={setFilters}
-              isProjects={isProjects}
+              page={isProjects ? "projects" : "workPlan"}
               members={members}
               settings={settings}
               initiativeCodes={initiativeCodes}

@@ -3,21 +3,22 @@ import { cadenceLabels, healthLabels, adHocGoalLabel } from "./itemLabels";
 import { emptyFilters, hasActiveFilters, type ItemFilters } from "./itemFilters";
 import { listOptions } from "./options";
 
-// The legacy filter bar of the Work plan and Projects pages (legacy filterBar, lines 1523-1544, and the Initiative
-// select, line 2668): search, person, kind and cadence (Work plan only), work type, brand, goal, status light, the
-// Mine / Overdue / Show done chips and "Clear filters", which keeps Show done. The Initiative select shows on the
-// Work plan only when some item has an initiative code.
+// The legacy filter bar of the Work plan, Projects and Pipeline pages (legacy filterBar, lines 1523-1544, the Initiative
+// select, line 2668, and the Pipeline toolbar, line 2867): search, person, kind and cadence (Work plan only), work type,
+// brand, goal, status light, the Mine / Overdue / Show done chips and "Clear filters", which keeps Show done.
+// The Initiative select shows on the Work plan only when some item has an initiative code. The Pipeline has no work
+// type, status light or Overdue, and its Show done chip reads "Show old declined and converted".
 export function FilterBar({
   filters,
   onChange,
-  isProjects,
+  page,
   members,
   settings,
   initiativeCodes,
 }: {
   filters: ItemFilters;
   onChange: (filters: ItemFilters) => void;
-  isProjects: boolean;
+  page: "workPlan" | "projects" | "pipeline";
   members: Member[];
   settings: Settings;
   initiativeCodes: string[];
@@ -38,7 +39,7 @@ export function FilterBar({
 
   return (
     <div className="chips filter-bar">
-      {!isProjects && initiativeCodes.length > 0 && (
+      {page === "workPlan" && initiativeCodes.length > 0 && (
         <select aria-label="Initiative" value={filters.initiative} onChange={(event) => setFilter("initiative", event.target.value)}>
           <option value="">Every initiative</option>
           <option value="_none">Not linked yet</option>
@@ -61,14 +62,14 @@ export function FilterBar({
             </option>
           ))}
       </select>
-      {!isProjects && (
+      {page === "workPlan" && (
         <select aria-label="Kind" value={filters.kind} onChange={(event) => setFilter("kind", event.target.value)}>
           <option value="">Routines + one-off</option>
           <option value="routine">Routines only</option>
           <option value="task">One-off tasks only</option>
         </select>
       )}
-      {!isProjects && (
+      {page === "workPlan" && (
         <select aria-label="Cadence" value={filters.cadence} onChange={(event) => setFilter("cadence", event.target.value)}>
           <option value="">Any cadence</option>
           {Object.entries(cadenceLabels).map(([code, label]) => (
@@ -78,10 +79,12 @@ export function FilterBar({
           ))}
         </select>
       )}
-      <select aria-label="Work type" value={filters.workType} onChange={(event) => setFilter("workType", event.target.value)}>
-        <option value="">All work types</option>
-        {listOptions(settings.workTypes, filters.workType)}
-      </select>
+      {page !== "pipeline" && (
+        <select aria-label="Work type" value={filters.workType} onChange={(event) => setFilter("workType", event.target.value)}>
+          <option value="">All work types</option>
+          {listOptions(settings.workTypes, filters.workType)}
+        </select>
+      )}
       <select aria-label="Brand" value={filters.brand} onChange={(event) => setFilter("brand", event.target.value)}>
         <option value="">All brands</option>
         {listOptions(settings.brands, filters.brand)}
@@ -91,18 +94,20 @@ export function FilterBar({
         <option value="_none">No goal</option>
         <option value="_adhoc">{adHocGoalLabel}</option>
       </select>
-      <select aria-label="Check-in status" value={filters.health} onChange={(event) => setFilter("health", event.target.value)}>
-        <option value="">Any status light</option>
-        {Object.entries(healthLabels).map(([code, label]) => (
-          <option key={code} value={code}>
-            {label}
-          </option>
-        ))}
-        <option value="_none">No check-in yet</option>
-      </select>
+      {page !== "pipeline" && (
+        <select aria-label="Check-in status" value={filters.health} onChange={(event) => setFilter("health", event.target.value)}>
+          <option value="">Any status light</option>
+          {Object.entries(healthLabels).map(([code, label]) => (
+            <option key={code} value={code}>
+              {label}
+            </option>
+          ))}
+          <option value="_none">No check-in yet</option>
+        </select>
+      )}
       {renderChip("mine", "Mine")}
-      {renderChip("overdue", "Overdue")}
-      {renderChip("showDone", "Show done")}
+      {page !== "pipeline" && renderChip("overdue", "Overdue")}
+      {renderChip("showDone", page === "pipeline" ? "Show old declined and converted" : "Show done")}
       {hasActiveFilters(filters) && (
         <button type="button" className="link-button" onClick={() => onChange({ ...emptyFilters, showDone: filters.showDone })}>
           Clear filters
