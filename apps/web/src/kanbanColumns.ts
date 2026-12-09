@@ -1,6 +1,7 @@
-import type { Item, Member, Prefs, Settings } from "@platform/shared";
+import type { Goal, Item, Member, Prefs, Settings } from "@platform/shared";
 import { findDueBucket, findPeriodKey, isCheckedInToday, isOverdue } from "./dates";
-import { adHocGoalLabel, cadenceLabels, healthLabels, priorityLabels, statusLabels } from "./itemLabels";
+import { adHocGoalLabel, findPickableGoals } from "./goalOptions";
+import { cadenceLabels, healthLabels, priorityLabels, statusLabels } from "./itemLabels";
 import { findRoutineState } from "./routineLog";
 import { readTextPref } from "./usePrefs";
 
@@ -69,12 +70,19 @@ export function buildPersonColumns(members: Member[], noneLabel: string): Kanban
   return [{ key: "", label: noneLabel, folds: true }, ...members.map((member) => ({ key: String(member.id), label: member.name, folds: false }))];
 }
 
+// Builds the Goal columns (legacy goalCols, line 1564): a folded "No goal", Ad hoc, then one column per pickable goal.
+// Work linked to an archived or deleted goal has no column, so it lands in the first one.
+function buildGoalColumns(goals: Goal[]): KanbanColumn[] {
+  const goalColumns = findPickableGoals(goals).map((goal) => ({ key: String(goal.id), label: goal.title, folds: false }));
+  return [{ key: "", label: "No goal", folds: true }, { key: "_adhoc", label: adHocGoalLabel, folds: false }, ...goalColumns];
+}
+
 // Builds the columns of a grouping, in the legacy order (legacy lines 2679 and 2734, and prioCols, line 5025).
-function buildColumns(groupBy: string, members: Member[], settings: Settings, initiativeCodes: string[]): KanbanColumn[] {
+function buildColumns(groupBy: string, members: Member[], settings: Settings, goals: Goal[], initiativeCodes: string[]): KanbanColumn[] {
   if (groupBy === "owner") return buildPersonColumns(members, "No owner");
   if (groupBy === "type") return buildListColumns(settings.workTypes, "No work type");
   if (groupBy === "brand") return buildListColumns(settings.brands, "No brand");
-  if (groupBy === "goal") return [{ key: "", label: "No goal", folds: true }, { key: "_adhoc", label: adHocGoalLabel, folds: false }];
+  if (groupBy === "goal") return buildGoalColumns(goals);
   if (groupBy === "init") {
     return [{ key: "", label: "Not linked yet", folds: true }, ...initiativeCodes.map((code) => ({ key: code, label: code, folds: false }))];
   }
@@ -136,12 +144,20 @@ export function readColumnOrders(prefs: Prefs["prefs"], boardKey: string): Colum
 
 // Builds the board of a page: the saved grouping (Status when none is saved or it is not offered), its columns, and
 // the cards in each, sorted the legacy way and then by the saved order. A card whose column is missing goes into the first.
-export function buildKanbanBoard(items: Item[], isProjects: boolean, prefs: Prefs["prefs"], members: Member[], settings: Settings, initiativeCodes: string[]) {
+export function buildKanbanBoard(
+  items: Item[],
+  isProjects: boolean,
+  prefs: Prefs["prefs"],
+  members: Member[],
+  settings: Settings,
+  goals: Goal[],
+  initiativeCodes: string[],
+) {
   const boardName = isProjects ? "pj" : "wp";
   const savedGroupBy = readTextPref(prefs, `${boardName}By`, "status");
   const groupBy = findGroupings(isProjects).some((grouping) => grouping.value === savedGroupBy) ? savedGroupBy : "status";
   const boardKey = `${boardName}|${groupBy}`;
-  const columns = buildColumns(groupBy, members, settings, initiativeCodes);
+  const columns = buildColumns(groupBy, members, settings, goals, initiativeCodes);
   const orders = readColumnOrders(prefs, boardKey);
   const boardColumns: BoardColumn[] = columns.map((column) => ({ ...column, items: [] }));
   for (const item of [...items].sort(compareCards)) {

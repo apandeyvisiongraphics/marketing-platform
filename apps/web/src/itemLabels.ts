@@ -36,9 +36,6 @@ export const cadenceLabels: Record<NonNullable<Item["cadence"]>, string> = {
   quarterly: "Quarterly",
 };
 
-// The only goal until goals arrive in slice 6 (Q55), with the legacy name.
-export const adHocGoalLabel = "Ad hoc / business as usual";
-
 // Counts items the legacy way, "1 item" or "3 items" (legacy plural, line 1188).
 export function countItems(count: number): string {
   return `${count} ${count === 1 ? "item" : "items"}`;

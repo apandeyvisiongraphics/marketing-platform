@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { HistoryFeedEntry, Item, ItemDetail, Me, Member, Settings } from "@platform/shared";
-import { approveItem, fetchHistorySince, fetchItems, fetchMembers, fetchSettings, sendItemBack, updateItem } from "./api";
+import type { Goal, HistoryFeedEntry, Item, ItemDetail, Me, Member, Settings } from "@platform/shared";
+import { approveItem, fetchGoals, fetchHistorySince, fetchItems, fetchMembers, fetchSettings, sendItemBack, updateItem } from "./api";
 import { formatMoment } from "./dates";
 import { ItemDrawer } from "./ItemDrawer";
 import { findHealthClass } from "./itemLabels";
@@ -66,19 +66,22 @@ export function ReviewQueuePage({
   const [history, setHistory] = useState<HistoryFeedEntry[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [goals, setGoals] = useState<Goal[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [reloadCount, setReloadCount] = useState(0);
   const [toast, setToast] = useState<ToastMessage>(null);
   const newestLoad = useRef(0);
 
-  // Loads the team and the settings lists once, for names, tags and the drawer. A late answer for another user is ignored.
+  // Loads the team, the settings lists and the goals once, for names, tags and the drawer. A late answer for another
+  // user is ignored.
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetchMembers(userId), fetchSettings(userId)])
-      .then(([loadedMembers, loadedSettings]) => {
+    Promise.all([fetchMembers(userId), fetchSettings(userId), fetchGoals(userId)])
+      .then(([loadedMembers, loadedSettings, loadedGoals]) => {
         if (cancelled) return;
         setMembers(loadedMembers);
         setSettings(loadedSettings);
+        setGoals(loadedGoals);
       })
       .catch((error: Error) => {
         if (!cancelled) setLoadError(error.message);
@@ -178,7 +181,7 @@ export function ReviewQueuePage({
   const brandItems = (items ?? []).filter((item) => !brand || item.brand === brand);
   const waiting = brandItems.filter((item) => item.status === "review" && !item.archived).sort(compareReviewTimes);
   const recentReviews = findRecentReviews(history ?? [], brandItems);
-  const isReady = items !== null && history !== null && members !== null && settings !== null;
+  const isReady = items !== null && history !== null && members !== null && settings !== null && goals !== null;
   const nextStep = me.can.approve
     ? "Approve to close, or send back with a note (Revision required)."
     : "Operations (Priyanka) or Amit approves, or sends back with a note.";
@@ -258,6 +261,7 @@ export function ReviewQueuePage({
           me={me}
           members={members}
           settings={settings}
+          goals={goals}
           itemId={openItemId}
           stepItemIds={waiting.map((item) => item.id)}
           onOpenItem={onOpenItem}

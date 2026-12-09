@@ -47,6 +47,7 @@ export function GoalDrawer({
   me,
   members,
   settings,
+  goals,
   goalId,
   goal,
   items,
@@ -61,6 +62,7 @@ export function GoalDrawer({
   me: Me;
   members: Member[];
   settings: Settings;
+  goals: Goal[];
   goalId: number;
   goal: Goal | undefined;
   items: Item[];
@@ -260,9 +262,9 @@ export function GoalDrawer({
           me={me}
           members={members}
           settings={settings}
+          goals={goals}
           initialKind={newItemKind}
-          prefill={{}}
-          presetGoal={goal}
+          prefill={{ goalId: String(goal.id) }}
           onCreated={openCreatedItem}
           onClose={() => setNewItemKind(null)}
           showToast={showToast}

@@ -1,7 +1,8 @@
 import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
-import type { Item, ItemBulkUpdate, Member, Settings } from "@platform/shared";
+import type { Goal, Item, ItemBulkUpdate, Member, Settings } from "@platform/shared";
 import { findQuickDay, formatDay, quickDueChoices } from "./dates";
-import { adHocGoalLabel, countItems, priorityLabels, statusLabels } from "./itemLabels";
+import { findGoalName, goalOptions, readGoalId } from "./goalOptions";
+import { countItems, priorityLabels, statusLabels } from "./itemLabels";
 import { listOptions, memberOptions } from "./options";
 
 // The select value that means "leave this field as it is", and the one that means "clear it" (legacy "__" and "__x").
@@ -42,13 +43,13 @@ function buildChanges(fields: BulkFields): ItemBulkUpdate["changes"] {
   if (type !== undefined) changes.type = type;
   const brand = readChoice(fields.brand);
   if (brand !== undefined) changes.brand = brand;
-  if (fields.goalId !== noChange) changes.goalId = "_adhoc";
+  if (fields.goalId !== noChange) changes.goalId = readGoalId(fields.goalId)!;
   return changes;
 }
 
 // Writes the preview line, "Will change: Status → Approved & closed · Owner → Asha" or "Nothing will change yet."
 // (legacy bulkSum, line 2635). A removed value shows as "none".
-function describeChanges(changes: ItemBulkUpdate["changes"], members: Member[], settings: Settings): string {
+function describeChanges(changes: ItemBulkUpdate["changes"], members: Member[], settings: Settings, goals: Goal[]): string {
   const parts: string[] = [];
   if (changes.status) parts.push(`Status → ${statusLabels[changes.status]}`);
   if (changes.priority) parts.push(`Priority → ${priorityLabels[changes.priority]}`);
@@ -56,17 +57,18 @@ function describeChanges(changes: ItemBulkUpdate["changes"], members: Member[], 
   if (changes.due !== undefined) parts.push(`Due → ${changes.due ? formatDay(changes.due) : "none"}`);
   if (changes.type !== undefined) parts.push(`Work type → ${settings.workTypes.find((value) => value.id === changes.type)?.name ?? "none"}`);
   if (changes.brand !== undefined) parts.push(`Brand → ${settings.brands.find((value) => value.id === changes.brand)?.name ?? "none"}`);
-  if (changes.goalId) parts.push(`Goal → ${adHocGoalLabel}`);
+  if (changes.goalId) parts.push(`Goal → ${findGoalName(goals, changes.goalId)}`);
   return parts.length ? `Will change: ${parts.join(" · ")}` : "Nothing will change yet.";
 }
 
 // The legacy "Bulk edit <n items>" modal (F30, legacy ACT.bulk, lines 2622-2633). Every select starts on "No change".
-// Goal offers only "Ad hoc / business as usual" until goals arrive (Q55). Nothing picked gives "Pick at least one change.".
-// onApply answers whether the server took the changes; the modal stays open when it did not.
+// Goal offers Ad hoc and the goals but no "Remove goal", as every item needs one. Nothing picked gives "Pick at least one
+// change.". onApply answers whether the server took the changes; the modal stays open when it did not.
 export function BulkEditModal({
   selectedCount,
   members,
   settings,
+  goals,
   onApply,
   onClose,
   showToast,
@@ -74,6 +76,7 @@ export function BulkEditModal({
   selectedCount: number;
   members: Member[];
   settings: Settings;
+  goals: Goal[];
   onApply: (changes: ItemBulkUpdate["changes"]) => Promise<boolean>;
   onClose: () => void;
   showToast: (message: string) => void;
@@ -174,14 +177,14 @@ export function BulkEditModal({
           </label>
           <label className="field full">
             Goal
-            <select value={fields.goalId} onChange={(event) => setField("goalId", event.target.value)}>
+            <select aria-label="Goal" value={fields.goalId} onChange={(event) => setField("goalId", event.target.value)}>
               <option value={noChange}>No change</option>
-              <option value="_adhoc">{adHocGoalLabel}</option>
+              {goalOptions(goals, null)}
             </select>
           </label>
         </div>
         <p className="muted modal-text" aria-live="polite">
-          {describeChanges(changes, members, settings)}
+          {describeChanges(changes, members, settings, goals)}
         </p>
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onClose}>

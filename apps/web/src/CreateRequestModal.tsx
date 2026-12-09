@@ -1,7 +1,8 @@
 import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
-import type { Member, Request as PipelineRequest, RequestCreate, Settings } from "@platform/shared";
+import type { Goal, Member, Request as PipelineRequest, RequestCreate, Settings } from "@platform/shared";
 import { createRequest } from "./api";
-import { adHocGoalLabel, priorityLabels } from "./itemLabels";
+import { goalOptions, readGoalId } from "./goalOptions";
+import { priorityLabels } from "./itemLabels";
 import { listOptions, memberOptions, readCode } from "./options";
 import { storeMentionsAsIds } from "./RichTextField";
 
@@ -20,7 +21,7 @@ function buildRequest(form: FormData, members: Member[]): RequestCreate {
     neededBy: readField("neededBy"),
     priority: readField("priority") as PipelineRequest["priority"],
     assignee: assignee === null ? null : Number(assignee),
-    goalId: readField("goalId") === "_adhoc" ? "_adhoc" : null,
+    goalId: readGoalId(String(form.get("goalId") ?? "")),
     purpose: storeMentionsAsIds(String(form.get("purpose") ?? ""), members),
     details: storeMentionsAsIds(String(form.get("details") ?? ""), members),
   };
@@ -34,6 +35,7 @@ export function CreateRequestModal({
   userId,
   members,
   settings,
+  goals,
   onCreated,
   onClose,
   showToast,
@@ -41,6 +43,7 @@ export function CreateRequestModal({
   userId: number;
   members: Member[];
   settings: Settings;
+  goals: Goal[];
   onCreated: (request: PipelineRequest) => void;
   onClose: () => void;
   showToast: (message: string) => void;
@@ -126,9 +129,9 @@ export function CreateRequestModal({
           </label>
           <label className="field">
             Goal
-            <select name="goalId" defaultValue="">
+            <select name="goalId" aria-label="Goal" defaultValue="">
               <option value="">No goal</option>
-              <option value="_adhoc">{adHocGoalLabel}</option>
+              {goalOptions(goals, null)}
             </select>
           </label>
         </div>

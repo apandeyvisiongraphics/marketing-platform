@@ -1,5 +1,6 @@
-import type { Member, Settings } from "@platform/shared";
-import { cadenceLabels, healthLabels, adHocGoalLabel } from "./itemLabels";
+import type { Goal, Member, Settings } from "@platform/shared";
+import { goalOptions } from "./goalOptions";
+import { cadenceLabels, healthLabels } from "./itemLabels";
 import { emptyFilters, hasActiveFilters, type ItemFilters } from "./itemFilters";
 import { listOptions } from "./options";
 
@@ -14,6 +15,7 @@ export function FilterBar({
   page,
   members,
   settings,
+  goals,
   initiativeCodes,
 }: {
   filters: ItemFilters;
@@ -21,6 +23,7 @@ export function FilterBar({
   page: "workPlan" | "projects" | "pipeline";
   members: Member[];
   settings: Settings;
+  goals: Goal[];
   initiativeCodes: string[];
 }) {
   // Changes one filter and keeps the others.
@@ -92,7 +95,7 @@ export function FilterBar({
       <select aria-label="Goal" value={filters.goal} onChange={(event) => setFilter("goal", event.target.value)}>
         <option value="">All goals</option>
         <option value="_none">No goal</option>
-        <option value="_adhoc">{adHocGoalLabel}</option>
+        {goalOptions(goals, null)}
       </select>
       {page !== "pipeline" && (
         <select aria-label="Check-in status" value={filters.health} onChange={(event) => setFilter("health", event.target.value)}>

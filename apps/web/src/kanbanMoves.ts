@@ -1,6 +1,7 @@
 import type { Health, Item, ItemUpdate, Me, RoutineLogEntry } from "@platform/shared";
 import { submitItemForReview, updateItem } from "./api";
 import { findBucketDay, findDueBucket, findPeriodKey, formatDay } from "./dates";
+import { readGoalId } from "./goalOptions";
 import { findColumnKey, type KanbanColumn } from "./kanbanColumns";
 import { healthLabels, statusLabels } from "./itemLabels";
 import { findRoutineState } from "./routineLog";
@@ -22,7 +23,7 @@ export type KanbanMoveSetup = {
 // The toast after a member's close was sent for review (legacy submitReview, line 3707).
 const submittedMessage = "Submitted for review. Priyanka or Amit approves it.";
 
-// Every item needs a goal, so "No goal" takes no drops; the text is the server's refusal (AdHocGoalSchema).
+// Every item needs a goal, so "No goal" takes no drops; the text is the server's refusal of a missing goal.
 const goalRequiredMessage = "Pick a goal, or Ad hoc / business as usual.";
 
 // The name of each grouped field in the move toast (legacy moveField labels, lines 2690 and 2736).
@@ -45,7 +46,7 @@ function buildFieldChange(groupBy: string, columnKey: string): ItemUpdate {
   if (groupBy === "owner") return { owner: value === null ? null : Number(value) };
   if (groupBy === "type") return { type: value };
   if (groupBy === "brand") return { brand: value };
-  if (groupBy === "goal") return { goalId: "_adhoc" };
+  if (groupBy === "goal") return { goalId: readGoalId(columnKey)! };
   if (groupBy === "init") return { initId: value };
   if (groupBy === "cadence") return { cadence: columnKey as NonNullable<Item["cadence"]> };
   return { priority: columnKey as Item["priority"] };

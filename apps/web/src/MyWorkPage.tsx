@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import type { Item, Me, Member, Prefs, Settings } from "@platform/shared";
-import { downloadWeeklySheet, fetchItems, fetchMembers, fetchSettings, submitItemForReview, updateItem } from "./api";
+import type { Goal, Item, Me, Member, Prefs, Settings } from "@platform/shared";
+import { downloadWeeklySheet, fetchGoals, fetchItems, fetchMembers, fetchSettings, submitItemForReview, updateItem } from "./api";
 import { addDays, findIndiaDay } from "./dates";
 import { ItemDrawer } from "./ItemDrawer";
 import { cadenceLabels, statusLabels } from "./itemLabels";
@@ -57,20 +57,23 @@ export function MyWorkPage({
   const [items, setItems] = useState<Item[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [goals, setGoals] = useState<Goal[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [savingIds, setSavingIds] = useState<Set<number>>(new Set());
   const [toast, setToast] = useState<ToastMessage>(null);
   const newestLoad = useRef(0);
   const tickRoutine = useRoutineTick(me, setItems, newestLoad, showToast);
 
-  // Loads the team and the settings once, for names and the check-in time. A late answer for another user is ignored.
+  // Loads the team, the settings and the goals once, for names, goal titles and the check-in time. A late answer for
+  // another user is ignored.
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetchMembers(userId), fetchSettings(userId)])
-      .then(([loadedMembers, loadedSettings]) => {
+    Promise.all([fetchMembers(userId), fetchSettings(userId), fetchGoals(userId)])
+      .then(([loadedMembers, loadedSettings, loadedGoals]) => {
         if (cancelled) return;
         setMembers(loadedMembers);
         setSettings(loadedSettings);
+        setGoals(loadedGoals);
       })
       .catch((error: Error) => {
         if (!cancelled) setLoadError(error.message);
@@ -174,14 +177,14 @@ export function MyWorkPage({
   const chosenMember = members?.find((member) => member.id === chosenMemberId) ?? null;
   const title = chosenMemberId === null ? "Everyone's work" : chosenMemberId === myMemberId ? "My work" : `${chosenMember?.name ?? ""}'s work`;
   const isUnlinked = scope === "me" && myMemberId === null;
-  const isReady = items !== null && members !== null && settings !== null;
+  const isReady = items !== null && members !== null && settings !== null && goals !== null;
 
   // Tells whether an item is the chosen person's, as owner or helper; with everyone shown, every item is.
   const isChosenPersons = (item: Item) => chosenMemberId === null || item.owner === chosenMemberId || item.helpers.includes(chosenMemberId);
   const groups = groupByDue((items ?? []).filter((item) => isOpenWork(item) && isChosenPersons(item)));
 
   // Draws one due group with its count and rows; only Overdue shows when empty, with "Nothing overdue.".
-  function renderGroup(group: { name: string; items: Item[] }, loadedMembers: Member[], loadedSettings: Settings) {
+  function renderGroup(group: { name: string; items: Item[] }, loadedMembers: Member[], loadedSettings: Settings, loadedGoals: Goal[]) {
     return (
       <section key={group.name} className="panel" aria-label={group.name}>
         <h2 className="panel-heading">
@@ -194,6 +197,7 @@ export function MyWorkPage({
               key={item.id}
               item={item}
               members={loadedMembers}
+              goals={loadedGoals}
               checkinSettings={loadedSettings.checkin}
               showOwner={chosenMemberId === null}
               canApprove={me.can.approve}
@@ -207,7 +211,7 @@ export function MyWorkPage({
   }
 
   // Draws the due groups, the routines and the done work of the chosen person.
-  function renderBody(loadedItems: Item[], loadedMembers: Member[], loadedSettings: Settings) {
+  function renderBody(loadedItems: Item[], loadedMembers: Member[], loadedSettings: Settings, loadedGoals: Goal[]) {
     const routines = loadedItems
       .filter((item) => item.kind === "routine" && !item.archived && item.active && isChosenPersons(item))
       .sort((a, b) => cadenceOrder.indexOf(a.cadence!) - cadenceOrder.indexOf(b.cadence!));
@@ -216,7 +220,7 @@ export function MyWorkPage({
     return (
       <div className="two-columns">
         <div className="stack">
-          {groups.filter((group) => group.items.length > 0 || group.name === "Overdue").map((group) => renderGroup(group, loadedMembers, loadedSettings))}
+          {groups.filter((group) => group.items.length > 0 || group.name === "Overdue").map((group) => renderGroup(group, loadedMembers, loadedSettings, loadedGoals))}
         </div>
         <div className="stack">
           <MyWorkRoutines routines={routines} members={loadedMembers} me={me} showOwner={chosenMemberId === null} onTick={tickRoutine} />
@@ -257,7 +261,7 @@ export function MyWorkPage({
       )}
       {!isReady && !loadError && <p className="muted">Loading…</p>}
       {isUnlinked && <p className="banner">No team member is linked to this email.</p>}
-      {isReady && !isUnlinked && renderBody(items, members, settings)}
+      {isReady && !isUnlinked && renderBody(items, members, settings, goals)}
       {isReady && openItemId !== null && (
         <ItemDrawer
           key={openItemId}
@@ -265,6 +269,7 @@ export function MyWorkPage({
           me={me}
           members={members}
           settings={settings}
+          goals={goals}
           itemId={openItemId}
           stepItemIds={groups.flatMap((group) => group.items.map((item) => item.id))}
           onOpenItem={onOpenItem}

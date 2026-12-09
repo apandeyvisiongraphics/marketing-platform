@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { Item, Me, Member, Prefs, Request as PipelineRequest, Settings } from "@platform/shared";
-import { fetchAllItems, fetchMembers, fetchRequests, fetchSettings } from "./api";
+import type { Goal, Item, Me, Member, Prefs, Request as PipelineRequest, Settings } from "@platform/shared";
+import { fetchAllItems, fetchGoals, fetchMembers, fetchRequests, fetchSettings } from "./api";
 import { CreateRequestModal } from "./CreateRequestModal";
 import { FilterBar } from "./FilterBar";
 import { ItemDrawer } from "./ItemDrawer";
@@ -63,20 +63,22 @@ export function PipelinePage({
   const [items, setItems] = useState<Item[]>([]);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [goals, setGoals] = useState<Goal[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [creating, setCreating] = useState(false);
   const [toast, setToast] = useState<ToastMessage>(null);
   const [filters, setFilters] = useState<ItemFilters>(emptyFilters);
   const newestLoad = useRef(0);
 
-  // Loads the team and the settings lists once, for names and pickers. A late answer for another user is ignored.
+  // Loads the team, the settings lists and the goals once, for names and pickers. A late answer for another user is ignored.
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetchMembers(userId), fetchSettings(userId)])
-      .then(([loadedMembers, loadedSettings]) => {
+    Promise.all([fetchMembers(userId), fetchSettings(userId), fetchGoals(userId)])
+      .then(([loadedMembers, loadedSettings, loadedGoals]) => {
         if (cancelled) return;
         setMembers(loadedMembers);
         setSettings(loadedSettings);
+        setGoals(loadedGoals);
       })
       .catch((error: Error) => {
         if (!cancelled) setLoadError(error.message);
@@ -190,7 +192,7 @@ export function PipelinePage({
     setPref("plDir", "asc");
   }
 
-  const isReady = requests !== null && members !== null && settings !== null;
+  const isReady = requests !== null && members !== null && settings !== null && goals !== null;
   const brandRequests = (requests ?? []).filter((request) => !brand || request.brand === brand);
   const listed = isReady
     ? brandRequests.filter(
@@ -239,7 +241,7 @@ export function PipelinePage({
             <option value="">All request types</option>
             {listOptions(settings.requestTypes, filters.requestType)}
           </select>
-          <FilterBar filters={filters} onChange={setFilters} page="pipeline" members={members} settings={settings} initiativeCodes={[]} />
+          <FilterBar filters={filters} onChange={setFilters} page="pipeline" members={members} settings={settings} goals={goals} initiativeCodes={[]} />
         </div>
       )}
       {isReady && requests.length === 0 && (
@@ -259,6 +261,7 @@ export function PipelinePage({
           columns={board!.columns}
           members={members}
           settings={settings}
+          goals={goals}
           allItems={items}
           onOpenRequest={onOpenRequest}
           onSaved={showSavedRequest}
@@ -282,6 +285,7 @@ export function PipelinePage({
           userId={userId}
           members={members}
           settings={settings}
+          goals={goals}
           onCreated={openCreatedRequest}
           onClose={() => setCreating(false)}
           showToast={showToast}
@@ -295,6 +299,7 @@ export function PipelinePage({
           me={me}
           members={members}
           settings={settings}
+          goals={goals}
           requestId={openRequestId}
           stepRequestIds={stepRequests.map((request) => request.id)}
           onOpenRequest={onOpenRequest}
@@ -311,6 +316,7 @@ export function PipelinePage({
           me={me}
           members={members}
           settings={settings}
+          goals={goals}
           itemId={openItemId}
           stepItemIds={[]}
           onOpenItem={onOpenItem}

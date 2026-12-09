@@ -1,8 +1,8 @@
 import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
-import type { Member, Request as PipelineRequest, RequestConvert, RequestConvertResult, Settings } from "@platform/shared";
+import type { Goal, Member, Request as PipelineRequest, RequestConvert, RequestConvertResult, Settings } from "@platform/shared";
 import { convertRequest } from "./api";
 import { findIndiaDay } from "./dates";
-import { adHocGoalLabel } from "./itemLabels";
+import { goalOptions, readGoalId } from "./goalOptions";
 import { activityTypeOptions, listOptions, memberOptions, readCode } from "./options";
 
 // The request types that become a project by default; the others become a one-off task (legacy ACT.convert, line 2056).
@@ -44,7 +44,7 @@ function buildConversion(form: FormData, kind: RequestConvert["kind"]): RequestC
   const contentType = readField("contentType");
   return {
     kind,
-    goalId: "_adhoc",
+    goalId: readGoalId(String(form.get("goalId") ?? ""))!,
     actType: readField("actType")!,
     ...(owner !== null && { owner: Number(owner) }),
     ...(kind === "project" && templateId !== null && { templateId }),
@@ -64,6 +64,7 @@ export function ConvertRequestModal({
   request,
   members,
   settings,
+  goals,
   onConverted,
   onClose,
   showToast,
@@ -72,6 +73,7 @@ export function ConvertRequestModal({
   request: PipelineRequest;
   members: Member[];
   settings: Settings;
+  goals: Goal[];
   onConverted: (result: RequestConvertResult) => void;
   onClose: () => void;
   showToast: (message: string) => void;
@@ -129,9 +131,9 @@ export function ConvertRequestModal({
           </label>
           <label className="field">
             Goal
-            <select name="goalId" defaultValue={request.goalId === "_adhoc" ? "_adhoc" : ""}>
+            <select name="goalId" aria-label="Goal" defaultValue={request.goalId ?? ""}>
               <option value="">Choose a goal (required)</option>
-              <option value="_adhoc">{adHocGoalLabel}</option>
+              {goalOptions(goals, request.goalId)}
             </select>
           </label>
           {kind === "project" && (
