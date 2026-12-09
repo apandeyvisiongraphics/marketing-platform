@@ -34,13 +34,14 @@ function readAddress(): string {
   }
 }
 
-// Chooses the page for an address (F49): #<page> is that page; #item-… stays on the open page when it lists items,
-// otherwise it opens the Work plan; #request-… opens the Pipeline; anything else keeps the open page.
+// Chooses the page for an address (F49): #<page> is that page; #item-… stays on the open page when it lists items or is
+// the Pipeline (work made by "Convert to work" opens over it), otherwise it opens the Work plan; #request-… opens the
+// Pipeline; anything else keeps the open page.
 function choosePage(address: string, current: OpenPage): OpenPage {
   const page = findOpenPage(address);
   if (page) return page;
   if (address.startsWith("request-")) return pipelinePage;
-  if (!address.startsWith("item-") || itemListPageIds.includes(current.page.id)) return current;
+  if (!address.startsWith("item-") || itemListPageIds.includes(current.page.id) || current.page.id === "pipeline") return current;
   return workPlanPage;
 }
 
@@ -211,8 +212,10 @@ export function App() {
           me={me}
           brand={brand}
           openRequestId={openRequestId}
+          openItemId={openItemId}
           onOpenRequest={openRequest}
-          onCloseRequest={closeItem}
+          onOpenItem={openItem}
+          onCloseDrawer={closeItem}
           prefs={prefs}
           setPref={setPref}
         />

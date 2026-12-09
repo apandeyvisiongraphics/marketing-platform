@@ -52,6 +52,23 @@ function failNotificationInserts(database: DbWithTransactions): DbWithTransactio
   };
 }
 
+// Wraps the test database so writing a request's "delivered" history line inside a transaction fails,
+// the last step of moving a linked request to Delivered.
+function failDeliveredHistory(database: DbWithTransactions): DbWithTransactions {
+  return {
+    query: database.query,
+    connect: async () => {
+      const connection = await database.connect();
+      // Refuses the "delivered" history insert and passes every other statement on.
+      const query: Db["query"] = (sql, values) =>
+        sql.startsWith("INSERT INTO record_history") && values?.includes("delivered")
+          ? Promise.reject(new Error("History is down."))
+          : connection.query(sql, values);
+      return { query, release: connection.release };
+    },
+  };
+}
+
 // Adds a login and a team member with the same email and returns both ids.
 async function addPerson(name: string, role: string, active = true) {
   const email = `${name.toLowerCase()}@review.test`;
@@ -81,6 +98,29 @@ async function createSubmittedItem(body: object = { ...taskBody, owner: team.mem
   const response = await requestAs(team.member.user, "POST", `/api/items/${id}/submit-review`, { ask: "Check the figures" });
   expect(response.statusCode).toBe(200);
   return id;
+}
+
+// Adds a pipeline request, converts it into the member's own task and submits that for review as the member;
+// returns the request and item ids.
+async function createSubmittedRequestWork() {
+  const created = await requestAs(team.member.user, "POST", "/api/requests", { title: "Brochure for Acme", priority: "medium" });
+  const requestId: number = created.json().id;
+  const convertBody = { kind: "task", goalId: "_adhoc", actType: "c_case", owner: team.member.member };
+  const converted = await requestAs(team.member.user, "POST", `/api/requests/${requestId}/convert`, convertBody);
+  expect(converted.statusCode).toBe(200);
+  const itemId: number = converted.json().item.id;
+  expect((await requestAs(team.member.user, "POST", `/api/items/${itemId}/submit-review`, {})).statusCode).toBe(200);
+  return { requestId, itemId };
+}
+
+// Reads the "delivered" history lines of a request.
+async function readDeliveredHistory(requestId: number) {
+  const result = await client.query(
+    `SELECT "by", field, old_value, new_value FROM record_history
+     WHERE record_type = 'requests' AND record_id = $1 AND action = 'delivered'`,
+    [requestId],
+  );
+  return result.rows;
 }
 
 // Reads the item as the API returns it.
@@ -283,6 +323,53 @@ describe("POST /api/items/:id/approve", () => {
     expect(response.statusCode).toBe(500);
     expect(await readItem(id)).toMatchObject({ status: "review", approvedBy: null, reviewNote: "" });
     expect(await countHistory(id)).toBe(historyBefore);
+  });
+
+  // Approving work made from a pipeline request moves the request to Delivered in the same transaction (F5):
+  // completedAt set, completedOn today in India, and the history line "delivered" by the approver.
+  it("moves the linked request to Delivered", async () => {
+    const { requestId, itemId } = await createSubmittedRequestWork();
+    expect((await requestAs(team.ops.user, "POST", `/api/items/${itemId}/approve`, {})).statusCode).toBe(200);
+    const today = (await client.query("SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date::text AS day")).rows[0].day;
+    const request = (await requestAs(team.admin.user, "GET", `/api/requests/${requestId}`)).json();
+    expect(request).toMatchObject({ stage: "done", completedOn: today, updatedBy: team.ops.member });
+    expect(request.completedAt).not.toBeNull();
+    expect(request.history[0]).toMatchObject({ action: "delivered", by: team.ops.member, t: "Delivered: the linked work was approved" });
+    expect(await readDeliveredHistory(requestId)).toEqual([{ by: team.ops.member, field: "stage", old_value: "converted", new_value: "done" }]);
+  });
+
+  // A request that is already Delivered is left as it is: its dates stay and no history line is written.
+  it("leaves an already delivered request alone", async () => {
+    const { requestId, itemId } = await createSubmittedRequestWork();
+    await client.query(
+      "UPDATE requests SET stage = 'done', completed_on = '2026-12-01', completed_at = '2026-12-01T10:00:00Z' WHERE id = $1",
+      [requestId],
+    );
+    expect((await requestAs(team.ops.user, "POST", `/api/items/${itemId}/approve`, {})).statusCode).toBe(200);
+    const request = (await requestAs(team.admin.user, "GET", `/api/requests/${requestId}`)).json();
+    expect(request).toMatchObject({ stage: "done", completedOn: "2026-12-01", completedAt: "2026-12-01T10:00:00.000Z" });
+    expect(await readDeliveredHistory(requestId)).toEqual([]);
+  });
+
+  // Work without a request is approved as before and writes no request history.
+  it("changes no request when the work has none", async () => {
+    const id = await createSubmittedItem();
+    const response = await requestAs(team.ops.user, "POST", `/api/items/${id}/approve`, {});
+    expect(response.json()).toMatchObject({ status: "done", requestId: null });
+    const delivered = await client.query("SELECT count(*)::int AS total FROM record_history WHERE action = 'delivered' AND \"by\" = $1", [
+      team.ops.member,
+    ]);
+    expect(delivered.rows[0].total).toBe(0);
+  });
+
+  // The request moves in the approve's transaction: when its history line fails, the item and the request stay as they were.
+  it("saves neither the approve nor the request move when the request history fails", async () => {
+    const { requestId, itemId } = await createSubmittedRequestWork();
+    const response = await requestAs(team.ops.user, "POST", `/api/items/${itemId}/approve`, {}, failDeliveredHistory(db));
+    expect(response.statusCode).toBe(500);
+    expect((await readItem(itemId)).status).toBe("review");
+    const request = (await requestAs(team.admin.user, "GET", `/api/requests/${requestId}`)).json();
+    expect(request).toMatchObject({ stage: "converted", completedOn: null, completedAt: null });
   });
 });
 

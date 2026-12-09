@@ -855,6 +855,25 @@ export const RequestUpdateSchema = z
   .refine((body) => Object.keys(body).length > 0, "Send at least one field to change.");
 export type RequestUpdate = z.infer<typeof RequestUpdateSchema>;
 
+// The body of POST /api/requests/:id/convert (F14): the work to make from a request. Its title, brand and priority
+// come from the request. The goal must be chosen, and until goals exist (slice 6) the only goal is "_adhoc".
+// The activity type is required (F31). A project may name a template, which adds its milestones dated from the start.
+export const RequestConvertSchema = z.strictObject({
+  kind: z.enum(["project", "task"]),
+  owner: RecordIdSchema.optional(),
+  goalId: AdHocGoalSchema,
+  templateId: CodeSchema.optional(),
+  start: DaySchema.optional(),
+  due: DaySchema.optional(),
+  contentType: CodeSchema.optional(),
+  actType: ActivityTypeSchema,
+  qty: QuantitySchema.optional(),
+});
+export type RequestConvert = z.infer<typeof RequestConvertSchema>;
+
+// The answer of POST /api/requests/:id/convert: the new work and the request now linked to it.
+export type RequestConvertResult = { item: ItemDetail; request: Request };
+
 // A record a history line, comment or notification is about.
 const RecordRefSchema = z.object({
   type: z.enum(["items", "goals", "requests", "updates"]),

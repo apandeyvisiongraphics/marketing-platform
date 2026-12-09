@@ -14,6 +14,7 @@ import {
   type Actor,
   type ItemRefusal,
 } from "./items";
+import { deliverLinkedRequest } from "./requests";
 
 // The refusals of the review routes. "Already waiting for review." is the artifact's toast; the artifact
 // only shows the other buttons when they apply, so the other two messages are ours.
@@ -57,7 +58,7 @@ export async function submitItemForReview(
 
 // Approves and closes work waiting for review (F5, legacy approve and rvok): Done with when and by whom,
 // the optional note, a content piece moved to Approved; tells the owner and the person who submitted it.
-// The linked request moving to Delivered comes with the pipeline (slice 5).
+// The pipeline request the work came from moves to Delivered in the same transaction (F5, legacy afterDone).
 export async function approveItem(
   db: DbWithTransactions,
   id: number,
@@ -78,6 +79,7 @@ export async function approveItem(
     await writeHistory(transaction, id, actor.memberId, "approved", "reviewNote", before.reviewNote || null, note || null);
     const toldPeople = [before.owner, before.reviewBy].filter((memberId) => memberId !== null);
     await notify(transaction, toldPeople, actor.memberId, "review", id, withNote(`approved: ${before.title}`, note));
+    if (before.requestId !== null) await deliverLinkedRequest(transaction, before.requestId, actor.memberId);
     return (await findItemDetail(transaction, id)) as ItemDetail;
   });
 }

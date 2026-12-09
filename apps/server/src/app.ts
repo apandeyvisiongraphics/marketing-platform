@@ -22,6 +22,7 @@ import {
   MilestoneCreateSchema,
   MilestoneUpdateSchema,
   PrefsSchema,
+  RequestConvertSchema,
   RequestCreateSchema,
   RequestUpdateSchema,
   RoutineLogUpdateSchema,
@@ -62,6 +63,7 @@ import {
 import { resolveMe } from "./me";
 import { listMembers, updateMember } from "./members";
 import { readPrefs, savePrefs } from "./prefs";
+import { convertRequest } from "./request-convert";
 import {
   createRequest,
   deleteRequest,
@@ -724,6 +726,24 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
       }
       return sendItemResult(reply, await updateRequest(options.db, id, changes.data, toActor(request.me!)), 200);
+    },
+  );
+
+  // Converts a request into a project or one-off task linked back to it (F14), in one transaction. Needs `pipeline`;
+  // an owner other than the caller also needs `reassign`. A request already in work answers 409.
+  app.post<{ Params: { id: string } }>(
+    "/api/requests/:id/convert",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The request id must be a whole number." });
+      }
+      const body = RequestConvertSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await convertRequest(options.db, id, body.data, toActor(request.me!)), 200);
     },
   );
 

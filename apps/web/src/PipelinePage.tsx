@@ -3,6 +3,7 @@ import type { Me, Member, Prefs, Request as PipelineRequest, Settings } from "@p
 import { fetchMembers, fetchRequests, fetchSettings } from "./api";
 import { CreateRequestModal } from "./CreateRequestModal";
 import { FilterBar } from "./FilterBar";
+import { ItemDrawer } from "./ItemDrawer";
 import { emptyFilters, type ItemFilters } from "./itemFilters";
 import { listOptions } from "./options";
 import { PageHeader } from "./PageHeader";
@@ -20,21 +21,28 @@ const refreshMilliseconds = 15_000;
 // the Request type select and the filter bar (always shown, like legacy tb), and below them the List view sorted by the
 // `plSort` / `plDir` prefs, or the empty state when there are no requests at all, whatever the brand (legacy body, line 2870).
 // The Kanban comes in part 5-3, so only the List shows for now. Only requests of the top-bar brand show when one is
-// chosen; when the brand or the filters hide every request, the List says so. A row opens the request drawer, whose ‹ › follow the list order. The requests are fetched again every 15 seconds.
+// chosen; when the brand or the filters hide every request, the List says so. A row opens the request drawer, whose ‹ ›
+// follow the list order. Work made by "Convert to work" opens in the item drawer over this page, like legacy openDrawer;
+// a change there loads the requests again, since closing the work can deliver its request. The requests are fetched
+// again every 15 seconds.
 export function PipelinePage({
   me,
   brand,
   openRequestId,
+  openItemId,
   onOpenRequest,
-  onCloseRequest,
+  onOpenItem,
+  onCloseDrawer,
   prefs,
   setPref,
 }: {
   me: Me;
   brand: string;
   openRequestId: number | null;
+  openItemId: number | null;
   onOpenRequest: (requestId: number) => void;
-  onCloseRequest: () => void;
+  onOpenItem: (itemId: number) => void;
+  onCloseDrawer: () => void;
   prefs: Prefs["prefs"];
   setPref: (key: string, value: unknown) => void;
 }) {
@@ -109,7 +117,20 @@ export function PipelinePage({
   function removeDeletedRequest(deletedId: number) {
     newestLoad.current++;
     setRequests((current) => (current ?? []).filter((request) => request.id !== deletedId));
-    onCloseRequest();
+    onCloseDrawer();
+  }
+
+  // Fetches the requests again after the item drawer changed work, which may have delivered a linked request.
+  // A load already on its way was asked for before the change, so its answer is ignored.
+  function reloadRequests() {
+    const thisLoad = ++newestLoad.current;
+    fetchRequests(userId)
+      .then((loadedRequests) => {
+        if (thisLoad === newestLoad.current) setRequests(loadedRequests);
+      })
+      .catch((error: Error) => {
+        if (thisLoad === newestLoad.current) setLoadError(error.message);
+      });
   }
 
   // Closes the modal, shows the legacy toast and opens the new request in the drawer (legacy ACT['r-go'], line 2051).
@@ -120,9 +141,9 @@ export function PipelinePage({
     onOpenRequest(created.id);
   }
 
-  // Shows a message in the toast.
-  function showToast(message: string) {
-    setToast({ message });
+  // Shows a message in the toast, with Undo when the item drawer passes a way to take the change back.
+  function showToast(message: string, undo?: () => void) {
+    setToast({ message, undo });
   }
 
   // Sorts by a List column: ascending first, then flips the direction on each click of the same column (legacy ACT.sortby, line 2617).
@@ -214,9 +235,25 @@ export function PipelinePage({
           requestId={openRequestId}
           stepRequestIds={sortedListed.map((request) => request.id)}
           onOpenRequest={onOpenRequest}
-          onClose={onCloseRequest}
+          onClose={onCloseDrawer}
           onSaved={showSavedRequest}
           onDeleted={removeDeletedRequest}
+          showToast={showToast}
+        />
+      )}
+      {isReady && openItemId !== null && (
+        <ItemDrawer
+          key={openItemId}
+          userId={userId}
+          me={me}
+          members={members}
+          settings={settings}
+          itemId={openItemId}
+          stepItemIds={[]}
+          onOpenItem={onOpenItem}
+          onClose={onCloseDrawer}
+          onSaved={reloadRequests}
+          onDeleted={onCloseDrawer}
           showToast={showToast}
         />
       )}

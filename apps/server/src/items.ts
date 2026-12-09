@@ -13,6 +13,7 @@ import {
 import { runInTransaction, type Db, type DbWithTransactions } from "./db";
 import { readItemHistory } from "./item-history";
 import { addDays, addTemplateMilestones, findProjectTemplate, type ProjectTemplate } from "./project-templates";
+import { deliverLinkedRequest } from "./requests";
 
 // A refused item write: the HTTP status and the message the web app shows.
 export type ItemRefusal = { statusCode: 400 | 403 | 404 | 409; error: string };
@@ -233,9 +234,12 @@ export async function findItemIdByLegacyId(db: Db, legacyId: string): Promise<nu
   return result.rows.length > 0 ? Number(result.rows[0].id) : null;
 }
 
+// Where a new item comes from: entered by hand, or converted from a pipeline request with the description
+// built from it (F14).
+type ItemOrigin = { source: "manual" | "pipeline"; requestId: number | null; desc: string };
+
 // Creates an item (F2) with its "created" history line and, when the owner is someone else,
 // an "assigned" notification, all in one transaction. Work owned by someone else needs `reassign`.
-// A project made from a template gets the template's milestones (legacy create with tplMilestones).
 export async function createItem(
   db: DbWithTransactions,
   body: ItemCreate,
@@ -243,22 +247,31 @@ export async function createItem(
 ): Promise<ItemDetail | ItemRefusal> {
   const owner = body.owner ?? null;
   if (owner !== null && owner !== actor.memberId && !actor.can.reassign) return refusals.createForOthers;
-  if (body.templateId !== undefined && body.kind !== "project") {
-    return { statusCode: 400, error: "templateId: Only projects use a template." };
-  }
   return runInTransaction(db, async (transaction) => {
-    const unknownReference = await findUnknownReference(transaction, body);
-    if (unknownReference) return { statusCode: 400, error: unknownReference };
-    const template = body.templateId === undefined ? null : await findProjectTemplate(transaction, body.templateId);
-    if (body.templateId !== undefined && !template) {
-      return { statusCode: 400, error: "templateId: No project template has this code." };
-    }
-    const id = await insertItem(transaction, template ? withTemplateDefaults(body, template) : body, actor.memberId);
-    if (template) await addTemplateMilestones(transaction, id, template.code, body.start ?? null);
-    await writeHistory(transaction, id, actor.memberId, "created", null, null, null);
+    const id = await addItem(transaction, body, { source: "manual", requestId: null, desc: "" }, actor.memberId);
+    if (typeof id !== "number") return id;
     if (owner !== null) await notify(transaction, [owner], actor.memberId, "assigned", id, `assigned you: ${body.title}`);
     return (await findItemDetail(transaction, id)) as ItemDetail;
   });
+}
+
+// Adds a new item inside the caller's transaction with the rules of POST /api/items (F2): the people and codes
+// must be known, only a project uses a template, and a project made from a template gets its milestones and
+// defaults (legacy create with tplMilestones). Writes the "created" history line. Returns the new id or the 400 refusal.
+export async function addItem(db: Db, body: ItemCreate, origin: ItemOrigin, createdBy: number): Promise<number | ItemRefusal> {
+  if (body.templateId !== undefined && body.kind !== "project") {
+    return { statusCode: 400, error: "templateId: Only projects use a template." };
+  }
+  const unknownReference = await findUnknownReference(db, body);
+  if (unknownReference) return { statusCode: 400, error: unknownReference };
+  const template = body.templateId === undefined ? null : await findProjectTemplate(db, body.templateId);
+  if (body.templateId !== undefined && !template) {
+    return { statusCode: 400, error: "templateId: No project template has this code." };
+  }
+  const id = await insertItem(db, template ? withTemplateDefaults(body, template) : body, origin, createdBy);
+  if (template) await addTemplateMilestones(db, id, template.code, body.start ?? null);
+  await writeHistory(db, id, createdBy, "created", null, null, null);
+  return id;
 }
 
 // Fills what a template gives a new project when the form leaves it empty (legacy create): the template's
@@ -269,15 +282,16 @@ function withTemplateDefaults(body: ItemCreate, template: ProjectTemplate): Item
   return { ...body, type: body.type ?? template.workType, due: body.due ?? dueFromTemplate };
 }
 
-// Adds the item row. Every item made in slice 2a is Ad hoc (goals come in slice 6), starts Assigned
-// and entered by hand, and is ordered by its creation time in milliseconds, as in the artifact.
+// Adds the item row with its origin. Every item is Ad hoc until goals exist (slice 6), starts Assigned,
+// and is ordered by its creation time in milliseconds, as in the artifact. An empty description is not set.
 // A routine without a cadence is weekly, the artifact's default.
-async function insertItem(db: Db, body: ItemCreate, createdBy: number): Promise<number> {
+async function insertItem(db: Db, body: ItemCreate, origin: ItemOrigin, createdBy: number): Promise<number> {
   const result = await db.query(
     `INSERT INTO items (kind, title, owner_id, is_ad_hoc, work_type, brand, initiative, cadence, start_date,
-       due_date, content_type, publish_date, activity_type, quantity, priority, extra, sort_order, created_by, updated_by)
+       due_date, content_type, publish_date, activity_type, quantity, priority, extra, sort_order, created_by, updated_by,
+       source, request_id, description)
      VALUES ($1, $2, $3, true, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-       (extract(epoch FROM clock_timestamp()) * 1000)::bigint, $16, $16)
+       (extract(epoch FROM clock_timestamp()) * 1000)::bigint, $16, $16, $17, $18, $19)
      RETURNING id`,
     [
       body.kind,
@@ -296,6 +310,9 @@ async function insertItem(db: Db, body: ItemCreate, createdBy: number): Promise<
       body.priority ?? "medium",
       JSON.stringify({ ...(body.when && { when: body.when }), ...(body.templateId && { template: body.templateId }) }),
       createdBy,
+      origin.source,
+      origin.requestId,
+      origin.desc || null,
     ],
   );
   return Number(result.rows[0].id);
@@ -341,6 +358,7 @@ export async function updateItem(
 
 // Saves the changed fields of one item, its helpers and dependencies, and a history line per changed field.
 // Used by a single PATCH and by each item of a bulk edit, so both save and record a change the same way.
+// Work that becomes Done moves the pipeline request it came from to Delivered (F5, legacy afterDone from moveField).
 export async function saveItemChanges(
   db: Db,
   before: Item,
@@ -356,6 +374,9 @@ export async function saveItemChanges(
     const [oldValue, newValue] = await describeForHistory(db, field, before, wanted);
     const action = findHistoryAction(field, isUndo, undoesApproval && wanted.status === "review");
     await writeHistory(db, before.id, changedBy, action, field, oldValue, newValue);
+  }
+  if (changed.includes("status") && wanted.status === "done" && before.requestId !== null) {
+    await deliverLinkedRequest(db, before.requestId, changedBy);
   }
 }
 
