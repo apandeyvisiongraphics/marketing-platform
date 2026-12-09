@@ -35,6 +35,7 @@ The artifact is the reference. The new app must do everything it does, then we i
 - The server decides permissions. Never trust role checks in the browser.
 - Validate input on the server. Keep secrets in `.env`, never in code or in git.
 - Database changes are new numbered files in `apps/server/migrations`. Never edit an old migration and never change the database by hand.
+- Change files with the Edit and Write tools. Never edit files with `python3`, `node` or `sed -i` scripts: those ask for permission every time.
 - Local login is the dev user switcher (`DEV_AUTH=true`). Real Microsoft Entra login comes later and replaces `requireUser` in `auth.ts`.
 
 ## Commands
