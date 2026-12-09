@@ -212,6 +212,9 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-09 | A quarter move that fails partway. | The browser sends the old list back (best effort), then reloads settings and shows the server message. | Brief decision 6 wants the move refused as a whole; the spec has no all-in-one route. |
 | 2026-12-09 | Goal progress with a top-bar brand chosen. | Counts only linked work of that brand, as legacy withBrand narrows the items (L:3916). | Copy legacy. |
 | 2026-12-09 | Goal drawer history. | GET /api/history?type=goals (SPEC:543 names type=); the drawer shows the entries of that goal. | The Goal type has no history field; the spec's history route is the only named source. |
+| 2026-12-09 | Goal history texts. | Legacy texts where legacy wrote one ("Created", "Details edited", "Goal metric now <v>", archive and DEMO texts); "Label: old → new" otherwise; new lines "Re-ordered" and "Linked KPIs: …"; empty brand "—". | Copy legacy; the new lines follow the items' history style. |
+| 2026-12-09 | Toast after deleting a goal. | "Moved to trash: <title>", no Undo. | Same as requests; restoring from the trash is slice 8. |
+| 2026-12-09 | Goal drawer lists with a top-bar brand chosen. | Progress, linked work and "Link existing work…" use that brand's items. | Same as the card progress decision (legacy withBrand). |
 | 2026-12-09 | Strategy field in the goal drawer. | Not shown until the Plan (slice 10). | Strategies have no table yet; stratId is a plain code (Q49) with nothing to pick from. |
 | 2026-12-09 | Discussion and "Check coverage" in the goal drawer. | Not built in slice 6. | Comments are slice 7; AI features are a later wave. |
 | 2026-12-09 | Moving the first quarter left or the last right. | Does nothing and shows no toast. | Legacy toasted "moved" with nothing moved; that is a small bug. |
