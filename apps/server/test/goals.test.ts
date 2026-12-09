@@ -414,3 +414,89 @@ describe("GET /api/legacy/goals/:legacyId", () => {
     expect(deleted.statusCode).toBe(404);
   });
 });
+
+describe("GET /api/history?type=goals", () => {
+  // A moment before every line the test writes.
+  const since = () => new Date(Date.now() - 60 * 60 * 1000).toISOString();
+
+  // Every goal field change reads as in the drawer's history, newest first, with the goal as `ref` (F16).
+  it("lists goal lines with their text and goal", async () => {
+    const created = await createGoalAs(team.ops.user);
+    const kpiId = await addKpi("Booth leads");
+    const changes = [
+      { title: "Trade show leads" },
+      { quarter: "2091-Q2" },
+      { owner: team.ops.member },
+      { gstatus: "on" },
+      { brand: "vg" },
+      { stratId: "s1" },
+      { desc: "Leads from the stand" },
+      { metric: { name: "Qualified leads" } },
+      { metric: { unit: "%" } },
+      { metric: { dir: "down" } },
+      { metric: { base: 10 } },
+      { metric: { target: 120 } },
+      { metric: { current: 45.5 } },
+      { kpiIds: [kpiId] },
+      { order: 5 },
+      { archived: true },
+    ];
+    for (const change of changes) {
+      expect((await requestAs(team.ops.user, "PATCH", `/api/goals/${created.id}`, change)).statusCode).toBe(200);
+    }
+    expect((await requestAs(team.admin.user, "PATCH", `/api/goals/${created.id}`, { demo: true })).statusCode).toBe(200);
+    const response = await requestAs(team.member.user, "GET", `/api/history?since=${since()}&type=goals`);
+    expect(response.statusCode).toBe(200);
+    const lines = response.json().filter((entry: { ref: { id: number } }) => entry.ref.id === created.id);
+    expect(lines[0]).toMatchObject({ ref: { type: "goals", id: created.id }, by: team.admin.member, action: "updated", field: "demo" });
+    expect(lines.map((entry: { t: string }) => entry.t)).toEqual([
+      "Marked as DEMO / placeholder",
+      "Archived",
+      "Re-ordered",
+      "Linked KPIs: None → Booth leads",
+      "Goal metric now 45.5",
+      "Target: — → 120",
+      "Starting value: — → 10",
+      "Better when: Higher → Lower",
+      "Unit: Count → Percent",
+      "Metric: — → Qualified leads",
+      "Details edited",
+      "Strategy: — → s1",
+      "Brand: — → Vision Graphics",
+      "Status: Not started → On track",
+      "Owner: No owner → Goalops",
+      "Quarter: Q1 2091 → Q2 2091",
+      "Title: Grow trade show leads → Trade show leads",
+      "Created",
+    ]);
+  });
+
+  // memberId keeps only that member's lines; a deleted goal's lines are left out; without `type` or with
+  // `type=items` the answer is the items' history, as before.
+  it("filters by member, leaves out deleted goals and keeps items as the default", async () => {
+    const kept = await createGoalAs(team.ops.user);
+    await requestAs(team.admin.user, "PATCH", `/api/goals/${kept.id}`, { gstatus: "done" });
+    const deleted = await createGoalAs(team.admin.user);
+    await requestAs(team.admin.user, "DELETE", `/api/goals/${deleted.id}`);
+    const byAdmin = await requestAs(team.member.user, "GET", `/api/history?since=${since()}&type=goals&memberId=${team.admin.member}`);
+    const adminLines = byAdmin.json().filter((entry: { ref: { id: number } }) => [kept.id, deleted.id].includes(entry.ref.id));
+    expect(adminLines).toMatchObject([{ ref: { type: "goals", id: kept.id }, by: team.admin.member, t: "Status: Not started → Achieved" }]);
+    for (const url of [`/api/history?since=${since()}`, `/api/history?since=${since()}&type=items`]) {
+      const response = await requestAs(team.member.user, "GET", url);
+      expect(response.statusCode).toBe(200);
+      expect(response.json().filter((entry: { ref: { type: string } }) => entry.ref.type !== "items")).toEqual([]);
+    }
+  });
+
+  // Record types without a history feed are refused, and nobody signed in gets 401.
+  it("refuses a bad type with 400 and a signed-out caller with 401", async () => {
+    for (const type of ["requests", "updates", "goal"]) {
+      expect((await requestAs(team.member.user, "GET", `/api/history?since=${since()}&type=${type}`)).statusCode).toBe(400);
+    }
+    const signedOut = await buildApp({ db, devAuth: true, storage: testStorage }).inject({
+      method: "GET",
+      url: `/api/history?since=${since()}&type=goals`,
+    });
+    expect(signedOut.statusCode).toBe(401);
+  });
+});
