@@ -207,7 +207,13 @@ export function RequestDrawer({
         )}
         {request && renderRequest(request)}
       </aside>
-      {request && deleteConfirmOpen && <DeleteConfirmModal onDelete={() => moveToTrash(request)} onCancel={() => setDeleteConfirmOpen(false)} />}
+      {request && deleteConfirmOpen && (
+        <DeleteConfirmModal
+          text="It goes to the trash for 30 days. You can restore it from Settings → Data & backups."
+          onDelete={() => moveToTrash(request)}
+          onCancel={() => setDeleteConfirmOpen(false)}
+        />
+      )}
     </>
   );
 

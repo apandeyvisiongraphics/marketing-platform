@@ -468,7 +468,9 @@ export function ItemDrawer({
       {item?.dueReq && dateModal?.kind === "decline" && (
         <DeclineDateModal item={item} requesterName={findName(item.dueReq.by, "the requester")} onDecline={declineNewDate} onCancel={closeDateModal} />
       )}
-      {item && deleteConfirmOpen && <DeleteConfirmModal onDelete={() => moveToTrash(item)} onCancel={() => setDeleteConfirmOpen(false)} />}
+      {item && deleteConfirmOpen && (
+        <DeleteConfirmModal text="It goes to the trash for 30 days." onDelete={() => moveToTrash(item)} onCancel={() => setDeleteConfirmOpen(false)} />
+      )}
     </>
   );
 
