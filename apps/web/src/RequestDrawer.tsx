@@ -12,8 +12,9 @@ import { renderRichText, RichTextField } from "./RichTextField";
 
 // The legacy request drawer (F13, legacy requestForm, lines 1976-1990, with the shared header, line 1781): every field
 // saves when it changes, with "Saves as you go" / "✓ Saved"; the Stage buttons, where "In work" opens "Convert to work"
-// while no work is linked (decision 7); the "In work as …" banner or the "Convert to work…" button; the request fields; purpose and details with @ mentions; the read-only creative brief; history; ‹ › through
-// the requests on the list; and the ⋯ menu with Copy link and Delete. Everyone may edit the fields; the server decides
+// while no work is linked (decision 7); the "In work as …" banner or the "Convert to work…" button; the request fields;
+// purpose and details with @ mentions; the read-only creative brief; history; ‹ › through the requests on the list;
+// and the ⋯ menu with Copy link and Delete. Everyone may edit the fields; the server decides
 // and its refusals show as toasts, after which the fields show the saved values again.
 export function RequestDrawer({
   userId,
