@@ -899,7 +899,7 @@ const MetricDirectionSchema = z.enum(["up", "down"]);
 
 // A goal's measure (F16): name, unit, better when, starting value, target and current. A goal without a saved unit
 // or direction answers "#" and "up", the artifact's defaults. Not set is null.
-export const GoalMetricSchema = z.object({
+const GoalMetricSchema = z.object({
   name: z.string().nullable(),
   unit: MetricUnitSchema,
   dir: MetricDirectionSchema,

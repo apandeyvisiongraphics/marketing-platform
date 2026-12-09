@@ -660,8 +660,8 @@ async function updateItemRow(
     assignments.push(`${column} = $${values.length}`);
   }
   if (changed.includes("goalId")) {
-    values.push(wanted.goalId === "_adhoc" ? null : wanted.goalId);
-    assignments.push(`is_ad_hoc = ${wanted.goalId === "_adhoc"}`, `goal_id = $${values.length}`);
+    values.push(wanted.goalId === "_adhoc", wanted.goalId === "_adhoc" ? null : wanted.goalId);
+    assignments.push(`is_ad_hoc = $${values.length - 1}`, `goal_id = $${values.length}`);
   }
   const extra = Object.fromEntries(changed.filter((field) => extraFields.includes(field)).map((field) => [field, wanted[field]]));
   if (Object.keys(extra).length > 0) {
