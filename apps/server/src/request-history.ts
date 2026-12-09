@@ -53,6 +53,8 @@ function describeRequestHistoryRow(row: Record<string, unknown>, names: Names): 
   if (row.legacy_text !== null) return String(row.legacy_text);
   if (row.action === "created") return "Request added";
   if (row.action === "deleted") return "Moved to trash";
+  if (row.action === "converted") return "Converted to work";
+  if (row.action === "delivered") return "Delivered: the linked work was approved";
   const field = String(row.field);
   if (field === "demo") return row.new_value ? "Marked as DEMO / placeholder" : "DEMO label removed";
   const label = fieldLabels[field] ?? field;

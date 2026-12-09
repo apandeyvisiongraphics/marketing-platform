@@ -12,6 +12,7 @@ import {
   areActiveMembers,
   attachmentJson,
   findMentionedMemberIds,
+  indiaTodaySql,
   isListCode,
   refusals as itemRefusals,
   toAttachment,
@@ -85,7 +86,7 @@ export async function findRequestDetail(db: Db, id: number): Promise<RequestDeta
 }
 
 // Reads one request that is not deleted, or null.
-async function findRequest(db: Db, id: number): Promise<Request | null> {
+export async function findRequest(db: Db, id: number): Promise<Request | null> {
   const result = await db.query(`SELECT ${requestColumns} FROM requests WHERE id = $1 AND deleted_at IS NULL`, [id]);
   return result.rows.length > 0 ? toRequest(result.rows[0]) : null;
 }
@@ -184,9 +185,23 @@ export async function deleteRequest(db: DbWithTransactions, id: number, actor: A
   });
 }
 
+// Moves the request a piece of work came from to Delivered when the work is approved (F5, legacy afterDone), as a
+// system action inside the approve transaction: only a request that is not deleted and not Delivered yet. completedAt
+// is set when empty (decision 3), completedOn is today (India), and the history line "delivered" names the approver.
+export async function deliverLinkedRequest(db: Db, requestId: number, approvedBy: number) {
+  const request = await lockRequestById(db, requestId);
+  if (!request || request.stage === "done") return;
+  await db.query(
+    `UPDATE requests SET stage = 'done', completed_at = COALESCE(completed_at, now()), completed_on = ${indiaTodaySql},
+       updated_at = now(), updated_by = $2 WHERE id = $1`,
+    [requestId, approvedBy],
+  );
+  await writeRequestHistory(db, requestId, approvedBy, "delivered", "stage", request.stage, "done");
+}
+
 // Reads one request that is not deleted and locks its row until the transaction ends,
 // so two people saving at once cannot overwrite each other's checks.
-async function lockRequestById(db: Db, id: number): Promise<Request | null> {
+export async function lockRequestById(db: Db, id: number): Promise<Request | null> {
   const result = await db.query(`SELECT ${requestColumns} FROM requests WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
   return result.rows.length > 0 ? toRequest(result.rows[0]) : null;
 }
@@ -272,11 +287,12 @@ async function notifyAboutRequestChanges(
 }
 
 // Records one line of a request's history: who, what action, and for a change the field, old and new value.
-async function writeRequestHistory(
+// "converted" is the convert to work (F14), "delivered" the move to Delivered when its work is approved (F5).
+export async function writeRequestHistory(
   db: Db,
   requestId: number,
   by: number,
-  action: "created" | "updated" | "deleted",
+  action: "created" | "updated" | "deleted" | "converted" | "delivered",
   field: string | null,
   oldValue: unknown,
   newValue: unknown,
