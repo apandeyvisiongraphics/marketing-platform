@@ -1,5 +1,8 @@
 import type { Item } from "@platform/shared";
 
+// A routine cadence: daily, weekly, monthly or quarterly.
+type Cadence = NonNullable<Item["cadence"]>;
+
 // The team day is the calendar day in India (spec section 1).
 const indiaDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
 
@@ -146,4 +149,50 @@ export function formatDayMonth(day: string): string {
 export function formatShortWeekday(day: string): string {
   const [year, month, date] = day.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, date)).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" }).slice(0, 2);
+}
+
+// Gives the Monday of the week a "YYYY-MM-DD" day is in (legacy monday, line 1201).
+function findMonday(day: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return addDays(day, -((new Date(Date.UTC(year, month - 1, date)).getUTCDay() + 6) % 7));
+}
+
+// Gives the period key a day falls in for a cadence, today in India when no day is given (legacy pkey, line 1221):
+// "W<Monday>" weekly, "YYYY-MM" monthly, "YYYY-Qn" quarterly, the day itself daily.
+export function findPeriodKey(cadence: Cadence, day = findIndiaDay()): string {
+  if (cadence === "weekly") return `W${findMonday(day)}`;
+  if (cadence === "monthly") return day.slice(0, 7);
+  if (cadence === "quarterly") return `${day.slice(0, 4)}-Q${Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1}`;
+  return day;
+}
+
+// Shows a period like legacy pLabel (line 1222). Long: "Week of Dec 7", "December 2026", "Q4 2026", "Tuesday, Dec 8".
+// Short, for box heads and toasts: "Dec 7", "Dec 26", "Q4 2026", "Tu 8".
+export function formatPeriod(cadence: Cadence, periodKey: string, isShort = false): string {
+  if (cadence === "weekly") return (isShort ? "" : "Week of ") + formatDay(periodKey.slice(1));
+  if (cadence === "monthly") {
+    const [year, month] = periodKey.split("-").map(Number);
+    const options: Intl.DateTimeFormatOptions = isShort ? { month: "short", year: "2-digit" } : { month: "long", year: "numeric" };
+    return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString("en-US", { timeZone: "UTC", ...options });
+  }
+  if (cadence === "quarterly") return `Q${periodKey.slice(6)} ${periodKey.slice(0, 4)}`;
+  return isShort ? `${formatShortWeekday(periodKey)} ${Number(periodKey.slice(8))}` : formatLongDay(periodKey);
+}
+
+// How many periods the checklist and the drawer strip show per cadence (legacy matrixView, line 2701).
+const periodCounts: Record<Cadence, number> = { daily: 10, weekly: 8, monthly: 6, quarterly: 4 };
+
+// Lists the last periods of a cadence up to the current one, oldest first (legacy periods, line 1228):
+// 10 work days, 8 weeks, 6 months or 4 quarters.
+export function findLastPeriods(cadence: Cadence, workDays: number[]): string[] {
+  if (cadence === "daily") return findWorkDays(periodCounts.daily, workDays);
+  const today = findIndiaDay();
+  const [year, month] = today.split("-").map(Number);
+  const periods: string[] = [];
+  for (let back = periodCounts[cadence] - 1; back >= 0; back--) {
+    if (cadence === "weekly") periods.push(`W${addDays(findMonday(today), -7 * back)}`);
+    else if (cadence === "monthly") periods.push(new Date(Date.UTC(year, month - 1 - back, 1)).toISOString().slice(0, 7));
+    else periods.push(findPeriodKey("quarterly", new Date(Date.UTC(year, month - 1 - 3 * back, 1)).toISOString().slice(0, 10)));
+  }
+  return periods;
 }

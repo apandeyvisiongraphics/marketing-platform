@@ -94,8 +94,8 @@ const checkinColumns = `(SELECT json_build_object('date', date::text, 'h', healt
    SELECT COALESCE(max(streak), 0) FROM streak_days) AS streak`;
 
 // The items columns that make up an Item. Dates are read as "YYYY-MM-DD" text, helpers from item_helpers,
-// dependsOn from item_dependencies (only items that are not deleted), and attachment_count counts the links
-// and files that are not removed.
+// dependsOn from item_dependencies (only items that are not deleted), attachment_count counts the links
+// and files that are not removed, comment_count counts the comments, and routine_log is read for routines only.
 const itemColumns = `id, kind, title, status, health, priority, owner_id,
   ARRAY(SELECT member_id FROM item_helpers WHERE item_id = items.id ORDER BY member_id) AS helpers,
   work_type, brand, goal_id, is_ad_hoc, initiative, cadence, extra->>'when' AS "when", active,
@@ -110,6 +110,10 @@ const itemColumns = `id, kind, title, status, health, priority, owner_id,
     WHERE item_id = items.id ORDER BY depends_on_id) AS depends_on,
   (SELECT count(*)::int FROM attachments
    WHERE record_type = 'items' AND record_id = items.id AND NOT deleted) AS attachment_count,
+  (SELECT count(*)::int FROM comments WHERE record_type = 'items' AND record_id = items.id) AS comment_count,
+  CASE WHEN kind = 'routine' THEN (SELECT COALESCE(json_agg(json_build_object('periodKey', period_key, 's', state,
+     'by', "by", 'at', at) ORDER BY period_key), '[]')
+   FROM routine_log WHERE item_id = items.id) ELSE '[]' END AS routine_log,
   created_at, created_by, updated_at, updated_by,
   (SELECT json_build_object('field', field, 'label', label, 'from', from_date::text, 'to', to_date::text,
      'reason', reason, 'by', "by", 'at', at)
@@ -653,7 +657,7 @@ async function listItemTitles(db: Db, ids: number[]): Promise<{ id: number; titl
 
 // The actions an item's history line can record. The review and date actions are slice 2b's,
 // the sub-task, milestone and template actions slice 2c's, the attachment and escalation actions slice 2d's,
-// the duplicate, trash and undo actions slice 2e's, the check-in action slice 3's.
+// the duplicate, trash and undo actions slice 2e's, the check-in action slice 3's, the routine tick slice 4's.
 type HistoryAction =
   | "created"
   | "updated"
@@ -681,7 +685,8 @@ type HistoryAction =
   | "restored"
   | "undone"
   | "approval_undone"
-  | "checkin";
+  | "checkin"
+  | "routine_tick";
 
 // Records one line of an item's history: who (null for a server job), what action, and for a change
 // the field, old and new value.
@@ -818,7 +823,9 @@ function toItem(row: Record<string, unknown>): Item {
     dueHist: (row.due_history as { at: string }[]).map(withIsoTime),
     subtasks: (row.subtasks as { doneAt: string | null }[]).map(withIsoDoneAt),
     milestones: (row.milestones as { doneAt: string | null }[]).map(withIsoDoneAt),
+    log: (row.routine_log as { at: string }[]).map(withIsoTime),
     attachmentCount: row.attachment_count,
+    commentCount: row.comment_count,
     lastCheck: row.last_check === null ? null : withIsoTime(row.last_check as { at: string }),
     streak: row.streak,
     archived: row.archived,

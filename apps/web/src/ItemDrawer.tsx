@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react";
-import type { CheckinCreate, DateChange, Item, ItemDetail, ItemUpdate, Me, Member, Milestone, Settings } from "@platform/shared";
+import type { CheckinCreate, DateChange, Item, ItemDetail, ItemUpdate, Me, Member, Milestone, RoutineLogEntry, Settings } from "@platform/shared";
 import {
   addLink,
   addMilestones,
@@ -13,6 +13,7 @@ import {
   duplicateItem,
   fetchItem,
   reorderSubtasks,
+  saveRoutineLog,
   sendItemBack,
   submitItemForReview,
   restoreDeletedItem,
@@ -36,6 +37,8 @@ import { adHocGoalLabel, cadenceLabels, contentStageLabels, kindLabels, priority
 import { MilestonesSection } from "./MilestonesSection";
 import { activityTypeOptions, listOptions, memberOptions, readCode } from "./options";
 import { ReviewSection } from "./ReviewSection";
+import { RoutineSection } from "./RoutineSection";
+import { describeRoutineTick } from "./routineLog";
 import { RichTextField } from "./RichTextField";
 import { SubtasksSection } from "./SubtasksSection";
 import { WaitingOnSection } from "./WaitingOnSection";
@@ -263,6 +266,12 @@ export function ItemDrawer({
       await write();
       return fetchItem(userId, itemId);
     });
+  }
+
+  // Sets a routine's state for a period through the log route, then reloads the item for its log and history line.
+  // The toast has no Undo (decision 4).
+  async function tickRoutine(item: Item, periodKey: string, state: RoutineLogEntry["s"]) {
+    if (await saveChild(() => saveRoutineLog(userId, itemId, periodKey, state))) showToast(describeRoutineTick(item, periodKey, state));
   }
 
   // Removes a sub-task and offers Undo in the toast, which restores it (legacy subdel, line 1852).
@@ -618,6 +627,9 @@ export function ItemDrawer({
             <p className="banner info">
               View only. This is {findName(item.owner, "unassigned work")}'s work. You can comment below.{askApprovers}
             </p>
+          )}
+          {isRoutine && (
+            <RoutineSection item={item} workDays={settings.checkin.days} canEdit={canEdit} onTick={(periodKey, state) => tickRoutine(item, periodKey, state)} />
           )}
           {!isRoutine && (
             <section className="drawer-section">

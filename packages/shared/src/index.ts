@@ -319,10 +319,24 @@ export const LastCheckSchema = z.object({
 });
 export type LastCheck = z.infer<typeof LastCheckSchema>;
 
+// A routine's state for one period (F8): To do, In progress, Done or Skipped (legacy RSTATE).
+const RoutineStateSchema = z.enum(["todo", "doing", "done", "skip"]);
+
+// One routine's state for one period, who set it and when (F8). periodKey is "YYYY-MM-DD" (daily),
+// "W<Monday YYYY-MM-DD>" (weekly), "YYYY-MM" (monthly) or "YYYY-Qn" (quarterly).
+export const RoutineLogEntrySchema = z.object({
+  periodKey: z.string(),
+  s: RoutineStateSchema,
+  by: z.number().int(),
+  at: TimestampSchema,
+});
+export type RoutineLogEntry = z.infer<typeof RoutineLogEntrySchema>;
+
 // A work item as the API returns it (spec section 5), with the fields slices 2a to 2d have tables for.
 // Sub-tasks come in their saved order; milestones by date (undated last), then their saved order.
 // dependsOn lists the items this one waits on (F27); attachmentCount counts its links and files that are not removed.
 // goalId is "_adhoc" for Ad hoc / business as usual. Not set is null; text fields are "" when empty.
+// log lists a routine's ticked periods, oldest first, and is empty for other kinds (F8). commentCount counts its comments.
 // lastCheck and streak are computed by the server from the check-ins and never stored (Q21): streak counts the work
 // days in a row, back from the latest entry, that have an entry for the item; it is 0 with no entry.
 export const ItemSchema = z.object({
@@ -376,7 +390,9 @@ export const ItemSchema = z.object({
   dueHist: z.array(DueChangeSchema),
   subtasks: z.array(SubtaskSchema),
   milestones: z.array(MilestoneSchema),
+  log: z.array(RoutineLogEntrySchema),
   attachmentCount: z.number().int(),
+  commentCount: z.number().int(),
   lastCheck: LastCheckSchema.nullable(),
   streak: z.number().int(),
   archived: z.boolean(),
@@ -576,6 +592,9 @@ export const SameAsYesterdaySchema = z.strictObject({});
 
 // The answer of POST /api/checkins/same-as-yesterday: the ids of the items checked in.
 export type SameAsYesterdayResult = { saved: number[] };
+
+// The body of PUT /api/items/:id/log/:periodKey (F8): the routine's new state for that period.
+export const RoutineLogUpdateSchema = z.strictObject({ s: RoutineStateSchema });
 
 // The text of a sub-task: required, at most 200 characters like other short item text (spec Q57).
 const SubtaskTextSchema = z

@@ -1,4 +1,4 @@
-import type { Health, HistoryEntry, HistoryFeedEntry, HistoryQuery } from "@platform/shared";
+import type { Health, HistoryEntry, RoutineLogEntry, HistoryFeedEntry, HistoryQuery } from "@platform/shared";
 import type { Db } from "./db";
 
 // The artifact's labels for status, priority, cadence and content stage values (legacy STATUS, PRIORITY, CADENCE, CSTAGE).
@@ -26,6 +26,9 @@ const valueLabels: Record<string, Record<string, string>> = {
 
 // The artifact's labels of the check-in status lights (legacy CKL).
 export const healthLabels: Record<Health, string> = { on: "On track", risk: "At risk", blocked: "Blocked", late: "Late" };
+
+// The artifact's labels of the routine states (legacy RSTATE).
+const routineStateLabels: Record<RoutineLogEntry["s"], string> = { todo: "To do", doing: "In progress", done: "Done", skip: "Skipped" };
 
 // The label of each item field in history text, as the artifact's drawer names it (legacy FLBL),
 // and "Archive" for the archive flag, which only an undo line names ("Archive undone").
@@ -136,6 +139,7 @@ function describeHistoryRow(row: Record<string, unknown>, names: Names): string 
   if (row.action === "undone") return `${fieldLabels[String(row.field)] ?? row.field} undone`;
   if (row.action === "approval_undone") return "Approval undone";
   if (row.action === "checkin") return describeCheckin(row.new_value as CheckinEvent, names);
+  if (row.action === "routine_tick") return describeRoutineTick(row.new_value as RoutineTick);
   if (row.action !== "updated") return describeListOrDateAction(String(row.action), String(row.field), row.new_value);
   const field = String(row.field);
   const label = fieldLabels[field] ?? field;
@@ -153,6 +157,14 @@ function describeCheckin(checkin: CheckinEvent, names: Names): string {
   const showsBlocker = checkin.blocker !== "" && checkin.blocker !== checkin.note;
   const blocker = showsBlocker ? ` · Blocker: ${showMentionNames(checkin.blocker, names)}` : "";
   return `Check-in: ${healthLabels[checkin.h]}${note}${blocker}`;
+}
+
+// What a routine tick keeps in new_value: the period key, the new state and the period's label at that moment.
+type RoutineTick = { periodKey: string; s: RoutineLogEntry["s"]; period: string };
+
+// Makes the artifact's text for a routine tick (legacy rlog): "<period>: <state>", for example "Week of Dec 7: Done".
+function describeRoutineTick(tick: RoutineTick): string {
+  return `${tick.period}: ${routineStateLabels[tick.s]}`;
 }
 
 // Turns each `@{memberId}` in text into "@<name>", or "@someone" for a member no longer in the table (legacy toDisplay).

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import type { Item, ItemDetail, Me, Member, Prefs, Settings } from "@platform/shared";
-import { fetchItems, fetchMembers, fetchSettings } from "./api";
+import type { Item, ItemDetail, Me, Member, Prefs, RoutineLogEntry, Settings } from "@platform/shared";
+import { fetchItems, fetchMembers, fetchSettings, saveRoutineLog } from "./api";
 import { CreateItemModal } from "./CreateItemModal";
 import { FilterBar } from "./FilterBar";
 import { ItemDrawer } from "./ItemDrawer";
 import { emptyFilters, isListed, passesFilters, type ItemFilters } from "./itemFilters";
 import { ItemListTable, sortListItems } from "./ItemListTable";
 import { PageHeader } from "./PageHeader";
+import { RoutineChecklist } from "./RoutineChecklist";
+import { describeRoutineTick } from "./routineLog";
 import { Toast, type ToastMessage } from "./Toast";
 import { readTextPref } from "./usePrefs";
 import { ViewSwitch } from "./ViewSwitch";
@@ -20,6 +22,9 @@ const workPlanViews = [
   { value: "matrix", label: "Checklist" },
   { value: "list", label: "List" },
 ];
+// The views built so far on each page.
+const workPlanBuiltViews = ["matrix", "list"];
+const projectBuiltViews = ["list"];
 const projectViews = [
   { value: "timeline", label: "Timeline" },
   { value: "kanban", label: "Kanban" },
@@ -53,6 +58,8 @@ export function ItemListPage({
   const prefsKey = isProjects ? "pj" : "wp";
   const sortKey = readTextPref(prefs, `${prefsKey}Sort`, "");
   const sortDirection = readTextPref(prefs, `${prefsKey}Dir`, "asc");
+  const savedView = readTextPref(prefs, `${prefsKey}View`, "list");
+  const currentView = (isProjects ? projectBuiltViews : workPlanBuiltViews).includes(savedView) ? savedView : "list";
   const [items, setItems] = useState<Item[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -136,6 +143,39 @@ export function ItemListPage({
     setToast({ message, undo });
   }
 
+  // Puts a routine's log entry for a period into the list, replacing the entry it had for that period.
+  // A list load already on its way was asked for before this change, so its answer is ignored.
+  function showLogEntry(itemId: number, entry: RoutineLogEntry) {
+    newestLoad.current++;
+    setItems((current) =>
+      (current ?? []).map((item) =>
+        item.id === itemId ? { ...item, log: [...item.log.filter((old) => old.periodKey !== entry.periodKey), entry] } : item,
+      ),
+    );
+  }
+
+  // Takes a routine's entry for one period off the list, so a refused first tick shows the box as it was.
+  function removeLogEntry(itemId: number, periodKey: string) {
+    setItems((current) =>
+      (current ?? []).map((item) => (item.id === itemId ? { ...item, log: item.log.filter((old) => old.periodKey !== periodKey) } : item)),
+    );
+  }
+
+  // Ticks a Checklist box: shows the new state at once, saves it through the log route and keeps the server's entry.
+  // A refusal puts back only that period's old entry and shows the server's message. The toast has no Undo (decision 4).
+  async function tickRoutine(item: Item, periodKey: string, state: RoutineLogEntry["s"]) {
+    const oldEntry = item.log.find((entry) => entry.periodKey === periodKey);
+    showLogEntry(item.id, { periodKey, s: state, by: me.memberId!, at: new Date().toISOString() });
+    try {
+      showLogEntry(item.id, await saveRoutineLog(userId, item.id, periodKey, state));
+      showToast(describeRoutineTick(item, periodKey, state));
+    } catch (error) {
+      removeLogEntry(item.id, periodKey);
+      if (oldEntry) showLogEntry(item.id, oldEntry);
+      showToast((error as Error).message);
+    }
+  }
+
   // Sorts by a List column: ascending first, then flips the direction on each click of the same column (legacy ACT.sortby, line 2617).
   function sortBy(columnKey: string) {
     if (sortKey === columnKey) {
@@ -197,7 +237,12 @@ export function ItemListPage({
       {isReady && hasAnyOfKind && (
         <>
           <div className="chips toolbar">
-            <ViewSwitch views={isProjects ? projectViews : workPlanViews} currentView="list" onChange={(view) => setPref(isProjects ? "pjView" : "wpView", view)} />
+            <ViewSwitch
+              views={isProjects ? projectViews : workPlanViews}
+              builtViews={isProjects ? projectBuiltViews : workPlanBuiltViews}
+              currentView={currentView}
+              onChange={(view) => setPref(`${prefsKey}View`, view)}
+            />
             <FilterBar
               filters={filters}
               onChange={setFilters}
@@ -207,16 +252,26 @@ export function ItemListPage({
               initiativeCodes={initiativeCodes}
             />
           </div>
-          <ItemListTable
-            items={sortedListed}
-            isProjects={isProjects}
-            members={members}
-            settings={settings}
-            sortKey={sortKey}
-            sortDirection={sortDirection}
-            onSort={sortBy}
-            onOpenItem={onOpenItem}
-          />
+          {currentView === "matrix" ? (
+            <RoutineChecklist
+              routines={listed.filter((item) => item.kind === "routine")}
+              members={members}
+              me={me}
+              workDays={settings.checkin.days}
+              onTick={tickRoutine}
+            />
+          ) : (
+            <ItemListTable
+              items={sortedListed}
+              isProjects={isProjects}
+              members={members}
+              settings={settings}
+              sortKey={sortKey}
+              sortDirection={sortDirection}
+              onSort={sortBy}
+              onOpenItem={onOpenItem}
+            />
+          )}
         </>
       )}
       {isReady && newItemKind && (
