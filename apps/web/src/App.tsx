@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import type { Item, ListValue, Me, Prefs, Settings, User } from "@platform/shared";
-import { fetchDevUsers, fetchItems, fetchMe, fetchSettings, findItemIdByLegacyId } from "./api";
+import { fetchDevUsers, fetchItems, fetchMe, fetchRequests, fetchSettings, findItemIdByLegacyId, findRequestIdByLegacyId } from "./api";
 import { CheckinPage } from "./CheckinPage";
 import { listOptions } from "./options";
 import { ItemListPage } from "./ItemListPage";
 import { MyWorkPage } from "./MyWorkPage";
 import { PageHeader } from "./PageHeader";
+import { PipelinePage } from "./PipelinePage";
 import { ReviewQueuePage } from "./ReviewQueuePage";
 import { findOpenPage, homeOpenPage, SideMenu, type OpenPage } from "./SideMenu";
 import { TeamPage } from "./TeamPage";
@@ -18,6 +19,7 @@ const itemListPageIds = ["work-plan", "projects", "review", "check-in", "my-work
 // How often the items behind the menu's review count and check-in badge are fetched again, like the pages' data (spec section 5, Q9).
 const menuItemsRefreshMilliseconds = 15_000;
 const workPlanPage = findOpenPage("work-plan")!;
+const pipelinePage = findOpenPage("pipeline")!;
 
 // The pages the top-bar brand does not filter, which say so while a brand is chosen (legacy gBar, line 3905).
 const everyBrandPageIds = ["check-in", "inbox", "setup", "perms"];
@@ -33,17 +35,18 @@ function readAddress(): string {
 }
 
 // Chooses the page for an address (F49): #<page> is that page; #item-… stays on the open page when it lists items,
-// otherwise it opens the Work plan; anything else keeps the open page.
+// otherwise it opens the Work plan; #request-… opens the Pipeline; anything else keeps the open page.
 function choosePage(address: string, current: OpenPage): OpenPage {
   const page = findOpenPage(address);
   if (page) return page;
+  if (address.startsWith("request-")) return pipelinePage;
   if (!address.startsWith("item-") || itemListPageIds.includes(current.page.id)) return current;
   return workPlanPage;
 }
 
 // The app shell from the legacy page: the left menu, the top bar and the open page.
 // Choose a test user in "Dev user" to sign in; the account status from the server decides what shows.
-// The address names the page (#work-plan) and the open item (#item-12), so links and reloads keep both.
+// The address names the page (#work-plan) and the open item (#item-12) or request (#request-3), so links and reloads keep both.
 export function App() {
   const [users, setUsers] = useState<User[]>([]);
   const [me, setMe] = useState<Me | null>(null);
@@ -51,8 +54,10 @@ export function App() {
   const [address, setAddress] = useState(readAddress);
   const [openPage, setOpenPage] = useState(() => choosePage(readAddress(), homeOpenPage));
   const [openItemId, setOpenItemId] = useState<number | null>(null);
-  const [itemLinkError, setItemLinkError] = useState("");
+  const [openRequestId, setOpenRequestId] = useState<number | null>(null);
+  const [linkError, setLinkError] = useState("");
   const [menuItems, setMenuItems] = useState<Item[] | null>(null);
+  const [newRequestCount, setNewRequestCount] = useState<number | null>(null);
   const [checkinSettings, setCheckinSettings] = useState<Settings["checkin"] | null>(null);
   const [brands, setBrands] = useState<ListValue[]>([]);
   const { prefs: prefsState, prefsError, setPref } = usePrefs(me?.status === "linked" ? me.user.id : null);
@@ -74,48 +79,57 @@ export function App() {
     return () => removeEventListener("hashchange", followAddress);
   }, []);
 
-  // Opens the item an #item-… address names once a linked account is signed in. A number is the item's id;
-  // other text is an old artifact id, found through the lookup route, and the address is then rewritten
-  // to #item-<id> (F49, Q45). An answer that comes back after the address or the user changed is ignored.
+  // Opens the item an #item-… address names, or the request an #request-… address names, once a linked account is
+  // signed in. A number is the record's id; other text is an old artifact id, found through the lookup route, and the
+  // address is then rewritten to #item-<id> or #request-<id> (F49, Q45). An answer that comes back after the address
+  // or the user changed is ignored.
   useEffect(() => {
     let cancelled = false;
-    setItemLinkError("");
-    const reference = /^item-(.+)$/.exec(address)?.[1];
-    if (!reference || me?.status !== "linked") {
-      setOpenItemId(null);
-    } else if (/^\d+$/.test(reference)) {
-      setOpenItemId(Number(reference));
-    } else {
-      setOpenItemId(null);
-      findItemIdByLegacyId(me.user.id, reference)
-        .then((itemId) => {
-          if (!cancelled) location.replace(`#item-${itemId}`);
-        })
-        .catch((error: Error) => {
-          if (!cancelled) setItemLinkError(error.message);
-        });
+    setLinkError("");
+    setOpenItemId(null);
+    setOpenRequestId(null);
+    const match = /^(item|request)-(.+)$/.exec(address);
+    if (!match || me?.status !== "linked") return;
+    const [, recordType, reference] = match;
+    if (/^\d+$/.test(reference)) {
+      (recordType === "item" ? setOpenItemId : setOpenRequestId)(Number(reference));
+      return;
     }
+    const findIdByLegacyId = recordType === "item" ? findItemIdByLegacyId : findRequestIdByLegacyId;
+    findIdByLegacyId(me.user.id, reference)
+      .then((recordId) => {
+        if (!cancelled) location.replace(`#${recordType}-${recordId}`);
+      })
+      .catch((error: Error) => {
+        if (!cancelled) setLinkError(error.message);
+      });
     return () => {
       cancelled = true;
     };
   }, [address, me]);
 
-  // Fetches the items behind the menu badges (F58, legacy renderRail, line 4986) while a linked account is signed in:
-  // now, every 15 seconds, and whenever the address changes, so a review or a check-in shows once the drawer closes.
-  // An answer for an earlier user or address is ignored; a failed fetch keeps the last items.
+  // Fetches the items and requests behind the menu badges (F58, legacy renderRail, line 4986) while a linked account is
+  // signed in: now, every 15 seconds, and whenever the address changes, so a review, a check-in or a new request shows
+  // once the drawer closes. An answer for an earlier user or address is ignored; a failed fetch keeps the last badges.
   useEffect(() => {
     if (me?.status !== "linked") {
       setMenuItems(null);
+      setNewRequestCount(null);
       return;
     }
     let stopped = false;
     const userId = me.user.id;
 
-    // Fetches the items for the badges.
+    // Fetches the items, and the requests to count those in stage New (decision 11), for the badges.
     function fetchMenuItems() {
       fetchItems(userId)
         .then((items) => {
           if (!stopped) setMenuItems(items);
+        })
+        .catch(() => {});
+      fetchRequests(userId)
+        .then((requests) => {
+          if (!stopped) setNewRequestCount(requests.filter((request) => request.stage === "new").length);
         })
         .catch(() => {});
     }
@@ -163,7 +177,12 @@ export function App() {
     location.hash = `item-${itemId}`;
   }
 
-  // Closes the drawer by putting the open page back in the address.
+  // Opens a pipeline request by putting it in the address.
+  function openRequest(requestId: number) {
+    location.hash = `request-${requestId}`;
+  }
+
+  // Closes the item or request drawer by putting the open page back in the address.
   function closeItem() {
     location.hash = openPage.page.id;
   }
@@ -184,6 +203,20 @@ export function App() {
     }
     if (shownPage.page.id === "review") {
       return <ReviewQueuePage key={me.user.id} me={me} brand={brand} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
+    }
+    if (shownPage.page.id === "pipeline") {
+      return (
+        <PipelinePage
+          key={me.user.id}
+          me={me}
+          brand={brand}
+          openRequestId={openRequestId}
+          onOpenRequest={openRequest}
+          onCloseRequest={closeItem}
+          prefs={prefs}
+          setPref={setPref}
+        />
+      );
     }
     if (itemListPageIds.includes(shownPage.page.id)) {
       return (
@@ -215,6 +248,7 @@ export function App() {
         currentPageId={openPage.page.id}
         reviewCount={menuItems && menuItems.filter((item) => item.status === "review" && !item.archived).length}
         menuItems={menuItems}
+        newRequestCount={newRequestCount}
         checkinSettings={checkinSettings}
       />
       <main className="page">
@@ -259,9 +293,9 @@ export function App() {
         )}
         {me?.status === "unlinked" && <p className="banner">No team member is linked to this email.</p>}
         {me?.status === "inactive" && <p className="banner">Your access is turned off. Please contact an admin.</p>}
-        {me?.status === "linked" && itemLinkError && (
+        {me?.status === "linked" && linkError && (
           <p className="banner" role="alert">
-            {itemLinkError}
+            {linkError}
           </p>
         )}
         {me?.status === "linked" && prefsError && (

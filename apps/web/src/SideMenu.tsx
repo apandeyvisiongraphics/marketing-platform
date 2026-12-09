@@ -107,7 +107,7 @@ const menuSections: { heading: string; pages: MenuPage[] }[] = [
         ),
       },
       { id: "projects", title: "Projects", icon: <path d="M4 6h9M8 12h12M6 18h8" /> },
-      // Badge placeholder (F58): new requests; slice 5 (Pipeline) wires it up.
+      // Badge (F58): the number of requests in stage New.
       { id: "pipeline", title: "Pipeline", icon: <path d="M4 4h16l-6 8v6l-4 2v-8z" />, badge: "count" },
       // Badge (F58): the number of items waiting for review.
       { id: "review", title: "Review queue", icon: reviewIcon, badge: "count" },
@@ -197,19 +197,21 @@ export function findOpenPage(pageId: string): OpenPage | null {
 // The pages show only for a linked account, and Team & permissions only for an admin.
 // Each page is a link to its address (#<page>), which the app follows.
 // The Review queue shows how many items wait for review: plain for admins, amber for everyone else (legacy line 4995).
-// Daily check-in shows Due or Late, and above "Signed in as" sit the check-in countdown and the India and Detroit
+// The Pipeline shows how many requests are New (legacy line 4994). Daily check-in shows Due or Late, and above "Signed in as" sit the check-in countdown and the India and Detroit
 // clocks (legacy line 5010). Both are drawn again every minute and wait for the items and check-in settings.
 export function SideMenu({
   me,
   currentPageId,
   reviewCount,
   menuItems,
+  newRequestCount,
   checkinSettings,
 }: {
   me: Me | null;
   currentPageId: string;
   reviewCount: number | null;
   menuItems: Item[] | null;
+  newRequestCount: number | null;
   checkinSettings: Settings["checkin"] | null;
 }) {
   const [, setClockTick] = useState(0);
@@ -228,9 +230,11 @@ export function SideMenu({
     return () => clearInterval(clockTimer);
   }, []);
 
-  // Draws a page's badge: the review count, my open work count (legacy line 4996), the check-in Due or Late, or an empty placeholder for the badges of later slices.
+  // Draws a page's badge: the review count, the new request count, my open work count (legacy line 4996), the check-in
+  // Due or Late, or an empty placeholder for the badges of later slices.
   function renderBadge(page: MenuPage) {
     if (page.id === "review") return <span className={`side-menu-badge ${isAdmin ? "count" : "warning"}`}>{reviewCount || ""}</span>;
+    if (page.id === "pipeline") return <span className="side-menu-badge count">{newRequestCount || ""}</span>;
     if (page.id === "my-work") return <span className="side-menu-badge count">{myWorkCount || ""}</span>;
     if (page.id === "check-in") return <span className="side-menu-badge warning">{checkinBadge}</span>;
     return page.badge && <span className={`side-menu-badge ${page.badge}`} />;
