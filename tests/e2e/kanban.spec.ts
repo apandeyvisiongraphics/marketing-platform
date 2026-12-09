@@ -22,6 +22,11 @@ const labels = {
   groupBy: "Group by",
 };
 
+// The server's own refusal text for a member changing closed work (apps/server/src/items.ts, refusals.closeOrReopen).
+const serverRefusals = {
+  closeOrReopen: "Only Priyanka or Amit can approve, close, reopen or send back work. Use Submit for review.",
+};
+
 // The dev users and the first names their team members have in the seed.
 const asha = { userName: "Asha Admin", memberName: "Asha" };
 const mira = { userName: "Mira Member", memberName: "Mira" };
@@ -64,6 +69,25 @@ async function setStatus(request: APIRequestContext, id: number, status: string)
 async function readStatus(request: APIRequestContext, userName: string, id: number): Promise<string> {
   const item = await (await request.get(`/api/items/${id}`, { headers: await headersFor(request, userName) })).json();
   return item.status;
+}
+
+// The card title inside a handle name "Move <title>. Drag, or use the arrow keys.".
+function titleOfHandle(handleName: string) {
+  return handleName.replace(/^Move /, "").replace(/\. Drag, or use the arrow keys\.$/, "");
+}
+
+// Reads the user's saved Kanban order (prefs key kord) and returns the given item ids in the saved order, from the
+// column that holds them, or an empty list while nothing is saved yet.
+async function readSavedOrder(request: APIRequestContext, userName: string, itemIds: number[]): Promise<number[]> {
+  const { prefs } = await (await request.get("/api/me/prefs", { headers: await headersFor(request, userName) })).json();
+  const boards: Record<string, Record<string, (number | string)[]>> = prefs?.kord ?? {};
+  for (const columns of Object.values(boards)) {
+    for (const order of Object.values(columns)) {
+      const found = order.map(Number).filter((id) => itemIds.includes(id));
+      if (found.length === itemIds.length) return found;
+    }
+  }
+  return [];
 }
 
 // Signs in as a seeded user, opens the Work plan Kanban and searches for the given text.
@@ -117,23 +141,25 @@ test.describe("Kanban moves (F9)", () => {
 
   test("ArrowDown reorders inside a column and the order survives signing in again", async ({ page, request }) => {
     const prefix = uniqueTitle("order");
-    const first = `${prefix} A`;
-    const second = `${prefix} B`;
-    await createTask(request, manu, first);
-    await createTask(request, manu, second);
+    const ids = new Map<string, number>();
+    for (const title of [`${prefix} A`, `${prefix} B`]) ids.set(title, await createTask(request, manu, title));
     await openKanban(page, manu.userName, prefix);
     const cards = column(page, "Assigned").getByRole("button", { name: /^Move e2e order/ });
-    const before = await cards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
-    const top = before[0]!.replace(/^Move /, "").replace(/\. Drag, or use the arrow keys\.$/, "");
+    await expect(cards).toHaveCount(2);
+    const [top, bottom] = await cards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")!));
+    const topTitle = titleOfHandle(top!);
+    const bottomTitle = titleOfHandle(bottom!);
 
-    await handle(page, top).focus();
+    await handle(page, topTitle).focus();
     await page.keyboard.press("ArrowDown");
-    await expect(page.getByText(`Order saved · ${top}`)).toBeVisible();
-    await expect(cards.nth(1)).toHaveAccessibleName(`Move ${top}. Drag, or use the arrow keys.`);
+    await expect(page.getByText(`Order saved · ${topTitle}`)).toBeVisible();
+    await expect(cards.nth(0)).toHaveAccessibleName(bottom!);
+    await expect(cards.nth(1)).toHaveAccessibleName(top!);
+    await expect.poll(() => readSavedOrder(request, manu.userName, [...ids.values()])).toEqual([ids.get(bottomTitle), ids.get(topTitle)]);
 
-    await page.waitForTimeout(2500);
     await openKanban(page, manu.userName, prefix);
-    await expect(cards.nth(1)).toHaveAccessibleName(`Move ${top}. Drag, or use the arrow keys.`);
+    await expect(cards.nth(0)).toHaveAccessibleName(bottom!);
+    await expect(cards.nth(1)).toHaveAccessibleName(top!);
   });
 
   test("a member moving their own task onto Approved & closed sends it for review", async ({ page, request }) => {
@@ -162,6 +188,21 @@ test.describe("Kanban moves (F9)", () => {
     expect(await readStatus(request, mira.userName, id)).toBe("todo");
   });
 
+  test("a drop the server refuses shows the server's message and keeps the status", async ({ page, request }) => {
+    const title = uniqueTitle("refused");
+    const id = await createTask(request, mira, title);
+    await setStatus(request, id, "done");
+    await openKanban(page, mira.userName, title);
+    await page.getByRole("button", { name: "Show done", exact: true }).click();
+    await expect(column(page, "Approved & closed").getByText(title, { exact: true })).toBeVisible();
+
+    await handle(page, title).focus();
+    await page.keyboard.press("ArrowLeft");
+
+    await expect(page.getByText(serverRefusals.closeOrReopen)).toBeVisible();
+    expect(await readStatus(request, mira.userName, id)).toBe("done");
+  });
+
   test("a mouse drag from the handle to another column changes the status", async ({ page, request }) => {
     const title = uniqueTitle("drag");
     const id = await createTask(request, manu, title);
@@ -172,9 +213,7 @@ test.describe("Kanban moves (F9)", () => {
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await page.mouse.down();
     await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2 + 10, { steps: 5 });
-    await page.waitForTimeout(300);
     await page.mouse.move(to.x + to.width / 2, to.y + 60, { steps: 20 });
-    await page.waitForTimeout(300);
     await page.mouse.up();
 
     await expect.poll(() => readStatus(request, manu.userName, id), { timeout: 10_000 }).toBe("doing");
@@ -197,5 +236,22 @@ test.describe("Kanban columns (F9)", () => {
     await openKanban(page, manu.userName, title);
     await page.getByLabel(labels.groupBy).selectOption({ label: "Person" });
     await expect(column(page, mira.memberName).getByText(title, { exact: true })).toBeVisible();
+  });
+});
+
+test.describe("Projects board (F10)", () => {
+  test("Projects opens on Kanban and Group by has no Cadence or Initiative", async ({ page, request }) => {
+    const headers = await headersFor(request, manu.userName);
+    const { prefs } = await (await request.get("/api/me/prefs", { headers })).json();
+    await request.put("/api/me/prefs", { headers, data: { prefs: { ...prefs, pjView: undefined } } });
+    await page.goto("/");
+    await page.getByLabel(labels.devUserPicker).selectOption({ label: manu.userName });
+    await page.getByRole("link", { name: "Projects" }).click();
+
+    await expect(page.getByRole("group", { name: "View" }).getByRole("button", { name: "Kanban", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const groupBy = page.getByLabel(labels.groupBy);
+    await expect(groupBy.getByRole("option", { name: "Status", exact: true })).toHaveCount(1);
+    await expect(groupBy.getByRole("option", { name: "Cadence", exact: true })).toHaveCount(0);
+    await expect(groupBy.getByRole("option", { name: "Initiative", exact: true })).toHaveCount(0);
   });
 });
