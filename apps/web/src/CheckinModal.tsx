@@ -29,8 +29,8 @@ export function CheckinModal({
       return;
     }
     setSending(true);
-    await onSend(note);
-    setSending(false);
+    const saved = await onSend(note);
+    if (!saved) setSending(false);
   }
 
   return (

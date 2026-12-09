@@ -4,6 +4,7 @@ import { copyYesterdayCheckins, createCheckins, fetchCheckins, fetchItems, fetch
 import { CheckinForm } from "./CheckinForm";
 import { CheckinHistoryGrid } from "./CheckinHistoryGrid";
 import {
+  buildCheckinEntry,
   compareCheckinItems,
   dayStatusLabels,
   findDayLight,
@@ -132,7 +133,7 @@ export function CheckinPage({
   // "<title>: <Label> today". For Blocked the reason is also the blocker. A refusal shows in the toast.
   async function saveTodayLight(item: Item, health: Health, reason: string): Promise<void> {
     try {
-      const result = await createCheckins(userId, { entries: [{ itemId: item.id, h: health, note: reason, ...(health === "blocked" && { blocker: reason }) }] });
+      const result = await createCheckins(userId, { entries: [buildCheckinEntry(item, health, reason, members!)] });
       showSavedItems(result.items);
       showToast(`${item.title}: ${healthLabels[health]} today`);
       reloadRef.current();

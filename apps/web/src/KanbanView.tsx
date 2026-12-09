@@ -1,12 +1,13 @@
 import { useRef, useState } from "react";
 import type { Health, Item, Me, Member, Prefs, RoutineLogEntry } from "@platform/shared";
-import { changeItemDate } from "./api";
+import { changeItemDate, createCheckins } from "./api";
+import { buildCheckinEntry } from "./checkinStatus";
 import { CheckinModal } from "./CheckinModal";
 import type { ItemPrefill } from "./CreateItemModal";
 import { DateChangeModal } from "./DateChangeModal";
 import { KanbanBoard } from "./KanbanBoard";
 import { findGroupings, readColumnOrders, type BoardColumn } from "./kanbanColumns";
-import { checkInItem, moveCardToColumn, toggleCardDone, type KanbanMoveSetup } from "./kanbanMoves";
+import { moveCardToColumn, toggleCardDone, type KanbanMoveSetup } from "./kanbanMoves";
 import { healthLabels } from "./itemLabels";
 
 // The most card ids saved per column (spec section 7, legacy setKord, line 5049).
@@ -59,13 +60,13 @@ export function KanbanView({
   const moveSetup: KanbanMoveSetup = {
     userId,
     me,
-    members,
     groupBy,
     columns,
     onSaved,
     onTickRoutine,
     onAskDateChange: (item, to) => setDateAsk({ item, to }),
     onAskCheckin: (item, light) => setCheckinAsk({ item, light }),
+    onCheckin: (item, light, note) => saveCheckin(item, light, note, `${item.title}: checked in as ${healthLabels[light]}`),
     showToast,
   };
 
@@ -126,7 +127,8 @@ export function KanbanView({
   // Saves today's check-in of one item and shows the toast; a refusal shows the server's message. Answers whether it saved.
   async function saveCheckin(item: Item, light: Health, note: string, savedMessage: string): Promise<boolean> {
     try {
-      (await checkInItem(userId, members, item, light, note)).forEach((saved) => onSaved(saved));
+      const result = await createCheckins(userId, { entries: [buildCheckinEntry(item, light, note, members)] });
+      result.items.forEach((saved) => onSaved(saved));
       showToast(savedMessage);
       return true;
     } catch (error) {
