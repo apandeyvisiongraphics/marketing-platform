@@ -287,13 +287,28 @@ async function notifyAboutRequestChanges(
   }
 }
 
+// Marks a request as changed now by the given member, after a change to one of its links or files.
+export async function markRequestChanged(db: Db, requestId: number, memberId: number) {
+  await db.query("UPDATE requests SET updated_at = now(), updated_by = $2 WHERE id = $1", [requestId, memberId]);
+}
+
 // Records one line of a request's history: who, what action, and for a change the field, old and new value.
-// "converted" is the convert to work (F14), "delivered" the move to Delivered when its work is approved (F5).
+// "converted" is the convert to work (F14), "delivered" the move to Delivered when its work becomes Done (F5),
+// and the link and file actions are the ones items write (F25).
 export async function writeRequestHistory(
   db: Db,
   requestId: number,
   by: number,
-  action: "created" | "updated" | "deleted" | "converted" | "delivered",
+  action:
+    | "created"
+    | "updated"
+    | "deleted"
+    | "converted"
+    | "delivered"
+    | "link_added"
+    | "file_added"
+    | "attachment_removed"
+    | "attachment_restored",
   field: string | null,
   oldValue: unknown,
   newValue: unknown,

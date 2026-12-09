@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react";
 import type { Me, Member, Request as PipelineRequest, RequestConvertResult, RequestDetail, RequestUpdate, Settings } from "@platform/shared";
-import { deleteRequest, fetchRequest, updateRequest } from "./api";
+import { addRequestLink, deleteRequest, fetchRequest, updateAttachment, updateRequest, uploadRequestFile } from "./api";
 import { ConvertRequestModal } from "./ConvertRequestModal";
 import { formatMoment } from "./dates";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
+import { FilesSection } from "./FilesSection";
 import { adHocGoalLabel, kindLabels, priorityLabels } from "./itemLabels";
 import { listOptions, memberOptions, readCode } from "./options";
 import { findCompletedDay, formatRequestNumber, requestStageLabels } from "./requestLabels";
@@ -13,9 +14,9 @@ import { renderRichText, RichTextField } from "./RichTextField";
 // The legacy request drawer (F13, legacy requestForm, lines 1976-1990, with the shared header, line 1781): every field
 // saves when it changes, with "Saves as you go" / "✓ Saved"; the Stage buttons, where "In work" opens "Convert to work"
 // while no work is linked (decision 7); the "In work as …" banner or the "Convert to work…" button; the request fields;
-// purpose and details with @ mentions; the read-only creative brief; history; ‹ › through the requests on the list;
-// and the ⋯ menu with Copy link and Delete. Everyone may edit the fields; the server decides
-// and its refusals show as toasts, after which the fields show the saved values again.
+// purpose and details with @ mentions; the read-only creative brief; files and links (F25); history; ‹ › through the
+// requests on the list; and the ⋯ menu with Copy link and Delete. Everyone may edit the fields; the server decides and
+// its refusals show as toasts, after which the fields show the saved values again.
 export function RequestDrawer({
   userId,
   me,
@@ -39,7 +40,7 @@ export function RequestDrawer({
   onClose: () => void;
   onSaved: (request: PipelineRequest) => void;
   onDeleted: (requestId: number) => void;
-  showToast: (message: string) => void;
+  showToast: (message: string, undo?: () => void) => void;
 }) {
   const [request, setRequest] = useState<RequestDetail | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -111,34 +112,81 @@ export function RequestDrawer({
   // Queues one field change behind the saves already on their way, so the server gets them in order.
   // Resolves to whether it was saved.
   function save(changes: RequestUpdate): Promise<boolean> {
+    return queueWrite(() => updateRequest(userId, requestId, changes));
+  }
+
+  // Queues a link or file write. Its answer is only the changed attachment, so the drawer shows the change once the
+  // request is reloaded.
+  function saveChild(write: () => Promise<unknown>): Promise<boolean> {
+    return queueWrite(async () => {
+      await write();
+      return null;
+    });
+  }
+
+  // Queues one write behind the writes already on their way, so the server gets them in order. Resolves to whether it
+  // was saved.
+  function queueWrite(write: () => Promise<PipelineRequest | null>): Promise<boolean> {
     savesOnTheirWay.current++;
-    const saved = saveQueue.current.then(() => sendSave(changes));
+    const saved = saveQueue.current.then(() => sendWrite(write));
     saveQueue.current = saved.then(() => undefined);
     return saved;
   }
 
-  // Sends one change. On success the drawer and the list show what the server saved, then the drawer reloads the request
-  // for its new history line; on refusal the server's message is a toast. Once no save is on its way any more,
-  // a refusal redraws the fields from the newest answer, so no field ever shows a value older than the server's.
-  async function sendSave(changes: RequestUpdate): Promise<boolean> {
+  // Sends one write. On success the drawer and the list show the saved request a field change answers with, then the
+  // request is reloaded. On refusal the server's message is a toast. Once no write is on its way any more, a refusal
+  // redraws the fields from the newest answer, so no field ever shows a value older than the server's.
+  async function sendWrite(write: () => Promise<PipelineRequest | null>): Promise<boolean> {
     let wasSaved = false;
     try {
-      const saved = await updateRequest(userId, requestId, changes);
-      setRequest((current) => current && { ...current, ...saved });
-      onSaved(saved);
+      const saved = await write();
+      if (saved) {
+        setRequest((current) => current && { ...current, ...saved });
+        onSaved(saved);
+      }
       setSavedFlash({});
       wasSaved = true;
-      setRequest(await fetchRequest(userId, requestId));
     } catch (error) {
       showToast((error as Error).message);
       refusedSinceRedraw.current = true;
     }
+    if (wasSaved) await reloadRequest();
     savesOnTheirWay.current--;
     if (savesOnTheirWay.current === 0 && refusedSinceRedraw.current) {
       refusedSinceRedraw.current = false;
       setResetCount((count) => count + 1);
     }
     return wasSaved;
+  }
+
+  // Reloads the request after a saved write, for its new history line and, after a link or file change, the files and
+  // links and their count for the list and the board. A failed reload keeps the saved change and says so plainly.
+  async function reloadRequest() {
+    try {
+      const reloaded = await fetchRequest(userId, requestId);
+      setRequest(reloaded);
+      onSaved(reloaded);
+    } catch {
+      showToast("Saved, but the request could not be reloaded. Close and open it again.");
+    }
+  }
+
+  // Uploads a file (F25). A refusal shows as the legacy "Upload failed: <reason>." toast, as in the item drawer.
+  function uploadRequestFileWithMessage(file: File): Promise<boolean> {
+    return saveChild(async () => {
+      try {
+        await uploadRequestFile(userId, requestId, file);
+      } catch (error) {
+        throw new Error(`Upload failed: ${(error as Error).message.replace(/\.$/, "")}.`);
+      }
+    });
+  }
+
+  // Removes a link or file and offers Undo in the toast, which restores it (legacy filedel, line 1886).
+  async function removeAttachment(attachmentId: number) {
+    if (await saveChild(() => updateAttachment(userId, attachmentId, true))) {
+      showToast("Removed", () => saveChild(() => updateAttachment(userId, attachmentId, false)));
+    }
   }
 
   // Moves the request to another stage from the Stage buttons, with the legacy toast "<title> · Stage: A → B"
@@ -467,6 +515,15 @@ export function RequestDrawer({
             <h3>Creative brief</h3>
             {request.brief ? <div className="rich-text">{renderRichText(request.brief, members, me.memberId!)}</div> : <p className="muted">No brief yet.</p>}
           </section>
+          <FilesSection
+            attachments={request.attachments}
+            userId={userId}
+            canEdit
+            onAddLink={(link) => saveChild(() => addRequestLink(userId, requestId, link))}
+            onUpload={uploadRequestFileWithMessage}
+            onRemove={removeAttachment}
+            showToast={showToast}
+          />
           <details className="history">
             <summary>History ({request.history.length})</summary>
             <ul>
