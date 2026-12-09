@@ -505,3 +505,11 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .card-foot { margin: 0; font-size: 11px; color: var(--ink-3); }
 .drop-line { height: 3px; border-radius: 2px; background: var(--accent); margin: 2px 0; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The card's "Post today's update" button and inline box (legacy c-foot, c-post and c-box, line 5192). */
+.card-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.card-post { border: 0; background: none; padding: 2px 0; font-size: 11.5px; font-weight: 600; color: var(--accent); }
+.card-box { display: grid; gap: 6px; cursor: default; }
+.card-box textarea { width: 100%; font: inherit; font-size: 12.5px; }
+.card-box-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.btn.sm { min-height: 28px; padding: 3px 10px; font-size: 12px; }

@@ -1,8 +1,10 @@
-import type { HTMLAttributes } from "react";
-import type { Item, Member } from "@platform/shared";
-import { countDaysUntil, findPeriodKey, formatDayMonth } from "./dates";
+import { useState, type HTMLAttributes } from "react";
+import type { Health, Item, Member } from "@platform/shared";
+import { CardUpdateBox } from "./CardUpdateBox";
+import { countDaysUntil, findPeriodKey, formatDayMonth, isCheckedInToday } from "./dates";
 import { cadenceLabels, priorityLabels, routineStateLabels, statusLabels } from "./itemLabels";
 import { findNextMilestone } from "./ItemListTable";
+import { showMentionsAsNames } from "./RichTextField";
 import { findRoutineState } from "./routineLog";
 
 // How much of the last check-in note a card shows (legacy cpCard, line 5182).
@@ -53,9 +55,10 @@ function renderDueChip(item: Item) {
   );
 }
 
-// Draws the last check-in line: its light and the note cut at 110 characters, for open work that is not a routine.
-function renderLastCheck(item: Item) {
-  const note = item.lastCheck?.note.replace(/\s+/g, " ").trim();
+// Draws the last check-in line: its light and the note with names for mentions, cut at 110 characters, for open work
+// that is not a routine.
+function renderLastCheck(item: Item, members: Member[]) {
+  const note = item.lastCheck && showMentionsAsNames(item.lastCheck.note, members).replace(/\s+/g, " ").trim();
   if (item.kind === "routine" || !item.lastCheck || !note || item.status === "done") return null;
   return (
     <p className="card-line">
@@ -67,7 +70,8 @@ function renderLastCheck(item: Item) {
 
 // One Kanban card (legacy cpCard override, lines 5180-5193): the ≡ handle, a priority edge, the tick, the title, and chips
 // for priority, status and owner (the grouped one hidden), due date, sub-tasks, "Waiting on N", indicators, the project's
-// next milestone, the last check-in line and the initiative. A click on the card opens it in the drawer.
+// next milestone, the last check-in line, the initiative, and for open work I may edit (not routines) the "Post today's
+// update" button with its inline box (legacy line 5192). A click on the card opens it in the drawer.
 export function KanbanCard({
   item,
   groupBy,
@@ -78,6 +82,8 @@ export function KanbanCard({
   handleProps,
   onOpen,
   onToggleDone,
+  onPostUpdate,
+  showToast,
 }: {
   item: Item;
   groupBy: string;
@@ -88,7 +94,11 @@ export function KanbanCard({
   handleProps: HTMLAttributes<HTMLSpanElement>;
   onOpen: () => void;
   onToggleDone: () => void;
+  onPostUpdate: (light: Health, note: string) => Promise<boolean>;
+  showToast: (message: string) => void;
 }) {
+  const [isUpdating, setIsUpdating] = useState(false);
+  const canPostUpdate = item.kind !== "routine" && isOpenItem(item) && canEdit;
   const isDone = item.kind === "routine" ? findRoutineState(item, findPeriodKey(item.cadence ?? "daily")) === "done" : item.status === "done";
   const ownerName = members.find((member) => member.id === item.owner)?.name;
   const subtasksDone = item.subtasks.filter((subtask) => subtask.done).length;
@@ -145,8 +155,36 @@ export function KanbanCard({
             Next: {nextMilestone.name} · {formatDayMonth(nextMilestone.date!)}
           </p>
         )}
-        {renderLastCheck(item)}
-        {item.initId && <p className="card-foot">{item.initId}</p>}
+        {renderLastCheck(item, members)}
+        {(item.initId || canPostUpdate) && (
+          <div className="card-foot">
+            <span>{item.initId}</span>
+            {canPostUpdate && (
+              <button
+                type="button"
+                className="card-post"
+                aria-expanded={isUpdating}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setIsUpdating(!isUpdating);
+                }}
+              >
+                {isCheckedInToday(item) ? "Updated today" : "Post today's update"}
+              </button>
+            )}
+          </div>
+        )}
+        {canPostUpdate && isUpdating && (
+          <CardUpdateBox
+            onPost={async (light, note) => {
+              const saved = await onPostUpdate(light, note);
+              if (saved) setIsUpdating(false);
+              return saved;
+            }}
+            onCancel={() => setIsUpdating(false)}
+            showToast={showToast}
+          />
+        )}
       </div>
     </article>
   );

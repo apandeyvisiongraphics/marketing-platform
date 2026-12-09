@@ -1,11 +1,13 @@
 import { useRef, useState } from "react";
-import type { Item, Me, Member, Prefs, RoutineLogEntry } from "@platform/shared";
+import type { Health, Item, Me, Member, Prefs, RoutineLogEntry } from "@platform/shared";
 import { changeItemDate } from "./api";
+import { CheckinModal } from "./CheckinModal";
 import type { ItemPrefill } from "./CreateItemModal";
 import { DateChangeModal } from "./DateChangeModal";
 import { KanbanBoard } from "./KanbanBoard";
 import { findGroupings, readColumnOrders, type BoardColumn } from "./kanbanColumns";
-import { moveCardToColumn, toggleCardDone, type KanbanMoveSetup } from "./kanbanMoves";
+import { checkInItem, moveCardToColumn, toggleCardDone, type KanbanMoveSetup } from "./kanbanMoves";
+import { healthLabels } from "./itemLabels";
 
 // The most card ids saved per column (spec section 7, legacy setKord, line 5049).
 const savedIdsPerColumn = 400;
@@ -14,7 +16,8 @@ const savedIdsPerColumn = 400;
 const prefillFields: Record<string, keyof ItemPrefill> = { owner: "owner", type: "type", brand: "brand", goal: "goalId", cadence: "cadence" };
 
 // The Kanban view of the Work plan or Projects (F9, F10): the "Group by" select, the board, the moves through the
-// editing rules, the saved card order (`kord`) with "Order saved" and Undo, the due date reason modal, and a polite
+// editing rules, the saved card order (`kord`) with "Order saved" and Undo, the due date reason modal, the check-in
+// modal of a Status light drop, the cards' "Post today's update", and a polite
 // live region that announces each move.
 export function KanbanView({
   me,
@@ -48,6 +51,7 @@ export function KanbanView({
   showToast: (message: string, undo?: () => void) => void;
 }) {
   const [dateAsk, setDateAsk] = useState<{ item: Item; to: string } | null>(null);
+  const [checkinAsk, setCheckinAsk] = useState<{ item: Item; light: Health } | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const latestPrefs = useRef(prefs);
   latestPrefs.current = prefs;
@@ -55,11 +59,13 @@ export function KanbanView({
   const moveSetup: KanbanMoveSetup = {
     userId,
     me,
+    members,
     groupBy,
     columns,
     onSaved,
     onTickRoutine,
     onAskDateChange: (item, to) => setDateAsk({ item, to }),
+    onAskCheckin: (item, light) => setCheckinAsk({ item, light }),
     showToast,
   };
 
@@ -117,6 +123,27 @@ export function KanbanView({
     }
   }
 
+  // Saves today's check-in of one item and shows the toast; a refusal shows the server's message. Answers whether it saved.
+  async function saveCheckin(item: Item, light: Health, note: string, savedMessage: string): Promise<boolean> {
+    try {
+      (await checkInItem(userId, members, item, light, note)).forEach((saved) => onSaved(saved));
+      showToast(savedMessage);
+      return true;
+    } catch (error) {
+      showToast((error as Error).message);
+      return false;
+    }
+  }
+
+  // Sends the Status light modal's check-in, then closes the modal; a refusal keeps it open (legacy ckdgo, line 2369).
+  async function sendDroppedCheckin(note: string): Promise<boolean> {
+    if (!checkinAsk) return false;
+    const { item, light } = checkinAsk;
+    const saved = await saveCheckin(item, light, note, `${item.title}: checked in as ${healthLabels[light]}`);
+    if (saved) setCheckinAsk(null);
+    return saved;
+  }
+
   return (
     <>
       <label className="kanban-group-by">
@@ -142,6 +169,8 @@ export function KanbanView({
         onAdd={addToColumn}
         onDrop={dropCard}
         onRefused={() => showToast("View only. You cannot move cards.")}
+        onPostUpdate={(item, light, note) => saveCheckin(item, light, note, `${item.title}: update posted`)}
+        showToast={showToast}
       />
       <p className="visually-hidden" aria-live="polite">
         {announcement}
@@ -158,6 +187,12 @@ export function KanbanView({
             onCancel={() => setDateAsk(null)}
             showToast={showToast}
           />
+        </>
+      )}
+      {checkinAsk && (
+        <>
+          <div className="scrim" onClick={() => setCheckinAsk(null)} />
+          <CheckinModal item={checkinAsk.item} light={checkinAsk.light} onSend={sendDroppedCheckin} onCancel={() => setCheckinAsk(null)} />
         </>
       )}
     </>

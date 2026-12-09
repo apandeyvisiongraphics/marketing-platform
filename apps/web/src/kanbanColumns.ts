@@ -1,6 +1,6 @@
 import type { Item, Member, Prefs, Settings } from "@platform/shared";
-import { findDueBucket, findPeriodKey, isOverdue } from "./dates";
-import { adHocGoalLabel, cadenceLabels, priorityLabels, statusLabels } from "./itemLabels";
+import { findDueBucket, findPeriodKey, isCheckedInToday, isOverdue } from "./dates";
+import { adHocGoalLabel, cadenceLabels, healthLabels, priorityLabels, statusLabels } from "./itemLabels";
 import { findRoutineState } from "./routineLog";
 import { readTextPref } from "./usePrefs";
 
@@ -14,9 +14,9 @@ export type BoardColumn = KanbanColumn & { items: Item[] };
 type ColumnOrders = Record<string, number[]>;
 
 // The "Group by" choices of each page and their legacy keys and labels (legacy lines 2668, 2721 and GBX, line 5035).
-// Status light is left out until slice 4-4 builds its check-in drops.
 const workPlanGroupings = [
   { value: "status", label: "Status" },
+  { value: "health", label: "Status light" },
   { value: "owner", label: "Person" },
   { value: "type", label: "Work type" },
   { value: "cadence", label: "Cadence" },
@@ -40,6 +40,12 @@ const dueColumns: KanbanColumn[] = [
   { key: "next", label: "Next week", folds: false },
   { key: "later", label: "Later", folds: false },
   { key: "none", label: "No date", folds: false },
+];
+
+// The Status light columns (legacy lines 2679 and 2734): the lights worst first, then work with no light today.
+const lightColumns: KanbanColumn[] = [
+  ...(["blocked", "late", "risk", "on"] as const).map((light) => ({ key: light, label: healthLabels[light], folds: false })),
+  { key: "", label: "No status yet", folds: false },
 ];
 
 // The status columns. Both pages show every status but Dropped; the Work plan's "Waiting / blocked" column is decision 2.
@@ -72,6 +78,7 @@ function buildColumns(groupBy: string, members: Member[], settings: Settings, in
   }
   if (groupBy === "priority") return Object.entries(priorityLabels).map(([priority, label]) => ({ key: priority, label, folds: false }));
   if (groupBy === "due") return dueColumns;
+  if (groupBy === "health") return lightColumns;
   return statusColumns;
 }
 
@@ -91,6 +98,7 @@ export function findColumnKey(item: Item, groupBy: string): string {
   if (groupBy === "cadence") return item.kind === "routine" ? (item.cadence ?? "") : "";
   if (groupBy === "priority") return item.priority;
   if (groupBy === "due") return item.kind === "routine" ? "none" : findDueBucket(item.due);
+  if (groupBy === "health") return item.kind !== "routine" && item.lastCheck && isCheckedInToday(item) ? item.lastCheck.h : "";
   return item.kind === "routine" ? findRoutineColumn(item) : item.status;
 }
 
