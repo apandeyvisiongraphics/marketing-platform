@@ -17,9 +17,10 @@ import { readTextPref } from "./usePrefs";
 const refreshMilliseconds = 15_000;
 
 // The legacy Pipeline page (F13, legacy VIEWR.pipeline, lines 2852-2882): the header with "+ New request", the stats,
-// the Request type select and the filter bar, the empty state, and the List view sorted by the `plSort` / `plDir` prefs.
+// the Request type select and the filter bar (always shown, like legacy tb), and below them the List view sorted by the
+// `plSort` / `plDir` prefs, or the empty state when there are no requests at all, whatever the brand (legacy body, line 2870).
 // The Kanban comes in part 5-3, so only the List shows for now. Only requests of the top-bar brand show when one is
-// chosen. A row opens the request drawer, whose ‹ › follow the list order. The requests are fetched again every 15 seconds.
+// chosen; when the brand or the filters hide every request, the List says so. A row opens the request drawer, whose ‹ › follow the list order. The requests are fetched again every 15 seconds.
 export function PipelinePage({
   me,
   brand,
@@ -162,7 +163,16 @@ export function PipelinePage({
       )}
       {!isReady && !loadError && <p className="muted">Loading…</p>}
       {isReady && <PipelineStats requests={brandRequests} />}
-      {isReady && brandRequests.length === 0 && (
+      {isReady && (
+        <div className="chips toolbar">
+          <select aria-label="Request type" value={filters.requestType} onChange={(event) => setFilters({ ...filters, requestType: event.target.value })}>
+            <option value="">All request types</option>
+            {listOptions(settings.requestTypes, filters.requestType)}
+          </select>
+          <FilterBar filters={filters} onChange={setFilters} page="pipeline" members={members} settings={settings} initiativeCodes={[]} />
+        </div>
+      )}
+      {isReady && requests.length === 0 && (
         <div className="empty-state">
           <h3>No requests yet</h3>
           <p>
@@ -172,25 +182,16 @@ export function PipelinePage({
           {newRequestButton}
         </div>
       )}
-      {isReady && brandRequests.length > 0 && (
-        <>
-          <div className="chips toolbar">
-            <select aria-label="Request type" value={filters.requestType} onChange={(event) => setFilters({ ...filters, requestType: event.target.value })}>
-              <option value="">All request types</option>
-              {listOptions(settings.requestTypes, filters.requestType)}
-            </select>
-            <FilterBar filters={filters} onChange={setFilters} page="pipeline" members={members} settings={settings} initiativeCodes={[]} />
-          </div>
-          <RequestListTable
-            requests={sortedListed}
-            members={members}
-            settings={settings}
-            sortKey={sortKey}
-            sortDirection={sortDirection}
-            onSort={sortBy}
-            onOpenRequest={onOpenRequest}
-          />
-        </>
+      {isReady && requests.length > 0 && (
+        <RequestListTable
+          requests={sortedListed}
+          members={members}
+          settings={settings}
+          sortKey={sortKey}
+          sortDirection={sortDirection}
+          onSort={sortBy}
+          onOpenRequest={onOpenRequest}
+        />
       )}
       {isReady && creating && (
         <CreateRequestModal
