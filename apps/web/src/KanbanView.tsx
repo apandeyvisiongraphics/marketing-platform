@@ -6,7 +6,9 @@ import { CheckinModal } from "./CheckinModal";
 import type { ItemPrefill } from "./CreateItemModal";
 import { sendDateChange } from "./dateChange";
 import { DateChangeModal } from "./DateChangeModal";
-import { KanbanBoard } from "./KanbanBoard";
+import { KanbanBoard, type CardDragState } from "./KanbanBoard";
+import { KanbanCard } from "./KanbanCard";
+import { canEditItem } from "./ItemDrawer";
 import { findGroupings, readColumnOrders, type BoardColumn } from "./kanbanColumns";
 import { moveCardToColumn, toggleCardDone, type KanbanMoveSetup } from "./kanbanMoves";
 import { healthLabels } from "./itemLabels";
@@ -133,6 +135,30 @@ export function KanbanView({
     }
   }
 
+  // Lists the open items a card waits on (legacy depTag, line 3438).
+  function findOpenWaitedOn(item: Item): Item[] {
+    return allItems.filter((other) => item.dependsOn.includes(other.id) && !other.archived && other.status !== "done" && other.status !== "dropped");
+  }
+
+  // Draws one item card for the board, with its tick, "Post today's update" and the drag state the board gives.
+  function renderCard(item: Item, dragState: CardDragState) {
+    return (
+      <KanbanCard
+        item={item}
+        groupBy={groupBy}
+        members={members}
+        openWaitedOn={findOpenWaitedOn(item)}
+        canEdit={canEditItem(item, me)}
+        isDragged={dragState.isDragged}
+        handleProps={dragState.handleProps}
+        onOpen={() => onOpenItem(item.id)}
+        onToggleDone={() => toggleCardDone(moveSetup, item)}
+        onPostUpdate={(light, note) => saveCheckin(item, light, note, `${item.title}: update posted`)}
+        showToast={showToast}
+      />
+    );
+  }
+
   // Sends the Status light modal's check-in, then closes the modal; a refusal keeps it open (legacy ckdgo, line 2369).
   async function sendDroppedCheckin(note: string): Promise<boolean> {
     if (!checkinAsk) return false;
@@ -156,19 +182,14 @@ export function KanbanView({
       </label>
       <KanbanBoard
         columns={columns}
-        groupBy={groupBy}
         boardKey={boardKey}
-        me={me}
-        members={members}
-        allItems={allItems}
         addLabel={isProjects ? "Project" : groupBy === "cadence" ? "Add" : "Task"}
-        onOpenItem={onOpenItem}
-        onToggleDone={(item) => toggleCardDone(moveSetup, item)}
+        canAddTo={() => true}
+        canMove={(item) => canEditItem(item, me)}
+        renderCard={renderCard}
         onAdd={addToColumn}
         onDrop={dropCard}
         onRefused={() => showToast("View only. You cannot move cards.")}
-        onPostUpdate={(item, light, note) => saveCheckin(item, light, note, `${item.title}: update posted`)}
-        showToast={showToast}
       />
       <p className="visually-hidden" aria-live="polite">
         {announcement}

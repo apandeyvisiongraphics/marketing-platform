@@ -1,59 +1,45 @@
-import { useState } from "react";
-import type { Health, Item, Me, Member } from "@platform/shared";
-import { canEditItem } from "./ItemDrawer";
-import { KanbanCard } from "./KanbanCard";
-import type { BoardColumn } from "./kanbanColumns";
+import { useState, type HTMLAttributes, type ReactNode } from "react";
+import type { KanbanColumn } from "./kanbanColumns";
 import { useKanbanDrag } from "./useKanbanDrag";
 
+// What the board tells a card it draws: whether it is the card being dragged, and the props of its ≡ handle.
+export type CardDragState = { isDragged: boolean; handleProps: HTMLAttributes<HTMLSpanElement> };
+
 // The Kanban board (legacy board override, lines 5050-5063): one column per value with its title and count, the cards
-// with their ≡ handles and a drop line while dragging, "Nothing here yet." in an empty column, and a "+ <kind>" button.
-// Folded columns ("No owner" and the like) show only their head until clicked, per board and grouping, in memory only.
-export function KanbanBoard({
+// with their ≡ handles and a drop line while dragging, "Nothing here yet." in an empty column, and a "+ <label>" button
+// in the columns canAddTo allows. Folded columns ("No owner" and the like) show only their head until clicked, per board
+// and grouping, in memory only. It draws any card with an id through renderCard: work items or pipeline requests.
+export function KanbanBoard<Card extends { id: number }>({
   columns,
-  groupBy,
   boardKey,
-  me,
-  members,
-  allItems,
   addLabel,
-  onOpenItem,
-  onToggleDone,
+  canAddTo,
+  canMove,
+  renderCard,
   onAdd,
   onDrop,
   onRefused,
-  onPostUpdate,
-  showToast,
 }: {
-  columns: BoardColumn[];
-  groupBy: string;
+  columns: (KanbanColumn & { items: Card[] })[];
   boardKey: string;
-  me: Me;
-  members: Member[];
-  allItems: Item[];
   addLabel: string;
-  onOpenItem: (itemId: number) => void;
-  onToggleDone: (item: Item) => void;
+  canAddTo: (columnKey: string) => boolean;
+  canMove: (card: Card) => boolean;
+  renderCard: (card: Card, dragState: CardDragState) => ReactNode;
   onAdd: (columnKey: string) => void;
-  onDrop: (item: Item, fromKey: string, toKey: string, ids: number[]) => void;
+  onDrop: (card: Card, fromKey: string, toKey: string, ids: number[]) => void;
   onRefused: () => void;
-  onPostUpdate: (item: Item, light: Health, note: string) => Promise<boolean>;
-  showToast: (message: string) => void;
 }) {
   const [unfolded, setUnfolded] = useState<string[]>([]);
-  const { dropTarget, buildHandleProps } = useKanbanDrag({ columns, canMove: (item) => canEditItem(item, me), onRefused, onDrop });
-
-  // Lists the open items a card waits on (legacy depTag, line 3438).
-  function findOpenWaitedOn(item: Item): Item[] {
-    return allItems.filter((other) => item.dependsOn.includes(other.id) && !other.archived && other.status !== "done" && other.status !== "dropped");
-  }
+  const { dropTarget, buildHandleProps } = useKanbanDrag({ columns, canMove, onRefused, onDrop });
 
   // Draws one column, folded or open.
-  function renderColumn(column: BoardColumn) {
+  function renderColumn(column: KanbanColumn & { items: Card[] }) {
     const foldKey = `${boardKey}|${column.key}`;
     const isFolded = column.folds && !unfolded.includes(foldKey);
     const isDropColumn = dropTarget?.columnKey === column.key;
     const draggedId = dropTarget?.itemId;
-    const shownCards = column.items.filter((item) => item.id !== draggedId);
+    const shownCards = column.items.filter((card) => card.id !== draggedId);
     return (
       <section key={column.key} className={`kanban-column${isFolded ? " folded" : ""}${isDropColumn ? " drop" : ""}`} aria-label={column.label} data-column-key={column.key}>
         {isFolded ? (
@@ -75,29 +61,19 @@ export function KanbanBoard({
             </div>
             <div className="kanban-body">
               {column.items.length === 0 && !isDropColumn && <p className="muted kanban-empty">Nothing here yet.</p>}
-              {column.items.map((item) => (
-                <div key={item.id} className="kanban-slot">
-                  {isDropColumn && shownCards.indexOf(item) === dropTarget.place && <div className="drop-line" />}
-                  <KanbanCard
-                    item={item}
-                    groupBy={groupBy}
-                    members={members}
-                    openWaitedOn={findOpenWaitedOn(item)}
-                    canEdit={canEditItem(item, me)}
-                    isDragged={item.id === draggedId}
-                    handleProps={buildHandleProps(item, column.key)}
-                    onOpen={() => onOpenItem(item.id)}
-                    onToggleDone={() => onToggleDone(item)}
-                    onPostUpdate={(light, note) => onPostUpdate(item, light, note)}
-                    showToast={showToast}
-                  />
+              {column.items.map((card) => (
+                <div key={card.id} className="kanban-slot">
+                  {isDropColumn && shownCards.indexOf(card) === dropTarget.place && <div className="drop-line" />}
+                  {renderCard(card, { isDragged: card.id === draggedId, handleProps: buildHandleProps(card, column.key) })}
                 </div>
               ))}
               {isDropColumn && dropTarget.place >= shownCards.length && <div className="drop-line" />}
             </div>
-            <button type="button" className="kanban-add" aria-label={`+ ${addLabel} in ${column.label}`} onClick={() => onAdd(column.key)}>
-              + {addLabel}
-            </button>
+            {canAddTo(column.key) && (
+              <button type="button" className="kanban-add" aria-label={`+ ${addLabel} in ${column.label}`} onClick={() => onAdd(column.key)}>
+                + {addLabel}
+              </button>
+            )}
           </>
         )}
       </section>

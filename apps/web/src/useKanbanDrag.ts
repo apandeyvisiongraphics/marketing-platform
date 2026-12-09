@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import type { Item } from "@platform/shared";
-import type { BoardColumn } from "./kanbanColumns";
+
+// Any card a board can move: a work item or a pipeline request.
+type BoardCard = { id: number };
+
+// A board column as the drag sees it: its key and its cards in board order.
+type CardColumn<Card extends BoardCard> = { key: string; items: Card[] };
 
 // Where a dragged card would land: its column and its place among the other cards there.
 type DropTarget = { itemId: number; columnKey: string; place: number };
 
 // A pointer that went down on a handle: the card, where it started, and whether the drag has begun.
-type PointerStart = {
-  item: Item;
+type PointerStart<Card extends BoardCard> = {
+  item: Card;
   fromKey: string;
   pointerId: number;
   startX: number;
@@ -28,7 +32,7 @@ const touchSlackPixels = 10;
 const refocusMilliseconds = 3000;
 
 // Lists the ids of a column's cards in board order.
-function listIds(column: BoardColumn): number[] {
+function listIds(column: CardColumn<BoardCard>): number[] {
   return column.items.map((item) => item.id);
 }
 
@@ -53,19 +57,20 @@ function findDropTarget(itemId: number, x: number, y: number): DropTarget | null
 // or pen starting after 5 px, a finger after a 170 ms hold (cancelled when it moves more than 10 px first), and the arrow
 // keys: up and down reorder in the column, left and right move to the next column. onDrop gets the card, both columns and
 // the target column's ids in their new order. canMove refuses a viewer; focus goes back to the handle after a key move.
-export function useKanbanDrag({
+// It moves any card with an id, so the item boards and the Pipeline board share it.
+export function useKanbanDrag<Card extends BoardCard>({
   columns,
   canMove,
   onRefused,
   onDrop,
 }: {
-  columns: BoardColumn[];
-  canMove: (item: Item) => boolean;
+  columns: CardColumn<Card>[];
+  canMove: (item: Card) => boolean;
   onRefused: () => void;
-  onDrop: (item: Item, fromKey: string, toKey: string, ids: number[]) => void;
+  onDrop: (item: Card, fromKey: string, toKey: string, ids: number[]) => void;
 }) {
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
-  const pointerStart = useRef<PointerStart | null>(null);
+  const pointerStart = useRef<PointerStart<Card> | null>(null);
   const handleToRefocus = useRef<number | null>(null);
 
   // Puts the focus back on the moved card's handle once it is drawn again, possibly in another column, unless the
@@ -76,26 +81,26 @@ export function useKanbanDrag({
   });
 
   // Starts following a pointer on a handle; a finger starts dragging after the hold.
-  function startPointer(event: PointerEvent<HTMLSpanElement>, item: Item, fromKey: string) {
+  function startPointer(event: PointerEvent<HTMLSpanElement>, item: Card, fromKey: string) {
     if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
     if (!canMove(item)) return onRefused();
     event.currentTarget.setPointerCapture(event.pointerId);
     const isTouch = event.pointerType === "touch";
-    const start: PointerStart = { item, fromKey, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, isTouch, isDragging: false, holdTimer: null, target: null };
+    const start: PointerStart<Card> = { item, fromKey, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, isTouch, isDragging: false, holdTimer: null, target: null };
     if (isTouch) start.holdTimer = setTimeout(() => beginDrag(start, start.startX, start.startY), touchHoldMilliseconds);
     pointerStart.current = start;
   }
 
   // Begins the drag and shows the drop line under the pointer.
-  function beginDrag(start: PointerStart, x: number, y: number) {
+  function beginDrag(start: PointerStart<Card>, x: number, y: number) {
     start.isDragging = true;
     placeDropLine(start, x, y);
   }
 
   // Moves the drop line to the column and place under the pointer.
-  function placeDropLine(start: PointerStart, x: number, y: number) {
+  function placeDropLine(start: PointerStart<Card>, x: number, y: number) {
     start.target = findDropTarget(start.item.id, x, y);
     setDropTarget(start.target);
   }
@@ -130,7 +135,7 @@ export function useKanbanDrag({
   }
 
   // Moves a card with the arrow keys on its handle: up and down inside its column, left and right to the next column's end.
-  function moveWithArrowKeys(event: KeyboardEvent<HTMLSpanElement>, item: Item, fromKey: string) {
+  function moveWithArrowKeys(event: KeyboardEvent<HTMLSpanElement>, item: Card, fromKey: string) {
     if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
     event.preventDefault();
     if (!canMove(item)) return onRefused();
@@ -157,7 +162,7 @@ export function useKanbanDrag({
   }
 
   // Gives the props of a card's ≡ handle.
-  function buildHandleProps(item: Item, fromKey: string) {
+  function buildHandleProps(item: Card, fromKey: string) {
     return {
       onPointerDown: (event: PointerEvent<HTMLSpanElement>) => startPointer(event, item, fromKey),
       onPointerMove: followPointer,

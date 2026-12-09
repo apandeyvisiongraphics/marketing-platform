@@ -34,13 +34,16 @@ export function findGroupings(isProjects: boolean) {
 }
 
 // The legacy due-date columns (legacy DUEC, line 5022).
-const dueColumns: KanbanColumn[] = [
+export const dueColumns: KanbanColumn[] = [
   { key: "past", label: "Past date", folds: false },
   { key: "week", label: "This week", folds: false },
   { key: "next", label: "Next week", folds: false },
   { key: "later", label: "Later", folds: false },
   { key: "none", label: "No date", folds: false },
 ];
+
+// The priority columns, Urgent first (legacy prioCols, line 5025).
+export const priorityColumns: KanbanColumn[] = Object.entries(priorityLabels).map(([priority, label]) => ({ key: priority, label, folds: false }));
 
 // The Status light columns (legacy lines 2679 and 2734): the lights worst first, then work with no light today.
 const lightColumns: KanbanColumn[] = [
@@ -56,16 +59,19 @@ const statusColumns: KanbanColumn[] = (["todo", "doing", "waiting", "review", "r
 }));
 
 // Builds an open column per value of a settings list, after a folded "nothing set" column (legacy listCols, line 1566).
-function buildListColumns(values: Settings["brands"], noneLabel: string): KanbanColumn[] {
+export function buildListColumns(values: Settings["brands"], noneLabel: string): KanbanColumn[] {
   const shown = values.filter((value) => !value.hidden).map((value) => ({ key: value.id, label: value.name, folds: false }));
   return [{ key: "", label: noneLabel, folds: true }, ...shown];
 }
 
+// Builds an open column per member, after a folded column for nobody with the given label (legacy personCols, line 1562).
+export function buildPersonColumns(members: Member[], noneLabel: string): KanbanColumn[] {
+  return [{ key: "", label: noneLabel, folds: true }, ...members.map((member) => ({ key: String(member.id), label: member.name, folds: false }))];
+}
+
 // Builds the columns of a grouping, in the legacy order (legacy lines 2679 and 2734, and prioCols, line 5025).
 function buildColumns(groupBy: string, members: Member[], settings: Settings, initiativeCodes: string[]): KanbanColumn[] {
-  if (groupBy === "owner") {
-    return [{ key: "", label: "No owner", folds: true }, ...members.map((member) => ({ key: String(member.id), label: member.name, folds: false }))];
-  }
+  if (groupBy === "owner") return buildPersonColumns(members, "No owner");
   if (groupBy === "type") return buildListColumns(settings.workTypes, "No work type");
   if (groupBy === "brand") return buildListColumns(settings.brands, "No brand");
   if (groupBy === "goal") return [{ key: "", label: "No goal", folds: true }, { key: "_adhoc", label: adHocGoalLabel, folds: false }];
@@ -76,7 +82,7 @@ function buildColumns(groupBy: string, members: Member[], settings: Settings, in
     const cadences = Object.entries(cadenceLabels).map(([cadence, label]) => ({ key: cadence, label, folds: false }));
     return [{ key: "", label: "One-off tasks", folds: false }, ...cadences];
   }
-  if (groupBy === "priority") return Object.entries(priorityLabels).map(([priority, label]) => ({ key: priority, label, folds: false }));
+  if (groupBy === "priority") return priorityColumns;
   if (groupBy === "due") return dueColumns;
   if (groupBy === "health") return lightColumns;
   return statusColumns;
