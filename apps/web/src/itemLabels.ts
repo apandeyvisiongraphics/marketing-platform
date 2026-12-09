@@ -63,3 +63,8 @@ export function findProgress(item: Item): number | null {
   if (parts.length > 0) return Math.round((parts.filter((part) => part.done).length / parts.length) * 100);
   return item.status === "done" ? 100 : null;
 }
+
+// Tells whether a status closes the work: Done or Dropped (legacy isOpen, line 1314).
+export function isClosedStatus(status: Item["status"]): boolean {
+  return status === "done" || status === "dropped";
+}

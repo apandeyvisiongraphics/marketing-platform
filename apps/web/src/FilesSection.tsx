@@ -103,7 +103,7 @@ export function FilesSection({
   async function openFile(event: MouseEvent<HTMLAnchorElement>, file: Attachment) {
     event.preventDefault();
     try {
-      const content = await downloadFile(userId, file.url);
+      const { content } = await downloadFile(userId, file.url);
       const objectUrl = URL.createObjectURL(content);
       const saveLink = document.createElement("a");
       saveLink.href = objectUrl;

@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { Item, Me, Member, Prefs, Settings } from "@platform/shared";
 import { downloadWeeklySheet, fetchItems, fetchMembers, fetchSettings, submitItemForReview, updateItem } from "./api";
-import { addDays, findIndiaDay, findMonday, findPeriodKey, formatDay, formatPeriod } from "./dates";
-import { canEditItem, ItemDrawer } from "./ItemDrawer";
-import { cadenceLabels, routineStateLabels, statusLabels } from "./itemLabels";
+import { addDays, findIndiaDay } from "./dates";
+import { ItemDrawer } from "./ItemDrawer";
+import { cadenceLabels, statusLabels } from "./itemLabels";
 import { isOpenWork } from "./itemFilters";
+import { MyWorkDone } from "./MyWorkDone";
+import { MyWorkRoutines } from "./MyWorkRoutines";
 import { MyWorkRow } from "./MyWorkRow";
 import { memberOptions } from "./options";
 import { PageHeader } from "./PageHeader";
-import { findNextRoutineState, findRoutineState, routineStateMarks } from "./routineLog";
 import { Toast, type ToastMessage } from "./Toast";
 import { readTextPref } from "./usePrefs";
 import { useRoutineTick } from "./useRoutineTick";
@@ -151,15 +152,15 @@ export function MyWorkPage({
     markSaving(item.id, false);
   }
 
-  // Downloads the chosen person's weekly sheet as weekly-sheet-<name>-<monday>.html (legacy ACT.sheet, line 3394).
+  // Downloads the chosen person's weekly sheet under the file name the server gives (legacy ACT.sheet, line 3394).
   async function saveWeeklySheet(event: MouseEvent<HTMLAnchorElement>, member: Member) {
     event.preventDefault();
     try {
-      const content = await downloadWeeklySheet(userId, member.id);
+      const { content, fileName } = await downloadWeeklySheet(userId, member.id);
       const objectUrl = URL.createObjectURL(content);
       const saveLink = document.createElement("a");
       saveLink.href = objectUrl;
-      saveLink.download = `weekly-sheet-${member.name.toLowerCase()}-${findMonday(findIndiaDay())}.html`;
+      saveLink.download = fileName ?? "weekly-sheet.html";
       saveLink.click();
       setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch (error) {
@@ -168,77 +169,37 @@ export function MyWorkPage({
   }
 
   const scope = readTextPref(prefs, "mwScope", "me");
-  const chosenMemberId = scope === "me" ? me.memberId! : scope === "all" ? null : Number(scope);
+  const myMemberId = me.memberId;
+  const chosenMemberId = scope === "me" ? myMemberId : scope === "all" ? null : Number(scope);
   const chosenMember = members?.find((member) => member.id === chosenMemberId) ?? null;
-  const title = chosenMemberId === null ? "Everyone's work" : chosenMemberId === me.memberId ? "My work" : `${chosenMember?.name ?? ""}'s work`;
+  const title = chosenMemberId === null ? "Everyone's work" : chosenMemberId === myMemberId ? "My work" : `${chosenMember?.name ?? ""}'s work`;
+  const isUnlinked = scope === "me" && myMemberId === null;
   const isReady = items !== null && members !== null && settings !== null;
 
   // Tells whether an item is the chosen person's, as owner or helper; with everyone shown, every item is.
   const isChosenPersons = (item: Item) => chosenMemberId === null || item.owner === chosenMemberId || item.helpers.includes(chosenMemberId);
   const groups = groupByDue((items ?? []).filter((item) => isOpenWork(item) && isChosenPersons(item)));
 
-  // Draws the "Routines this period" panel (legacy line 2209): each active routine with its cadence, period, owner when
-  // everyone is shown, and the tick box of the current period, which cycles done → skipped → to do.
-  function renderRoutines(routines: Item[]) {
-    const doneCount = routines.filter((item) => findRoutineState(item, findPeriodKey(item.cadence!)) === "done").length;
+  // Draws one due group with its count and rows; only Overdue shows when empty, with "Nothing overdue.".
+  function renderGroup(group: { name: string; items: Item[] }, loadedMembers: Member[], loadedSettings: Settings) {
     return (
-      <section className="panel" aria-label="Routines this period">
+      <section key={group.name} className="panel" aria-label={group.name}>
         <h2 className="panel-heading">
-          Routines this period{" "}
-          <small className="muted">
-            {doneCount}/{routines.length} done
-          </small>
+          {group.name} <small className="muted">{group.items.length}</small>
         </h2>
         <div className="rows">
-          {routines.length === 0 && <p className="muted review-line">No routines.</p>}
-          {routines.map((item) => {
-            const periodKey = findPeriodKey(item.cadence!);
-            const state = findRoutineState(item, periodKey);
-            const ownerName = members!.find((member) => member.id === item.owner)?.name ?? "";
-            const details = [cadenceLabels[item.cadence!], formatPeriod(item.cadence!, periodKey, true), ...(chosenMemberId === null ? [ownerName] : [])];
-            return (
-              <div key={item.id} className={`row-link ${state === "done" ? "health-done" : "health-none"}`}>
-                <span>
-                  <a className="row-link-title" href={`#item-${item.id}`}>
-                    <b>{item.title}</b>
-                  </a>
-                  <br />
-                  <small>{details.join(" · ")}</small>
-                </span>
-                <button
-                  type="button"
-                  className={`routine-box s-${state} cur`}
-                  title="Click to tick"
-                  aria-label={`${item.title}, ${formatPeriod(item.cadence!, periodKey)}: ${routineStateLabels[state]}`}
-                  disabled={!canEditItem(item, me)}
-                  onClick={() => tickRoutine(item, periodKey, findNextRoutineState(state))}
-                >
-                  {routineStateMarks[state]}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-    );
-  }
-
-  // Draws the "Done in the last 7 days" panel (legacy line 2210): the closed work struck through, with its close day.
-  function renderDone(doneItems: Item[]) {
-    return (
-      <section className="panel" aria-label="Done in the last 7 days">
-        <h2 className="panel-heading">
-          Done in the last 7 days <small className="muted">{doneItems.length}</small>
-        </h2>
-        <div className="rows">
-          {doneItems.length === 0 && <p className="muted review-line">Nothing finished this week yet.</p>}
-          {doneItems.map((item) => (
-            <a key={item.id} className="row-link health-done" href={`#item-${item.id}`}>
-              <span>
-                <b className="struck">{item.title}</b>
-              </span>
-              <small>{formatDay(findIndiaDay(new Date(item.doneAt!)))}</small>
-            </a>
+          {group.items.length === 0 && <p className="muted review-line">Nothing overdue.</p>}
+          {group.items.map((item) => (
+            <MyWorkRow
+              key={item.id}
+              item={item}
+              members={loadedMembers}
+              checkinSettings={loadedSettings.checkin}
+              showOwner={chosenMemberId === null}
+              canApprove={me.can.approve}
+              isSaving={savingIds.has(item.id)}
+              onFinish={finishItem}
+            />
           ))}
         </div>
       </section>
@@ -255,34 +216,11 @@ export function MyWorkPage({
     return (
       <div className="two-columns">
         <div className="stack">
-          {groups
-            .filter((group) => group.items.length > 0 || group.name === "Overdue")
-            .map((group) => (
-              <section key={group.name} className="panel" aria-label={group.name}>
-                <h2 className="panel-heading">
-                  {group.name} <small className="muted">{group.items.length}</small>
-                </h2>
-                <div className="rows">
-                  {group.items.length === 0 && <p className="muted review-line">Nothing overdue.</p>}
-                  {group.items.map((item) => (
-                    <MyWorkRow
-                      key={item.id}
-                      item={item}
-                      members={loadedMembers}
-                      checkinSettings={loadedSettings.checkin}
-                      showOwner={chosenMemberId === null}
-                      canApprove={me.can.approve}
-                      isSaving={savingIds.has(item.id)}
-                      onFinish={finishItem}
-                    />
-                  ))}
-                </div>
-              </section>
-            ))}
+          {groups.filter((group) => group.items.length > 0 || group.name === "Overdue").map((group) => renderGroup(group, loadedMembers, loadedSettings))}
         </div>
         <div className="stack">
-          {renderRoutines(routines)}
-          {renderDone(doneItems)}
+          <MyWorkRoutines routines={routines} members={loadedMembers} me={me} showOwner={chosenMemberId === null} onTick={tickRoutine} />
+          <MyWorkDone doneItems={doneItems} />
         </div>
       </div>
     );
@@ -318,7 +256,8 @@ export function MyWorkPage({
         </p>
       )}
       {!isReady && !loadError && <p className="muted">Loading…</p>}
-      {isReady && renderBody(items, members, settings)}
+      {isUnlinked && <p className="banner">No team member is linked to this email.</p>}
+      {isReady && !isUnlinked && renderBody(items, members, settings)}
       {isReady && openItemId !== null && (
         <ItemDrawer
           key={openItemId}
