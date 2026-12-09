@@ -156,3 +156,4 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-09 | Bulk "Remove goal". | Not offered; bulk goalId takes "_adhoc" only. | The goal is required (F2) and the spec does not say what clearing it means. Revisit with goals in slice 6. |
 | 2026-12-09 | A member's bulk close. | Refused with the approve message; not turned into "submit for review". | Legacy bulkDenied refuses; decision 9. |
 | 2026-12-09 | Bulk owner notification count and the "Updated" count. | Count only items that really changed. | A count of unchanged items would mislead; legacy counted the whole selection. |
+| 2026-12-09 | Bulk refusal when the selection has other people's work. | The single-edit owner-rule text, naming the first owner. | Same rule as a single edit (section 6); one message for one rule. Legacy had a separate bulk wording. |
