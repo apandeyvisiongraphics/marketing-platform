@@ -1,5 +1,27 @@
-import { ListNameSchema, SettingsSchema, type ListValue, type Settings, type Template } from "@platform/shared";
+import {
+  ListNameSchema,
+  QuarterSettingSchema,
+  SettingsSchema,
+  type ListValue,
+  type QuarterSetting,
+  type QuarterUpdate,
+  type Settings,
+  type Template,
+} from "@platform/shared";
 import type { Db } from "./db";
+
+// Creates or changes one goal quarter column (F15, PUT /api/settings/quarters/:id) in one statement: only the sent
+// fields change; a new quarter is shown and not archived unless sent otherwise, and without an order it goes last.
+export async function saveQuarter(db: Db, id: string, changes: QuarterUpdate): Promise<QuarterSetting> {
+  const result = await db.query(
+    `INSERT INTO quarters (id, hidden, archived, sort_order) VALUES ($1, COALESCE($2, false), COALESCE($3, false), $4)
+     ON CONFLICT (id) DO UPDATE SET hidden = COALESCE($2, quarters.hidden), archived = COALESCE($3, quarters.archived),
+       sort_order = COALESCE($4, quarters.sort_order)
+     RETURNING id, hidden, archived`,
+    [id, changes.hidden ?? null, changes.archived ?? null, changes.order ?? null],
+  );
+  return QuarterSettingSchema.parse(result.rows[0]);
+}
 
 // Reads every setting the app needs, in the shape of the Settings contract (spec section 5).
 export async function readSettings(db: Db): Promise<Settings> {

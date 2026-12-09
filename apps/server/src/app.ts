@@ -9,6 +9,8 @@ import {
   DateChangeSchema,
   DateRequestApproveSchema,
   DateRequestDeclineSchema,
+  GoalCreateSchema,
+  GoalUpdateSchema,
   HistoryQuerySchema,
   ItemBulkUpdateSchema,
   ItemCreateSchema,
@@ -22,6 +24,8 @@ import {
   MilestoneCreateSchema,
   MilestoneUpdateSchema,
   PrefsSchema,
+  QuarterSchema,
+  QuarterUpdateSchema,
   RequestConvertSchema,
   RequestCreateSchema,
   RequestUpdateSchema,
@@ -42,6 +46,7 @@ import type { DbWithTransactions } from "./db";
 import { requireAdmin, requirePermission, requireSignedIn, requireUser } from "./auth";
 import { copyYesterdayCheckins, listCheckins, saveCheckins } from "./checkins";
 import type { FileStorage } from "./file-storage";
+import { createGoal, deleteGoal, findGoalIdByLegacyId, goalRefusals, listGoals, updateGoal } from "./goals";
 import {
   addFile,
   addLink,
@@ -81,7 +86,7 @@ import {
   updateRequest,
 } from "./requests";
 import { setRoutineState } from "./routine-log";
-import { readSettings } from "./settings";
+import { readSettings, saveQuarter } from "./settings";
 import { listUsers } from "./users";
 import { buildWeeklySheet } from "./weekly-sheet";
 
@@ -138,6 +143,24 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     "/api/settings",
     { preHandler: requireUser(options.db, options.devAuth) },
     async () => readSettings(options.db),
+  );
+
+  // Creates or changes one goal quarter column (F15): hidden, archived or its order. Admin or `goals`; the refusal is
+  // the artifact's goals toast. The id must be a quarter code such as 2026-Q1.
+  app.put<{ Params: { id: string } }>(
+    "/api/settings/quarters/:id",
+    { preHandler: requirePermission(options.db, options.devAuth, "goals", goalRefusals.change.error) },
+    async (request, reply) => {
+      const id = QuarterSchema.safeParse(request.params.id);
+      if (!id.success) {
+        return reply.code(400).send({ error: "The quarter id must look like 2026-Q1." });
+      }
+      const changes = QuarterUpdateSchema.safeParse(request.body);
+      if (!changes.success) {
+        return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
+      }
+      return saveQuarter(options.db, id.data, changes.data);
+    },
   );
 
   // Lists the team for any linked member. `?all=true` also lists members removed from the team.
@@ -772,8 +795,54 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     },
   );
 
+  // Lists the goals that are not deleted, in their saved order (F15), for any linked member.
+  app.get("/api/goals", { preHandler: requireUser(options.db, options.devAuth) }, async () => listGoals(options.db));
+
+  // Adds a goal (F15) with the "+ Goal" modal's title, quarter and owner. Needs `goals`; the refusal is the artifact's toast.
+  app.post(
+    "/api/goals",
+    { preHandler: requirePermission(options.db, options.devAuth, "goals", goalRefusals.change.error) },
+    async (request, reply) => {
+      const body = GoalCreateSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await createGoal(options.db, body.data, toActor(request.me!)), 201);
+    },
+  );
+
+  // Changes only the sent fields of a goal (F15, F16), each metric field on its own; kpiIds replaces the linked KPIs.
+  // Needs `goals`, and the DEMO label is admin only. History is written in the same transaction.
+  app.patch<{ Params: { id: string } }>(
+    "/api/goals/:id",
+    { preHandler: requirePermission(options.db, options.devAuth, "goals", goalRefusals.change.error) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The goal id must be a whole number." });
+      }
+      const changes = GoalUpdateSchema.safeParse(request.body);
+      if (!changes.success) {
+        return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
+      }
+      return sendItemResult(reply, await updateGoal(options.db, id, changes.data, toActor(request.me!)), 200);
+    },
+  );
+
+  // Moves a goal to the trash (slice 6 brief, decision 3); its linked work keeps the goal. Needs `goals`.
+  app.delete<{ Params: { id: string } }>(
+    "/api/goals/:id",
+    { preHandler: requirePermission(options.db, options.devAuth, "goals", goalRefusals.change.error) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The goal id must be a whole number." });
+      }
+      return sendItemResult(reply, await deleteGoal(options.db, id, toActor(request.me!)), 200);
+    },
+  );
+
   // Finds a record's new id from its old artifact id, so old links like #item-it-… keep working (F49, Q45).
-  // Goals have no table until slice 6, so their old ids are not found yet.
   app.get<{ Params: { type: string; legacyId: string } }>(
     "/api/legacy/:type/:legacyId",
     { preHandler: requireUser(options.db, options.devAuth) },
@@ -807,19 +876,19 @@ const maximumFileBytes = 20 * 1024 * 1024;
 // The largest preferences body accepted: 64 KB (slice 4 brief, decision 1).
 const maximumPrefsBytes = 64 * 1024;
 
-// The caller of an item or request write. requireUser has already made sure they are a linked, active member.
+// The caller of an item, request or goal write. requireUser has already made sure they are a linked, active member.
 function toActor(me: Me): Actor {
   return { memberId: me.memberId!, can: me.can, isAdmin: me.role === "admin" };
 }
 
-// Finds the new id of an item or request from its old artifact id. Goals have no table until slice 6, so null.
+// Finds the new id of an item, goal or request from its old artifact id.
 async function findIdByLegacyId(db: DbWithTransactions, type: LegacyLookup["type"], legacyId: string): Promise<number | null> {
   if (type === "items") return findItemIdByLegacyId(db, legacyId);
-  if (type === "requests") return findRequestIdByLegacyId(db, legacyId);
-  return null;
+  if (type === "goals") return findGoalIdByLegacyId(db, legacyId);
+  return findRequestIdByLegacyId(db, legacyId);
 }
 
-// Answers an item or request write: its result with the success status, or the refusal's status and message.
+// Answers an item, request or goal write: its result with the success status, or the refusal's status and message.
 function sendItemResult<Result extends object>(reply: FastifyReply, result: Result | ItemRefusal, successCode: 200 | 201) {
   if ("statusCode" in result) {
     return reply.code(result.statusCode).send({ error: result.error });
