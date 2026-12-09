@@ -196,7 +196,6 @@ export function PipelinePage({
       {isReady && creating && (
         <CreateRequestModal
           userId={userId}
-          me={me}
           members={members}
           settings={settings}
           onCreated={openCreatedRequest}
