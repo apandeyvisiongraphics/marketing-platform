@@ -149,3 +149,4 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-08 | Goal columns on Kanban. | Only "No goal" and "Ad hoc / business as usual". | Items can only carry "_adhoc" until goals arrive in slice 6 (Q55, brief decision 6). |
 | 2026-12-09 | Which light puts a card in a Status light column. | Today's check-in light; a card with no check-in today goes to "No status yet". | Matches the totals on the Check-in page (slice 3) and keeps a stale light from looking current. Legacy used the stored `health` field. |
 | 2026-12-09 | Card update box textarea name. | Accessible name "Today's update". | Legacy has no label; a field needs a name for screen readers. |
+| 2026-12-09 | @ names in the Daily check-in grid pop-up reason. | Saved as mention ids, through the shared check-in entry builder. | Legacy recordCheckin turns names into ids on every path. |
