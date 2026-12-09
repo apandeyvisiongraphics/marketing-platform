@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Item, ListValue, Me, Prefs, Settings, User } from "@platform/shared";
 import { fetchDevUsers, fetchItems, fetchMe, fetchRequests, fetchSettings, findItemIdByLegacyId, findRequestIdByLegacyId } from "./api";
 import { CheckinPage } from "./CheckinPage";
+import { GoalsPage } from "./GoalsPage";
 import { listOptions } from "./options";
 import { ItemListPage } from "./ItemListPage";
 import { MyWorkPage } from "./MyWorkPage";
@@ -204,6 +205,9 @@ export function App() {
     }
     if (shownPage.page.id === "review") {
       return <ReviewQueuePage key={me.user.id} me={me} brand={brand} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
+    }
+    if (shownPage.page.id === "goals") {
+      return <GoalsPage key={me.user.id} me={me} brand={brand} prefs={prefs} setPref={setPref} />;
     }
     if (shownPage.page.id === "pipeline") {
       return (

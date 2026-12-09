@@ -7,6 +7,9 @@ import type {
   CheckinResult,
   DateChange,
   DateChangeResult,
+  Goal,
+  GoalCreate,
+  GoalUpdate,
   HistoryFeedEntry,
   Item,
   ItemBulkResult,
@@ -24,6 +27,8 @@ import type {
   MilestoneUpdate,
   OkResult,
   Prefs,
+  QuarterSetting,
+  QuarterUpdate,
   Request as PipelineRequest,
   RequestConvert,
   RequestConvertResult,
@@ -423,4 +428,40 @@ export async function findRequestIdByLegacyId(userId: number, legacyId: string):
   const response = await fetch(`/api/legacy/requests/${encodeURIComponent(legacyId)}`, { headers: devUserHeaders(userId) });
   const found: LegacyLookup = await readResponse(response);
   return found.id;
+}
+
+// Gets every goal that is not deleted (F15), for the Goals board.
+export async function fetchGoals(userId: number): Promise<Goal[]> {
+  const response = await fetch("/api/goals", { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Adds a goal from the "New goal" modal (F15) and returns it as the server saved it. The server needs `goals`.
+export async function createGoal(userId: number, goal: GoalCreate): Promise<Goal> {
+  const response = await fetch("/api/goals", {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(goal),
+  });
+  return readResponse(response);
+}
+
+// Saves only the given fields of a goal (F15) and returns the goal as the server saved it. The server needs `goals`.
+export async function updateGoal(userId: number, goalId: number, changes: GoalUpdate): Promise<Goal> {
+  const response = await fetch(`/api/goals/${goalId}`, {
+    method: "PATCH",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  return readResponse(response);
+}
+
+// Creates or changes one goal quarter column: hidden, archived or its order (F15). Admin or `goals`.
+export async function saveQuarter(userId: number, quarterId: string, changes: QuarterUpdate): Promise<QuarterSetting> {
+  const response = await fetch(`/api/settings/quarters/${encodeURIComponent(quarterId)}`, {
+    method: "PUT",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  return readResponse(response);
 }
