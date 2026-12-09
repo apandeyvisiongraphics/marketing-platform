@@ -141,3 +141,10 @@ and "→ <Kind>: <status>" when converted. Drop on a Needed by bucket sets a dat
 Server-side permission on every write; strict Zod bodies; whole-number ids; parameterised SQL; http(s) only for deliverableUrl;
 text limits; one transaction per action; no request data from another record leaks into a 404 answer; e2e covers a member
 without `pipeline` and an unlinked account.
+
+## 6. Part 5-4 details (request files and links, F25)
+- Routes (SPEC:506-508): `POST /api/requests/:id/links` `{ url, label? }`, `POST /api/requests/:id/files` (multipart field `file`, one file ≤ 20 MB, DEC 2026-12-08), `PATCH /api/attachments/:attachmentId` `{ deleted }` for an attachment of a request. Who may call: `pipeline` (403 "Your role cannot change pipeline requests. Ask Priyanka or Amit."). `GET /api/files/:id` downloads a request's file like an item's (signed in).
+- Same rules, limits and messages as the item routes in `item-attachments.ts` (http(s) only links, size limit, "Choose a file to upload.", undo check with `updated_at`). A deleted or unknown request answers 404 "Request not found.".
+- History on the request (`record_type = 'requests'`), like items write for links and files; `attachmentCount` on `Request` counts them.
+- Screen: the request drawer gets the same "Files & links" section the item drawer has (`FilesSection.tsx`), placed after "Creative brief" and before History (L:1986 `filesSec(x)`), with the same labels: "Add link", "Upload file (up to 20 MB)", remove with Undo.
+- Copied files (5-2 convert) share a `storage_key`: removing the request's file must not touch the item's copy.
