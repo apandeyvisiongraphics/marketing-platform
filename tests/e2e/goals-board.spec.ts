@@ -96,7 +96,7 @@ async function pickUnusedQuarter(request: APIRequestContext): Promise<string> {
 
 // An order smaller than any earlier run's, so this test's quarter columns come first on the board and stay in view.
 function orderBeforeEveryColumn() {
-  return -Math.floor(Date.now() / 1000) * 2;
+  return -Math.floor(Date.now() / 1000);
 }
 
 // Creates a shown quarter column as Manu at the given order and returns its code; it is archived after the test.
