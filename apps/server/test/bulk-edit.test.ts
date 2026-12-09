@@ -274,4 +274,23 @@ describe("POST /api/items/bulk", () => {
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error: "brand: This code is not in the brands list." });
   });
+
+  it("links every item to a real goal, and refuses an unknown or deleted goal", async () => {
+    const goal = await selectRows("INSERT INTO goals (title, sort_order) VALUES ('Bulk goal', 0) RETURNING id");
+    const goalId = Number(goal[0].id);
+    const tasks = [await createItem(), await createItem()];
+    const response = await bulkEdit(team.admin.user, tasks, { goalId });
+    expect(response.json()).toEqual({ updated: tasks });
+    expect(await selectRows("SELECT is_ad_hoc, goal_id FROM items WHERE id = ANY($1::int[])", [tasks])).toEqual([
+      { is_ad_hoc: false, goal_id: goalId },
+      { is_ad_hoc: false, goal_id: goalId },
+    ]);
+    await selectRows("UPDATE goals SET deleted_at = now() WHERE id = $1", [goalId]);
+    const other = await createItem();
+    for (const refusedGoalId of [goalId, 2147483000]) {
+      const refused = await bulkEdit(team.admin.user, [other], { goalId: refusedGoalId });
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json()).toEqual({ error: "goalId: No goal has this id." });
+    }
+  });
 });

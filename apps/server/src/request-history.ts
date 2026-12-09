@@ -1,6 +1,6 @@
 import type { HistoryEntry } from "@platform/shared";
 import type { Db } from "./db";
-import { describeAttachmentAction, readNames, toHistoryEntry, valueLabels, type Names } from "./item-history";
+import { describeAttachmentAction, describeGoal, readNames, toHistoryEntry, valueLabels, type Names } from "./item-history";
 
 // The label of each request field in history text, as the artifact's request drawer names it (legacy FLBL).
 const fieldLabels: Record<string, string> = {
@@ -68,7 +68,7 @@ function describeRequestHistoryRow(row: Record<string, unknown>, names: Names): 
 // Turns one stored request value into words: names for people and list codes, labels for fixed values.
 function formatValue(field: string, value: unknown, names: Names): string {
   if (field === "assignee") return value === null ? "Not assigned" : (names.members.get(Number(value)) ?? "Someone");
-  if (field === "goalId") return value === "_adhoc" ? "Ad hoc / business as usual" : "No goal";
+  if (field === "goalId") return describeGoal(value, names);
   if (value === null) return "—";
   if (field === "stage") return stageLabels[String(value)] ?? String(value);
   if (field === "priority") return valueLabels.priority[String(value)] ?? String(value);

@@ -11,6 +11,7 @@ import {
   type Me,
 } from "@platform/shared";
 import { runInTransaction, type Db, type DbWithTransactions } from "./db";
+import { isLinkableGoal } from "./goals";
 import { readItemHistory } from "./item-history";
 import { addDays, addTemplateMilestones, findProjectTemplate, type ProjectTemplate } from "./project-templates";
 import { deliverLinkedRequest } from "./requests";
@@ -282,16 +283,16 @@ function withTemplateDefaults(body: ItemCreate, template: ProjectTemplate): Item
   return { ...body, type: body.type ?? template.workType, due: body.due ?? dueFromTemplate };
 }
 
-// Adds the item row with its origin. Every item is Ad hoc until goals exist (slice 6), starts Assigned,
+// Adds the item row with its origin and goal ("_adhoc" is Ad hoc, Q19). It starts Assigned,
 // and is ordered by its creation time in milliseconds, as in the artifact. An empty description is not set.
 // A routine without a cadence is weekly, the artifact's default.
 async function insertItem(db: Db, body: ItemCreate, origin: ItemOrigin, createdBy: number): Promise<number> {
   const result = await db.query(
     `INSERT INTO items (kind, title, owner_id, is_ad_hoc, work_type, brand, initiative, cadence, start_date,
        due_date, content_type, publish_date, activity_type, quantity, priority, extra, sort_order, created_by, updated_by,
-       source, request_id, description)
-     VALUES ($1, $2, $3, true, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-       (extract(epoch FROM clock_timestamp()) * 1000)::bigint, $16, $16, $17, $18, $19)
+       source, request_id, description, goal_id)
+     VALUES ($1, $2, $3, $20, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+       (extract(epoch FROM clock_timestamp()) * 1000)::bigint, $16, $16, $17, $18, $19, $21)
      RETURNING id`,
     [
       body.kind,
@@ -313,6 +314,8 @@ async function insertItem(db: Db, body: ItemCreate, origin: ItemOrigin, createdB
       origin.source,
       origin.requestId,
       origin.desc || null,
+      body.goalId === "_adhoc",
+      body.goalId === "_adhoc" ? null : body.goalId,
     ],
   );
   return Number(result.rows[0].id);
@@ -337,7 +340,7 @@ export async function updateItem(
     if (ownerRefusal) return ownerRefusal;
     const undoRefusal = isUndo && (await checkUndoConflict(transaction, id, expectedUpdatedAt));
     if (undoRefusal) return undoRefusal;
-    const unknownReference = await findUnknownReference(transaction, keepNewPeople(before, changes));
+    const unknownReference = await findUnknownReference(transaction, keepNewReferences(before, changes));
     if (unknownReference) return { statusCode: 400, error: unknownReference };
     const dependencyRefusal = changes.dependsOn && (await checkNewDependencies(transaction, before, changes.dependsOn));
     if (dependencyRefusal) return { statusCode: 400, error: dependencyRefusal };
@@ -471,12 +474,15 @@ async function findMemberName(db: Db, memberId: number): Promise<string> {
   return String(result.rows[0].name);
 }
 
-// Checks that the people are active team members and the codes are in their settings lists.
-// Returns the 400 message for the first one that is not, or null when all are known.
+// Checks that a goal id is a goal that is not deleted, the people are active team members and the codes are in their
+// settings lists. Returns the 400 message for the first one that is not, or null when all are known.
 export async function findUnknownReference(
   db: Db,
-  fields: Partial<Record<"owner" | "blockWho" | keyof typeof listOfField, string | number | null>> & { helpers?: number[] },
+  fields: Partial<Record<"goalId" | "owner" | "blockWho" | keyof typeof listOfField, string | number | null>> & { helpers?: number[] },
 ): Promise<string | null> {
+  if (typeof fields.goalId === "number" && !(await isLinkableGoal(db, fields.goalId))) {
+    return "goalId: No goal has this id.";
+  }
   if (fields.owner != null && !(await areActiveMembers(db, [Number(fields.owner)]))) {
     return "owner: No active team member has this id.";
   }
@@ -495,14 +501,15 @@ export async function findUnknownReference(
   return null;
 }
 
-// Narrows a change to the people who are new to the item: the owner and the blocker owner only when they change,
-// and only the added helpers. Only they must be active, so someone who has since left the team stays on the item
-// and does not block later changes.
-export function keepNewPeople(item: Item, changes: ItemChanges): ItemChanges {
+// Narrows a change to the references that are new to the item: the goal, the owner and the blocker owner only when
+// they change, and only the added helpers. Only they are checked, so someone who has since left the team, or a goal
+// deleted since, stays on the item and does not block later changes.
+export function keepNewReferences(item: Item, changes: ItemChanges): ItemChanges {
+  const goalId = changes.goalId === item.goalId ? undefined : changes.goalId;
   const owner = changes.owner === item.owner ? undefined : changes.owner;
   const blockWho = changes.blockWho === item.blockWho ? undefined : changes.blockWho;
   const helpers = changes.helpers && listAddedHelpers(item, changes.helpers);
-  return { ...changes, owner, blockWho, helpers };
+  return { ...changes, goalId, owner, blockWho, helpers };
 }
 
 // Checks the items an item is to wait on (F27). It cannot wait on itself, and each newly added one must be
@@ -652,7 +659,10 @@ async function updateItemRow(
     values.push(comparable(field, wanted[field]));
     assignments.push(`${column} = $${values.length}`);
   }
-  if (changed.includes("goalId")) assignments.push("is_ad_hoc = true", "goal_id = NULL");
+  if (changed.includes("goalId")) {
+    values.push(wanted.goalId === "_adhoc" ? null : wanted.goalId);
+    assignments.push(`is_ad_hoc = ${wanted.goalId === "_adhoc"}`, `goal_id = $${values.length}`);
+  }
   const extra = Object.fromEntries(changed.filter((field) => extraFields.includes(field)).map((field) => [field, wanted[field]]));
   if (Object.keys(extra).length > 0) {
     values.push(JSON.stringify(extra));

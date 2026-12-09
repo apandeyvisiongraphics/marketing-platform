@@ -4,7 +4,7 @@ import {
   checkOwnerRule,
   findFieldRefusal,
   findUnknownReference,
-  keepNewPeople,
+  keepNewReferences,
   listChangedFields,
   lockItemsByIds,
   notify,
@@ -54,7 +54,7 @@ async function planBulkChange(
   const ownerRefusal = await checkOwnerRule(db, before, actor);
   if (ownerRefusal) return ownerRefusal;
   const wanted = before.kind === "routine" ? withoutStatusAndDue(changes) : changes;
-  const unknownReference = await findUnknownReference(db, keepNewPeople(before, wanted));
+  const unknownReference = await findUnknownReference(db, keepNewReferences(before, wanted));
   if (unknownReference) return { statusCode: 400, error: unknownReference };
   const changed = listChangedFields(before, wanted);
   if (changed.includes("due") && before.due !== null && wanted.due != null) return refusals.bulkMoveDue;

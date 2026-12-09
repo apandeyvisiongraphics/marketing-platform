@@ -8,6 +8,7 @@ import {
   type RequestUpdate,
 } from "@platform/shared";
 import { runInTransaction, type Db, type DbWithTransactions } from "./db";
+import { isLinkableGoal } from "./goals";
 import {
   areActiveMembers,
   attachmentJson,
@@ -40,7 +41,7 @@ const requestColumns = `id, num, title, request_type, stage, brand, priority, sa
   (SELECT count(*)::int FROM comments WHERE record_type = 'requests' AND record_id = requests.id) AS comment_count,
   created_at, created_by, updated_at, updated_by`;
 
-// The requests column of each field that is saved as sent. goalId is saved through is_ad_hoc.
+// The requests column of each field that is saved as sent. goalId is saved through is_ad_hoc and goal_id.
 const columnOfField: Partial<Record<keyof RequestUpdate, string>> = {
   title: "title",
   reqType: "request_type",
@@ -119,8 +120,8 @@ export async function createRequest(db: DbWithTransactions, body: RequestCreate,
 async function insertRequest(db: Db, body: RequestCreate, createdBy: number): Promise<number> {
   const result = await db.query(
     `INSERT INTO requests (title, request_type, brand, requester, account, needed_by, priority, assignee_id, is_ad_hoc,
-       purpose, details, sort_order, created_by, updated_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, (extract(epoch FROM clock_timestamp()) * 1000)::bigint, $12, $12)
+       purpose, details, sort_order, created_by, updated_by, goal_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, (extract(epoch FROM clock_timestamp()) * 1000)::bigint, $12, $12, $13)
      RETURNING id`,
     [
       body.title,
@@ -135,6 +136,7 @@ async function insertRequest(db: Db, body: RequestCreate, createdBy: number): Pr
       body.purpose ?? "",
       body.details ?? "",
       createdBy,
+      typeof body.goalId === "number" ? body.goalId : null,
     ],
   );
   return Number(result.rows[0].id);
@@ -207,12 +209,15 @@ export async function lockRequestById(db: Db, id: number): Promise<Request | nul
   return result.rows.length > 0 ? toRequest(result.rows[0]) : null;
 }
 
-// Checks that the assignee is an active team member and the codes are in their settings lists.
-// Returns the 400 message for the first one that is not, or null when all are known.
+// Checks that a goal id is a goal that is not deleted, the assignee is an active team member and the codes are in
+// their settings lists. Returns the 400 message for the first one that is not, or null when all are known.
 async function findUnknownRequestReference(
   db: Db,
-  fields: Partial<Record<"assignee" | keyof typeof listOfField, string | number | null>>,
+  fields: Partial<Record<"goalId" | "assignee" | keyof typeof listOfField, string | number | null>>,
 ): Promise<string | null> {
+  if (typeof fields.goalId === "number" && !(await isLinkableGoal(db, fields.goalId))) {
+    return "goalId: No goal has this id.";
+  }
   if (fields.assignee != null && !(await areActiveMembers(db, [Number(fields.assignee)]))) {
     return "assignee: No active team member has this id.";
   }
@@ -254,8 +259,8 @@ async function updateRequestRow(db: Db, before: Request, changes: RequestUpdate,
     assignments.push(`${column} = $${values.length}`);
   }
   if (changed.includes("goalId")) {
-    values.push(changes.goalId === "_adhoc");
-    assignments.push(`is_ad_hoc = $${values.length}`, "goal_id = NULL");
+    values.push(changes.goalId === "_adhoc", typeof changes.goalId === "number" ? changes.goalId : null);
+    assignments.push(`is_ad_hoc = $${values.length - 1}`, `goal_id = $${values.length}`);
   }
   if (changed.includes("completedOn")) {
     assignments.push(changes.completedOn === null ? "completed_at = NULL" : "completed_at = COALESCE(completed_at, now())");

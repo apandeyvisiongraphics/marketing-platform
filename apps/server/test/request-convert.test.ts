@@ -95,6 +95,12 @@ function convertAs(userId: number, requestId: number | string, body: object, dat
   return requestAs(userId, "POST", `/api/requests/${requestId}/convert`, body, database);
 }
 
+// Adds a goal straight to the database and returns its id.
+async function addGoal(title: string): Promise<number> {
+  const result = await client.query("INSERT INTO goals (title, sort_order) VALUES ($1, 0) RETURNING id", [title]);
+  return Number(result.rows[0].id);
+}
+
 // Takes one permission away from members, as an admin would in Team & permissions.
 async function denyMembers(permission: string) {
   await client.query(`UPDATE app_settings SET value = jsonb_set(value, ARRAY[$1, 'member'], '0') WHERE key = 'perms'`, [permission]);
@@ -315,6 +321,31 @@ describe("POST /api/requests/:id/convert", () => {
     expect(unknownCode.json()).toEqual({ error: "actType: This code is not in the activityTypes list." });
     const templateOnTask = await convertAs(team.ops.user, requestId, { ...taskConvertBody, templateId: "convert_test" });
     expect(templateOnTask.json()).toEqual({ error: "templateId: Only projects use a template." });
+    expect(await countItemsOfRequest(requestId)).toBe(0);
+  });
+
+  // A real goal goes to both the work and the request (slice 6 brief, decision 4).
+  it("converts a request with a goal", async () => {
+    const goalId = await addGoal("Grow trade show leads");
+    const requestId = await createRequest();
+    const response = await convertAs(team.ops.user, requestId, { ...taskConvertBody, goalId });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().item.goalId).toBe(goalId);
+    expect(response.json().request.goalId).toBe(goalId);
+    const stored = await client.query("SELECT is_ad_hoc, goal_id FROM requests WHERE id = $1", [requestId]);
+    expect(stored.rows[0]).toEqual({ is_ad_hoc: false, goal_id: goalId });
+  });
+
+  // An unknown or deleted goal is refused and nothing is made.
+  it("answers 400 for an unknown or deleted goal", async () => {
+    const deletedGoal = await addGoal("Old goal");
+    await client.query("UPDATE goals SET deleted_at = now() WHERE id = $1", [deletedGoal]);
+    const requestId = await createRequest();
+    for (const goalId of [deletedGoal, 2147483000]) {
+      const response = await convertAs(team.ops.user, requestId, { ...taskConvertBody, goalId });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "goalId: No goal has this id." });
+    }
     expect(await countItemsOfRequest(requestId)).toBe(0);
   });
 

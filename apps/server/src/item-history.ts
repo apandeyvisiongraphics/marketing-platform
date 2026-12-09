@@ -74,8 +74,8 @@ const listOfField: Record<string, string> = {
   channel: "channels",
 };
 
-// The names history text needs: team members by id, and list values by "list:code".
-export type Names = { members: Map<number, string>; listValues: Map<string, string> };
+// The names history text needs: team members by id, goal titles by id, and list values by "list:code".
+export type Names = { members: Map<number, string>; goals: Map<number, string>; listValues: Map<string, string> };
 
 // Reads an item's history, newest first, with the display text for each line.
 export async function readItemHistory(db: Db, itemId: number): Promise<HistoryEntry[]> {
@@ -119,12 +119,15 @@ export function toHistoryEntry(row: Record<string, unknown>, text: string): Hist
   };
 }
 
-// Reads every team member's name and every list value's name, to turn ids and codes into words.
+// Reads every team member's name, every goal's title (deleted goals too, so old lines still read well) and every
+// list value's name, to turn ids and codes into words.
 export async function readNames(db: Db): Promise<Names> {
   const members = await db.query("SELECT id, name FROM team_members");
+  const goals = await db.query("SELECT id, title FROM goals");
   const listValues = await db.query("SELECT list, code, name FROM list_values");
   return {
     members: new Map(members.rows.map((row) => [Number(row.id), String(row.name)])),
+    goals: new Map(goals.rows.map((row) => [Number(row.id), String(row.title)])),
     listValues: new Map(listValues.rows.map((row) => [`${row.list}:${row.code}`, String(row.name)])),
   };
 }
@@ -299,10 +302,10 @@ function withText(label: string, text: unknown): string {
   return text ? `${label}: ${text}` : label;
 }
 
-// Names a goal in history text. There is no goals table until slice 6, so a real goal shows its id.
-function describeGoal(value: unknown): string {
+// Names a goal in item or request history text: Ad hoc, no goal, or the goal's title (its id if it is gone).
+export function describeGoal(value: unknown, names: Names): string {
   if (value === "_adhoc") return "Ad hoc / business as usual";
-  return value === null ? "No goal" : `Goal ${value}`;
+  return value === null ? "No goal" : (names.goals.get(Number(value)) ?? `Goal ${value}`);
 }
 
 // Turns one stored value into words: names for people and list codes, labels for fixed values.
@@ -312,7 +315,7 @@ function formatValue(field: string, value: unknown, names: Names): string {
   if (field === "owner") return value === null ? "No owner" : memberName(value);
   if (field === "blockWho") return value === null ? "Not a team member" : memberName(value);
   if (field === "helpers") return (value as number[]).map(memberName).join(", ") || "None";
-  if (field === "goalId") return describeGoal(value);
+  if (field === "goalId") return describeGoal(value, names);
   if (value === null) return "—";
   if (field === "active") return value ? "Active" : "Paused";
   if (field in listOfField) return names.listValues.get(`${listOfField[field]}:${value}`) ?? String(value);

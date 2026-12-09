@@ -91,13 +91,13 @@ async function copyRequestAttachments(db: Db, requestId: number, itemId: number)
   );
 }
 
-// Moves the request to In work, linked to the item, with the chosen goal (always Ad hoc until goals exist in
-// slice 6), and the owner as assignee (the old assignee stays when there is no owner), marked changed by the caller.
+// Moves the request to In work, linked to the item, with the chosen goal (checked when the item was made), and the
+// owner as assignee (the old assignee stays when there is no owner), marked changed by the caller.
 async function markRequestConverted(db: Db, request: Request, body: RequestConvert, itemId: number, changedBy: number) {
   await db.query(
-    `UPDATE requests SET stage = 'converted', converted_item_id = $2, is_ad_hoc = true, goal_id = NULL,
+    `UPDATE requests SET stage = 'converted', converted_item_id = $2, is_ad_hoc = $5, goal_id = $6,
        assignee_id = $3, updated_at = now(), updated_by = $4
      WHERE id = $1`,
-    [request.id, itemId, body.owner ?? request.assignee, changedBy],
+    [request.id, itemId, body.owner ?? request.assignee, changedBy, body.goalId === "_adhoc", body.goalId === "_adhoc" ? null : body.goalId],
   );
 }
