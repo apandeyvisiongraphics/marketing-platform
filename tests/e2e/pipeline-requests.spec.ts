@@ -198,7 +198,8 @@ test.describe("Pipeline page (F13)", () => {
     await signInAs(page, asha.userName);
     await openPipeline(page);
     await expect(page.getByText("Marketing work requests")).toBeVisible();
-    await expect(page.getByRole("button", { name: labels.newRequestButton })).toBeVisible();
+    // With no requests the empty state shows a second "+ New request" (legacy L:2870); the header one comes first.
+    await expect(page.getByRole("button", { name: labels.newRequestButton }).first()).toBeVisible();
     for (const stat of ["New", "Reviewing", "Accepted", "On hold", "In work", "Past needed-by"]) {
       await expect(page.getByText(stat, { exact: true }).first()).toBeVisible();
     }
