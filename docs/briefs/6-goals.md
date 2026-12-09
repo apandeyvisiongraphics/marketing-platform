@@ -98,3 +98,34 @@ Legacy L:2573-2606, L:5247-5262, L:2027-2031, L:4737. Quarter label = code (deci
   default the clicked column or the first visible quarter), "Owner" (default the signed-in member); buttons "Cancel", "Create and open".
   Empty title → "Name the goal first." in the modal, no request.
 - Permission: a member without `goals` sees everything; writes answer 403 and show the server message as a toast.
+
+## 7. Part 6-3 (goal drawer, F16)
+Legacy: drawer L:1959-1975, head L:1772-1776, ⋯ menu L:1777-1786 (`ACT.dmore`, `copylink`, `archive`, `del`), deep link L:1629-1636,
+L:1745, KPI section L:3963-3971 (BLOCKED, decision 2), "Create and open" L:2034 (opens the new goal).
+Server (backend): `GET /api/history?type=goals` (SPEC:543 names `type=`; today only `items` is accepted) returns goal history entries
+with `ref`; the drawer shows the entries whose `ref.id` is the goal (same text style as items' history). No other new route.
+Screen (frontend), same drawer frame and patterns as `RequestDrawer.tsx` / `ItemDrawer.tsx`:
+- Opens from a goal card click (the card title becomes the open control: a button named by the goal title), from "Create and open"
+  after creating, and from the address `#goal-<id>` (legacy hash; the item/request drawers already use `#item-`/`#request-`).
+- Head: kicker "Goal · <code or No quarter>[ · Archived]", "Saves as you go", "More actions" (⋯), "Close"; title field "Title".
+- ⋯ menu: "Copy link" (toast "Link copied"), "Archive"/"Restore from archive" (toast "Archived <title>"/"Restored <title>" with Undo),
+  "Delete (30-day trash)" → confirm "Delete this?" / "It goes to the trash for 30 days. You can restore it from Settings → Data & backups." /
+  "Delete" (DELETE /api/goals/:id; same confirm modal as items).
+- Section "Status": five buttons with GSTATUS labels (pressed state on the current one).
+- Fields: "Quarter" (quarters, archived ones marked " (archived)"; a goal quarter not in the list still shown), "Owner", "Brand"
+  ("All brands" = none), "Strategy": BLOCKED as a picker (strategies come with the Plan, slice 10; Q49 plain code) — show nothing.
+- "What success looks like" textarea (placeholder "Describe the goal and how we will know it is achieved.") → `desc`.
+- Section "Measure": "Metric" (placeholder "e.g. Qualified leads"), "Unit" (Count, Dollars, Percent, Score), "Better when" (Higher,
+  Lower), "Starting value", "Target", "Current" (number inputs; empty = null); each saves only its own `metric.<field>`. Progress bar
+  "Progress" with "<n>%" or "—", and the help text, exactly one of: "Progress from the metric (starting value to target)." /
+  "Progress from linked projects and tasks until a current value is entered for the metric." / "Progress from linked projects and
+  tasks. Add a target to measure it instead."
+- Section "Linked work <n>": rows of not-archived items with this goalId (legacy `goalWork` L:1336): title, "<Kind> · <owner name>
+  · <status or cadence>", right side progress % or "Due <date>" or routine state; clicking a row opens that item's drawer (`#item-<id>`).
+  Empty: "Nothing linked yet. Every project, routine and task should tie to a goal." Buttons "+ Project", "+ Routine", "+ One-off task"
+  open the existing create item modal with that kind and this goal picked. Select "Link existing work…": open (or routine) not archived
+  items whose goal is not this one, sorted by title, "<title> (<Kind>)"; choosing one PATCHes the item's goalId; toast "Linked to goal:
+  <title>".
+- "History" section: entries as above, newest first.
+- No "Check coverage" (AI, later wave), no Discussion (slice 7), no Linked KPIs (decision 2).
+- Every save: PATCH /api/goals/:id with only that field; refused → server message toast and the field goes back.
