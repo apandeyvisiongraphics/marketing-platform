@@ -320,18 +320,31 @@ export async function updateItem(
     const submittedForReview = changed.includes("status") && wanted.status !== changes.status;
     const undoesApproval = isUndo && changed.includes("status") && before.status === "done";
     if (changed.length > 0) {
-      await updateItemRow(transaction, before, wanted, changed, actor.memberId, submittedForReview, undoesApproval);
-      if (changed.includes("helpers")) await replaceHelpers(transaction, id, wanted.helpers ?? []);
-      if (changed.includes("dependsOn")) await replaceDependencies(transaction, id, wanted.dependsOn ?? []);
-      for (const field of changed) {
-        const [oldValue, newValue] = await describeForHistory(transaction, field, before, wanted);
-        const action = findHistoryAction(field, isUndo, undoesApproval && wanted.status === "review");
-        await writeHistory(transaction, id, actor.memberId, action, field, oldValue, newValue);
-      }
+      await saveItemChanges(transaction, before, wanted, changed, actor.memberId, { isUndo, submittedForReview, undoesApproval });
       if (!isUndo) await notifyAboutUpdate(transaction, before, wanted, changed, actor.memberId, submittedForReview);
     }
     return (await findItemDetail(transaction, id)) as ItemDetail;
   });
+}
+
+// Saves the changed fields of one item, its helpers and dependencies, and a history line per changed field.
+// Used by a single PATCH and by each item of a bulk edit, so both save and record a change the same way.
+export async function saveItemChanges(
+  db: Db,
+  before: Item,
+  wanted: ItemChanges,
+  changed: (keyof ItemChanges)[],
+  changedBy: number,
+  { isUndo, submittedForReview, undoesApproval }: { isUndo: boolean; submittedForReview: boolean; undoesApproval: boolean },
+) {
+  await updateItemRow(db, before, wanted, changed, changedBy, submittedForReview, undoesApproval);
+  if (changed.includes("helpers")) await replaceHelpers(db, before.id, wanted.helpers ?? []);
+  if (changed.includes("dependsOn")) await replaceDependencies(db, before.id, wanted.dependsOn ?? []);
+  for (const field of changed) {
+    const [oldValue, newValue] = await describeForHistory(db, field, before, wanted);
+    const action = findHistoryAction(field, isUndo, undoesApproval && wanted.status === "review");
+    await writeHistory(db, before.id, changedBy, action, field, oldValue, newValue);
+  }
 }
 
 // The undo check (F48, Q44): refuses with 409 when the item's stored updated_at is not the one the undo saw.
@@ -364,10 +377,22 @@ async function notifyAboutUpdate(
   submittedForReview: boolean,
 ) {
   await notifyAboutChanges(db, before, wanted, changed, from);
-  if (changed.includes("status") && wanted.status === "review") {
-    const verb = submittedForReview ? "submitted for review" : "sent for review";
-    await notifyReviewers(db, before.id, `${verb}: ${wanted.title ?? before.title}`, from);
-  }
+  await notifyReviewersOfReview(db, before, wanted, changed, from, submittedForReview);
+}
+
+// Tells the reviewers when a change moved the work to Review (F4). The artifact says "submitted for review"
+// when a member's close was turned into a review, and "sent for review" when the status was set to Review.
+export async function notifyReviewersOfReview(
+  db: Db,
+  before: Item,
+  wanted: ItemChanges,
+  changed: (keyof ItemChanges)[],
+  from: number,
+  submittedForReview: boolean,
+) {
+  if (!changed.includes("status") || wanted.status !== "review") return;
+  const verb = submittedForReview ? "submitted for review" : "sent for review";
+  await notifyReviewers(db, before.id, `${verb}: ${wanted.title ?? before.title}`, from);
 }
 
 // Reads one item that is not deleted and locks its row until the transaction ends,
@@ -577,7 +602,7 @@ function findContentStageRefusal(before: Item, wanted: ItemChanges, actor: Actor
 // Work submitted for review records when and by whom, as legacy `submitReview` does; a plain move
 // to Review does not (legacy `moveField`). An undone approval clears when and by whom it was approved and
 // closed, so Output no longer counts it (legacy left them set, a bug).
-export async function updateItemRow(
+async function updateItemRow(
   db: Db,
   before: Item,
   wanted: ItemChanges,
@@ -642,7 +667,7 @@ async function replaceDependencies(db: Db, itemId: number, dependsOn: number[]) 
 
 // The old and new value of a changed field as its history line keeps them. The items an item waits on
 // are kept with their titles, so the line still reads well after an item is renamed or deleted.
-export async function describeForHistory(db: Db, field: keyof ItemChanges, before: Item, wanted: ItemChanges): Promise<[unknown, unknown]> {
+async function describeForHistory(db: Db, field: keyof ItemChanges, before: Item, wanted: ItemChanges): Promise<[unknown, unknown]> {
   const oldValue = comparable(field, before[field]);
   const newValue = comparable(field, wanted[field]);
   if (field !== "dependsOn") return [oldValue, newValue];

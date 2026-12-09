@@ -2,16 +2,15 @@ import type { Item, ItemBulkResult, ItemBulkUpdate } from "@platform/shared";
 import { runInTransaction, type Db, type DbWithTransactions } from "./db";
 import {
   checkOwnerRule,
-  describeForHistory,
   findFieldRefusal,
   findUnknownReference,
   keepNewPeople,
   listChangedFields,
   lockItemsByIds,
   notify,
+  notifyReviewersOfReview,
   refusals,
-  updateItemRow,
-  writeHistory,
+  saveItemChanges,
   type Actor,
   type ItemChanges,
   type ItemRefusal,
@@ -69,14 +68,11 @@ function withoutStatusAndDue({ status, due, ...rest }: ItemBulkUpdate["changes"]
   return rest;
 }
 
-// Saves one item's bulk change and writes a history line per changed field, as a single PATCH does.
-// Status Done records when and by whom it was approved, as approve does (decision 9).
+// Saves one item's bulk change with a history line per changed field, as a single PATCH does, and tells the
+// reviewers when it moved to Review. Status Done records when and by whom it was approved, like approve (decision 9).
 async function saveBulkChange(db: Db, { before, wanted, changed }: PlannedChange, changedBy: number) {
-  await updateItemRow(db, before, wanted, changed, changedBy, false, false);
-  for (const field of changed) {
-    const [oldValue, newValue] = await describeForHistory(db, field, before, wanted);
-    await writeHistory(db, before.id, changedBy, "updated", field, oldValue, newValue);
-  }
+  await saveItemChanges(db, before, wanted, changed, changedBy, { isUndo: false, submittedForReview: false, undoesApproval: false });
+  await notifyReviewersOfReview(db, before, wanted, changed, changedBy, false);
 }
 
 // Tells the new owner once about every item they were given (legacy bulkgo), linked to the first of them.

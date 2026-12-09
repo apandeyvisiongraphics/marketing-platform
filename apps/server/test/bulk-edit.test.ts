@@ -204,6 +204,26 @@ describe("POST /api/items/bulk", () => {
     ]);
   });
 
+  it("tells the reviewers about each item sent to Review, as a single PATCH does", async () => {
+    const task = await createItem();
+    const response = await bulkEdit(team.member.user, [task], { status: "review" });
+    expect(response.statusCode).toBe(200);
+    const notifications = await selectRows(
+      "SELECT to_member, from_member, kind, text FROM notifications WHERE ref_id = $1 AND kind = 'review' ORDER BY to_member",
+      [task],
+    );
+    expect(notifications).toEqual(
+      expect.arrayContaining(
+        [team.admin.member, team.ops.member].map((to_member) => ({
+          to_member,
+          from_member: team.member.member,
+          kind: "review",
+          text: "sent for review: Write the case study",
+        })),
+      ),
+    );
+  });
+
   it("refuses a change of owner without reassign", async () => {
     const task = await createItem();
     const response = await bulkEdit(team.member.user, [task], { owner: otherMember.member });
