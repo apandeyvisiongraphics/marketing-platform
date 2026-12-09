@@ -103,6 +103,24 @@ async function headersFor(request: APIRequestContext, userName: string) {
   return { "x-dev-user-id": String(users.find((user) => user.name === userName)!.id) };
 }
 
+// Opens the Work plan and switches it to the List view, as a user would; the Work plan opens on Kanban (legacy L:2670).
+async function openWorkPlanList(page: Page) {
+  await page.getByRole("link", { name: labels.workPlanLink }).click();
+  await page.getByRole("group", { name: "View" }).getByRole("button", { name: "List", exact: true }).click();
+}
+
+// Asha's view choices, put back after each test, because opening the List saves wpView. The page closes first, so a
+// save still waiting in it is dropped.
+let savedPrefs: { headers: Record<string, string>; prefs: unknown } | null = null;
+test.beforeEach(async ({ request }) => {
+  const headers = await headersFor(request, asha.userName);
+  savedPrefs = { headers, prefs: (await (await request.get("/api/me/prefs", { headers })).json()).prefs };
+});
+test.afterEach(async ({ page, request }) => {
+  await page.close();
+  await request.put("/api/me/prefs", { headers: savedPrefs!.headers, data: { prefs: savedPrefs!.prefs } });
+});
+
 // Finds a dev member's team member id by first name.
 async function findMemberId(request: APIRequestContext, memberName: string): Promise<number> {
   const members: { id: number; name: string }[] = await (await request.get("/api/members", { headers: await headersFor(request, asha.userName) })).json();
@@ -316,7 +334,7 @@ test.describe("Archive (F28)", () => {
   test("an archived task leaves the Work plan list", async ({ page, request }) => {
     const item = await createItem(request, asha, uniqueTitle("archive list"));
     await signInAs(page, asha.userName);
-    await page.getByRole("link", { name: labels.workPlanLink }).click();
+    await openWorkPlanList(page);
     await workPlanRow(page, item.title).click();
 
     await chooseAndWaitForSave(page, labels.archive, "PATCH", `/api/items/${item.id}`);
@@ -367,7 +385,7 @@ test.describe("Delete (F28)", () => {
   test("Delete closes the drawer, toasts Moved to trash and the item leaves the list", async ({ page, request }) => {
     const item = await createItem(request, asha, uniqueTitle("delete"));
     await signInAs(page, asha.userName);
-    await page.getByRole("link", { name: labels.workPlanLink }).click();
+    await openWorkPlanList(page);
     await workPlanRow(page, item.title).click();
 
     await chooseFromMenu(page, labels.delete);
@@ -438,7 +456,7 @@ test.describe("DEMO label (F28)", () => {
   test("an admin marks an item as DEMO and the tag shows in the drawer and the Work plan", async ({ page, request }) => {
     const item = await createItem(request, asha, uniqueTitle("label tag"));
     await signInAs(page, asha.userName);
-    await page.getByRole("link", { name: labels.workPlanLink }).click();
+    await openWorkPlanList(page);
     await workPlanRow(page, item.title).click();
 
     await chooseAndWaitForSave(page, labels.markDemo, "PATCH", `/api/items/${item.id}`);

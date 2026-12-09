@@ -265,7 +265,7 @@ test.describe("New project from a template (F2)", () => {
     const title = uniqueTitle("project from template");
     await signInAs(page, asha.userName);
     await page.getByRole("navigation", { name: labels.mainMenu }).getByRole("link", { name: labels.projectsLink }).click();
-    await page.getByRole("button", { name: labels.newProjectButton }).click();
+    await page.getByRole("button", { name: labels.newProjectButton, exact: true }).click();
 
     const dialog = page.getByRole("dialog", { name: labels.createDialog });
     await dialog.getByLabel(labels.titleField).fill(title);
