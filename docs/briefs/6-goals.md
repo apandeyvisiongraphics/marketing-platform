@@ -129,3 +129,21 @@ Screen (frontend), same drawer frame and patterns as `RequestDrawer.tsx` / `Item
 - "History" section: entries as above, newest first.
 - No "Check coverage" (AI, later wave), no Discussion (slice 7), no Linked KPIs (decision 2).
 - Every save: PATCH /api/goals/:id with only that field; refused → server message toast and the field goes back.
+
+## 8. Part 6-4 (real goals in every goal picker and grouping)
+Legacy: `goalOpts` L:1995 (options: "No goal" / "Ad hoc / business as usual" / not-archived goals sorted by `order`, each
+"<title> · <quarter code>" — decision 5: code, not qLabel), `goalOptsReq` L:3761 (first option "Choose a goal (required)"), weekly
+sheet grouping L:3385 (group open items by goal title; unknown goal "Not linked to a goal"). A goal that is archived, deleted or not
+loaded but still set on a record stays shown as its title (or "Goal <id>" if unknown) so a select never loses the current value.
+Server (backend): `apps/server/src/weekly-sheet.ts:158-162` groups by goal title as legacy L:3385 (goals loaded from the goals table,
+deleted ones count as unknown → "Not linked to a goal"; "_adhoc" → "Ad hoc / business as usual" as legacy `goal('_adhoc')` finds none:
+check L:3385 for what legacy shows for "_adhoc" and copy it). Server test.
+Screen (frontend), replacing every "_adhoc only" place found by `grep -n "adHocGoalLabel\|_adhoc" apps/web/src`:
+- Pickers with real goals (goalOpts order and labels): CreateItemModal "Goal", ItemDrawer "Goal" (drop "Goal <id>"), CreateRequestModal
+  goal, RequestDrawer goal (save the real id; null for no goal), ConvertRequestModal goal (default the request's goal), BulkEditModal goal
+  (sends the chosen id; its summary "Goal → <title>"), FilterBar "Goal" filter options (items) and the Pipeline goal filter.
+- Groupings with one column/group per goal: item Kanban "Goal" (No goal folded, Ad hoc, then each not-archived goal by order; a drop
+  saves goalId; drop on No goal stays refused as today), ProjectScorecard and ProjectTimeline goal groups, ItemListTable goal column
+  (title, sortable), MyWorkRow detail (goal title).
+- Kanban "+" in a goal column pre-fills that goal (KanbanView prefill exists).
+- No new route: goals come from `GET /api/goals` (load once per page like members/settings).
