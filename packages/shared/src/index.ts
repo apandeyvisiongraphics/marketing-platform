@@ -510,6 +510,28 @@ export const ItemUpdateSchema = z
   );
 export type ItemUpdate = z.infer<typeof ItemUpdateSchema>;
 
+// The body of POST /api/items/bulk (F30): the same changes applied to every listed item, all or nothing.
+// null clears owner, due, type or brand, as in PATCH. The goal cannot be cleared (it is required, F2).
+// At most 500 ids (slice 4 brief), which bounds the work of one request.
+export const ItemBulkUpdateSchema = z.strictObject({
+  ids: z.array(RecordIdSchema).min(1, "Pick at least one item.").max(500, "Bulk edit at most 500 items at a time."),
+  changes: z
+    .strictObject({
+      status: StatusSchema.optional(),
+      priority: PrioritySchema.optional(),
+      owner: RecordIdSchema.nullable().optional(),
+      due: DaySchema.nullable().optional(),
+      type: CodeSchema.nullable().optional(),
+      brand: CodeSchema.nullable().optional(),
+      goalId: AdHocGoalSchema.optional(),
+    })
+    .refine((changes) => Object.keys(changes).length > 0, "Pick at least one change."),
+});
+export type ItemBulkUpdate = z.infer<typeof ItemBulkUpdateSchema>;
+
+// The answer of POST /api/items/bulk: the ids of the items that really changed, in id order.
+export type ItemBulkResult = { updated: number[] };
+
 // The body of POST /api/items/:id/duplicate (F28): nothing to send. The answer is the new copy, an ItemDetail.
 export const ItemDuplicateSchema = z.strictObject({});
 

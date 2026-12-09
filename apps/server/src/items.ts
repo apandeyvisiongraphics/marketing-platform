@@ -18,7 +18,7 @@ import { addDays, addTemplateMilestones, findProjectTemplate, type ProjectTempla
 export type ItemRefusal = { statusCode: 400 | 403 | 404 | 409; error: string };
 
 // The fields of an item PATCH, without the undo's expectedUpdatedAt, which is a check and not a field.
-type ItemChanges = Omit<ItemUpdate, "expectedUpdatedAt">;
+export type ItemChanges = Omit<ItemUpdate, "expectedUpdatedAt">;
 
 // Who is writing: their team member id, what their role may do, and whether they are an admin.
 export type Actor = { memberId: number; can: Me["can"]; isAdmin: boolean };
@@ -37,6 +37,7 @@ export const refusals = {
   reassign: { statusCode: 403, error: "Only Priyanka or Amit can assign or reassign work." },
   moveDue: { statusCode: 409, error: "Due dates move by request. Open the card and request a new date." },
   dueNeedsReason: { statusCode: 409, error: "Changing a set date needs a reason. Use Change date in the card." },
+  bulkMoveDue: { statusCode: 409, error: "Due dates move by request, one card at a time." },
   activityTypeNeeded: {
     statusCode: 400,
     error: "Set the activity type first (in the card, under Output). Every card needs one.",
@@ -439,7 +440,7 @@ export async function findUnknownReference(
 // Narrows a change to the people who are new to the item: the owner and the blocker owner only when they change,
 // and only the added helpers. Only they must be active, so someone who has since left the team stays on the item
 // and does not block later changes.
-function keepNewPeople(item: Item, changes: ItemChanges): ItemChanges {
+export function keepNewPeople(item: Item, changes: ItemChanges): ItemChanges {
   const owner = changes.owner === item.owner ? undefined : changes.owner;
   const blockWho = changes.blockWho === item.blockWho ? undefined : changes.blockWho;
   const helpers = changes.helpers && listAddedHelpers(item, changes.helpers);
@@ -502,7 +503,7 @@ export function isClosed(status: Item["status"] | undefined): boolean {
 }
 
 // Lists the sent fields whose value differs from the stored one.
-function listChangedFields(before: Item, wanted: ItemChanges): (keyof ItemChanges)[] {
+export function listChangedFields(before: Item, wanted: ItemChanges): (keyof ItemChanges)[] {
   return (Object.keys(wanted) as (keyof ItemChanges)[]).filter(
     (field) => JSON.stringify(comparable(field, before[field])) !== JSON.stringify(comparable(field, wanted[field])),
   );
@@ -516,7 +517,7 @@ function comparable(field: keyof ItemChanges, value: unknown): unknown {
 }
 
 // The field rules of spec section 6 for the fields that really change, in the artifact's order (legacy `denied`).
-function findFieldRefusal(
+export function findFieldRefusal(
   before: Item,
   wanted: ItemChanges,
   changed: (keyof ItemChanges)[],
@@ -576,7 +577,7 @@ function findContentStageRefusal(before: Item, wanted: ItemChanges, actor: Actor
 // Work submitted for review records when and by whom, as legacy `submitReview` does; a plain move
 // to Review does not (legacy `moveField`). An undone approval clears when and by whom it was approved and
 // closed, so Output no longer counts it (legacy left them set, a bug).
-async function updateItemRow(
+export async function updateItemRow(
   db: Db,
   before: Item,
   wanted: ItemChanges,
@@ -641,7 +642,7 @@ async function replaceDependencies(db: Db, itemId: number, dependsOn: number[]) 
 
 // The old and new value of a changed field as its history line keeps them. The items an item waits on
 // are kept with their titles, so the line still reads well after an item is renamed or deleted.
-async function describeForHistory(db: Db, field: keyof ItemChanges, before: Item, wanted: ItemChanges): Promise<[unknown, unknown]> {
+export async function describeForHistory(db: Db, field: keyof ItemChanges, before: Item, wanted: ItemChanges): Promise<[unknown, unknown]> {
   const oldValue = comparable(field, before[field]);
   const newValue = comparable(field, wanted[field]);
   if (field !== "dependsOn") return [oldValue, newValue];
