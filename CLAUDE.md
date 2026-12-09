@@ -42,3 +42,4 @@ The artifact is the reference. The new app must do everything it does, then we i
 - `docker compose up -d` starts PostgreSQL. `pnpm migrate` then `pnpm seed` prepare the data.
 - `pnpm dev` runs web (http://localhost:5173) and server (http://localhost:3001).
 - `pnpm typecheck`, `pnpm test`, `pnpm e2e`.
+- `pnpm e2e:fresh [spec files]` runs end-to-end tests on a new, empty database (`marketing_e2e`) and its own ports (3101, 5273), as CI does. The dev database and a running `pnpm dev` are not touched.

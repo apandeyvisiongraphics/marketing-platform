@@ -38,13 +38,21 @@ starting the agents. If there are none, say so and do not ask anything.
    docs/SPEC.md stays the source of truth; agents check field names there.
 3. backend agent first (contract, migration, routes, server tests). Then the frontend agent and the tester agent
    together: the tester writes the end-to-end test from the brief's labels while the frontend builds, then runs it
-   once the frontend reports done.
-4. Run `pnpm typecheck`, `pnpm test`, `node scripts/check-comments.mjs`, `bash scripts/check-migrations.sh`
-   and `pnpm e2e` locally. Fix until all pass.
-5. reviewer agent. Fix every "Must fix" item. Re-run step 4.
+   once the frontend reports done. Only the tester runs end-to-end tests (two runs at once share one database).
+   Every local end-to-end run uses `bash scripts/e2e-fresh.sh <spec files>`: a new, empty database each time, as in CI.
+   Every test must pass on that empty database and must not depend on other tests.
+4. Checks and review run together, as soon as the code is committed:
+   - Run `pnpm typecheck`, `pnpm test`, `node scripts/check-comments.mjs`, `bash scripts/check-migrations.sh`
+     and `bash scripts/e2e-fresh.sh <the specs this feature touches>`: its new spec plus the existing specs of every
+     screen or route it changed (search `tests/e2e` for their labels and routes). The full suite runs in CI.
+   - At the same moment start the reviewer agent. Paste the check output into its prompt with SendMessage when ready.
+   Fix until all pass.
+5. Fix every "Must fix" item from the review. Then re-run the type, unit, comment and migration checks and only the
+   end-to-end specs the fixes touch.
 6. Commit in small steps. `git push -u origin HEAD`. `gh pr create` with the PR template, including
    a "How to see it" section with exact clicks.
-7. Wait for CI: `gh pr checks --watch`. If a check fails, read the log, fix the code, push, and wait again.
+7. Wait for CI: `gh pr checks --watch`. CI runs the full end-to-end suite on a clean database; nothing merges
+   unless it is green. If a check fails, read the log, fix the code, push, and wait again.
 8. Run `bash scripts/needs-human.sh <pr-number>`.
    - Exit 0: `gh pr merge <pr-number> --auto --squash`, wait until it is merged, then go to the next feature.
    - Exit 1: do NOT merge. Mark the feature WAITING FOR PERSON with the list of sensitive files.
@@ -66,6 +74,10 @@ starting the agents. If there are none, say so and do not ask anything.
 - Anything that needs the old data (Q18) is BLOCKED. Do not invent data.
 - A database migration that would delete or change existing data: stop and report. Never run it.
 - Nothing left that can proceed: stop and report.
+
+## End of the slice
+Before the final report, run `bash scripts/e2e-fresh.sh` once (the full suite on an empty database) on main after
+the last merge. A failure there is fixed on a new `fix/<name>` branch like any feature.
 
 ## Final report (always print this, even if stopped early)
 A table: feature, PR link, tests passed, tests failed, status (MERGED, WAITING FOR PERSON, BLOCKED).
