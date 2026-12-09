@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { Me, Member, Prefs, Request as PipelineRequest, Settings } from "@platform/shared";
-import { fetchMembers, fetchRequests, fetchSettings } from "./api";
+import type { Item, Me, Member, Prefs, Request as PipelineRequest, Settings } from "@platform/shared";
+import { fetchAllItems, fetchMembers, fetchRequests, fetchSettings } from "./api";
 import { CreateRequestModal } from "./CreateRequestModal";
 import { FilterBar } from "./FilterBar";
 import { ItemDrawer } from "./ItemDrawer";
@@ -10,19 +10,28 @@ import { PageHeader } from "./PageHeader";
 import { PipelineStats } from "./PipelineStats";
 import { RequestDrawer } from "./RequestDrawer";
 import { isListedRequest, passesRequestFilters } from "./requestFilters";
+import { buildRequestBoard, requestGroupings } from "./requestKanban";
+import { RequestKanbanView } from "./RequestKanbanView";
 import { RequestListTable, sortRequests } from "./RequestListTable";
 import { Toast, type ToastMessage } from "./Toast";
 import { readTextPref } from "./usePrefs";
+import { ViewSwitch } from "./ViewSwitch";
 
 // How often the requests are fetched again, so other people's changes show up (spec section 5, Q9).
 const refreshMilliseconds = 15_000;
 
-// The legacy Pipeline page (F13, legacy VIEWR.pipeline, lines 2852-2882): the header with "+ New request", the stats,
-// the Request type select and the filter bar (always shown, like legacy tb), and below them the List view sorted by the
-// `plSort` / `plDir` prefs, or the empty state when there are no requests at all, whatever the brand (legacy body, line 2870).
-// The Kanban comes in part 5-3, so only the List shows for now. Only requests of the top-bar brand show when one is
-// chosen; when the brand or the filters hide every request, the List says so. A row opens the request drawer, whose ‹ ›
-// follow the list order. Work made by "Convert to work" opens in the item drawer over this page, like legacy openDrawer;
+// The Pipeline views, in the legacy order (legacy line 2867).
+const pipelineViews = [
+  { value: "kanban", label: "Kanban" },
+  { value: "list", label: "List" },
+];
+
+// The legacy Pipeline page (F13, legacy VIEWR.pipeline, lines 2852-2890): the header with "+ New request", the stats,
+// the toolbar (always shown, like legacy tb) with the Kanban / List switch (`plView`, Kanban by default), "Kanban by"
+// (`plBy`) on the Kanban, the Request type select and the filter bar, and below it the Kanban or the List view sorted by
+// the `plSort` / `plDir` prefs, or the empty state when there are no requests at all, whatever the brand (legacy body,
+// line 2870). Only requests of the top-bar brand show when one is chosen; when the brand or the filters hide every
+// request, the List says so. A card or row opens the request drawer, whose ‹ › follow the board or list order. Work made by "Convert to work" opens in the item drawer over this page, like legacy openDrawer;
 // a change there loads the requests again, since closing the work can deliver its request. The requests are fetched
 // again every 15 seconds.
 export function PipelinePage({
@@ -49,7 +58,9 @@ export function PipelinePage({
   const userId = me.user.id;
   const sortKey = readTextPref(prefs, "plSort", "");
   const sortDirection = readTextPref(prefs, "plDir", "asc");
+  const currentView = readTextPref(prefs, "plView", "kanban") === "list" ? "list" : "kanban";
   const [requests, setRequests] = useState<PipelineRequest[] | null>(null);
+  const [items, setItems] = useState<Item[]>([]);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -75,19 +86,20 @@ export function PipelinePage({
     };
   }, [userId]);
 
-  // Loads the requests now and again every 15 seconds. A failed load shows its error until the next one works.
-  // Only the newest load is used, so a slow older answer never replaces a newer list or a newer save,
-  // and none is used after leaving the page.
+  // Loads the requests, and every item for the cards' linked work lines, now and again every 15 seconds. A failed load
+  // shows its error until the next one works. Only the newest load is used, so a slow older answer never replaces a
+  // newer list or a newer save, and none is used after leaving the page.
   useEffect(() => {
     let stopped = false;
 
-    // Fetches the requests and clears or shows the error, if this is still the newest load.
+    // Fetches the requests and items and clears or shows the error, if this is still the newest load.
     function loadRequests() {
       const thisLoad = ++newestLoad.current;
-      fetchRequests(userId)
-        .then((loadedRequests) => {
+      Promise.all([fetchRequests(userId), fetchAllItems(userId)])
+        .then(([loadedRequests, loadedItems]) => {
           if (stopped || thisLoad !== newestLoad.current) return;
           setRequests(loadedRequests);
+          setItems(loadedItems);
           setLoadError("");
         })
         .catch((error: Error) => {
@@ -124,9 +136,11 @@ export function PipelinePage({
   // A load already on its way was asked for before the change, so its answer is ignored.
   function reloadRequests() {
     const thisLoad = ++newestLoad.current;
-    fetchRequests(userId)
-      .then((loadedRequests) => {
-        if (thisLoad === newestLoad.current) setRequests(loadedRequests);
+    Promise.all([fetchRequests(userId), fetchAllItems(userId)])
+      .then(([loadedRequests, loadedItems]) => {
+        if (thisLoad !== newestLoad.current) return;
+        setRequests(loadedRequests);
+        setItems(loadedItems);
       })
       .catch((error: Error) => {
         if (thisLoad === newestLoad.current) setLoadError(error.message);
@@ -164,6 +178,8 @@ export function PipelinePage({
       )
     : [];
   const sortedListed = isReady ? sortRequests(listed, members, settings, sortKey, sortDirection) : [];
+  const board = isReady ? buildRequestBoard(listed, prefs, members, settings) : null;
+  const stepRequests = currentView === "kanban" && board ? board.columns.flatMap((column) => column.items) : sortedListed;
   const newRequestButton = (
     <button type="button" className="btn primary" onClick={() => setCreating(true)}>
       + New request
@@ -186,6 +202,19 @@ export function PipelinePage({
       {isReady && <PipelineStats requests={brandRequests} />}
       {isReady && (
         <div className="chips toolbar">
+          <ViewSwitch views={pipelineViews} currentView={currentView} onChange={(view) => setPref("plView", view)} />
+          {currentView === "kanban" && (
+            <label className="kanban-group-by">
+              Kanban by
+              <select value={board!.groupBy} onChange={(event) => setPref("plBy", event.target.value)}>
+                {requestGroupings.map((grouping) => (
+                  <option key={grouping.value} value={grouping.value}>
+                    {grouping.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <select aria-label="Request type" value={filters.requestType} onChange={(event) => setFilters({ ...filters, requestType: event.target.value })}>
             <option value="">All request types</option>
             {listOptions(settings.requestTypes, filters.requestType)}
@@ -203,7 +232,21 @@ export function PipelinePage({
           {newRequestButton}
         </div>
       )}
-      {isReady && requests.length > 0 && (
+      {isReady && requests.length > 0 && currentView === "kanban" && (
+        <RequestKanbanView
+          userId={userId}
+          groupBy={board!.groupBy}
+          columns={board!.columns}
+          members={members}
+          settings={settings}
+          allItems={items}
+          onOpenRequest={onOpenRequest}
+          onSaved={showSavedRequest}
+          onAddRequest={() => setCreating(true)}
+          showToast={showToast}
+        />
+      )}
+      {isReady && requests.length > 0 && currentView === "list" && (
         <RequestListTable
           requests={sortedListed}
           members={members}
@@ -233,7 +276,7 @@ export function PipelinePage({
           members={members}
           settings={settings}
           requestId={openRequestId}
-          stepRequestIds={sortedListed.map((request) => request.id)}
+          stepRequestIds={stepRequests.map((request) => request.id)}
           onOpenRequest={onOpenRequest}
           onClose={onCloseDrawer}
           onSaved={showSavedRequest}

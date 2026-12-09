@@ -492,6 +492,8 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .kanban-add { border: 0; background: none; text-align: left; color: var(--ink-3); font-weight: 600; font-size: 12.5px; padding: 4px; }
 .kanban-card { position: relative; display: grid; grid-template-columns: 14px 18px minmax(0, 1fr); gap: 6px; align-items: start; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 8px 8px 10px; overflow: hidden; cursor: pointer; }
 .kanban-card.dragging { opacity: 0.45; }
+.kanban-card.without-tick { grid-template-columns: 14px minmax(0, 1fr); }
+.tag.info { background: var(--info-soft); color: var(--info); }
 .kanban-card.is-closed .card-title { text-decoration: line-through; color: var(--ink-3); }
 .kanban-card .edge { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--line); }
 .kanban-card .edge.p-urgent { background: var(--bad-bar); }

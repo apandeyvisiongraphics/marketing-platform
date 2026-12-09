@@ -11,14 +11,14 @@ import { findRoutineState } from "./routineLog";
 const noteLength = 110;
 
 // The legacy indicator icons (legacy IND, line 5171): details, files and links, comments.
-const indicatorPaths = {
+export const indicatorPaths = {
   details: "M5 6h14M5 11h14M5 16h9",
   files: "M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4",
   comments: "M4 5h16v11H9l-5 4z",
 };
 
 // Draws one indicator: its icon, titled with what it counts, and the count when there is one (legacy inds, line 5177).
-function renderIndicator(title: string, path: string, count: number | null) {
+export function renderIndicator(title: string, path: string, count: number | null) {
   return (
     <span className="indicator" title={title}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
