@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react";
-import type { Me, Member, Request as PipelineRequest, RequestDetail, RequestUpdate, Settings } from "@platform/shared";
+import type { Me, Member, Request as PipelineRequest, RequestConvertResult, RequestDetail, RequestUpdate, Settings } from "@platform/shared";
 import { deleteRequest, fetchRequest, updateRequest } from "./api";
+import { ConvertRequestModal } from "./ConvertRequestModal";
 import { formatMoment } from "./dates";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
-import { adHocGoalLabel, priorityLabels } from "./itemLabels";
+import { adHocGoalLabel, kindLabels, priorityLabels } from "./itemLabels";
 import { listOptions, memberOptions, readCode } from "./options";
 import { findCompletedDay, formatRequestNumber, requestStageLabels } from "./requestLabels";
+import { RequestWorkBanner } from "./RequestWorkBanner";
 import { renderRichText, RichTextField } from "./RichTextField";
 
 // The legacy request drawer (F13, legacy requestForm, lines 1976-1990, with the shared header, line 1781): every field
-// saves when it changes, with "Saves as you go" / "✓ Saved"; the Stage buttons (in this part "In work" sets the stage
-// directly); the request fields; purpose and details with @ mentions; the read-only creative brief; history; ‹ › through
+// saves when it changes, with "Saves as you go" / "✓ Saved"; the Stage buttons, where "In work" opens "Convert to work"
+// while no work is linked (decision 7); the "In work as …" banner or the "Convert to work…" button; the request fields; purpose and details with @ mentions; the read-only creative brief; history; ‹ › through
 // the requests on the list; and the ⋯ menu with Copy link and Delete. Everyone may edit the fields; the server decides
 // and its refusals show as toasts, after which the fields show the saved values again.
 export function RequestDrawer({
@@ -46,6 +48,7 @@ export function RequestDrawer({
   const [savedFlash, setSavedFlash] = useState<object | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [convertOpen, setConvertOpen] = useState(false);
   // True while a Stage change is on its way, so a second click cannot label its toast with a stale old stage.
   const [changingStage, setChangingStage] = useState(false);
   const drawerRef = useRef<HTMLElement>(null);
@@ -84,17 +87,18 @@ export function RequestDrawer({
     return () => removeEventListener("hashchange", leaveFocusedField);
   }, []);
 
-  // Escape closes the confirm box, or else the drawer, like the legacy page (legacy line 1455).
+  // Escape closes the confirm box or the Convert modal, or else the drawer, like the legacy page (legacy line 1455).
   useEffect(() => {
-    // Closes the confirm box or the drawer on Escape.
+    // Closes the confirm box, the Convert modal or the drawer on Escape.
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       if (deleteConfirmOpen) setDeleteConfirmOpen(false);
+      else if (convertOpen) setConvertOpen(false);
       else onClose();
     }
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [onClose, deleteConfirmOpen]);
+  }, [onClose, deleteConfirmOpen, convertOpen]);
 
   // Shows "✓ Saved" for 2 seconds after a save, then "Saves as you go" again (legacy flash, line 4968).
   useEffect(() => {
@@ -137,12 +141,26 @@ export function RequestDrawer({
   }
 
   // Moves the request to another stage from the Stage buttons, with the legacy toast "<title> · Stage: A → B"
-  // (legacy moveField, line 1577). It has no Undo (decision 5).
+  // (legacy moveField, line 1577). It has no Undo (decision 5). "In work" with no linked work opens "Convert to work"
+  // instead (decision 7).
   async function changeStage(current: PipelineRequest, stage: PipelineRequest["stage"]) {
+    if (stage === "converted" && current.convertedTo === null) {
+      setConvertOpen(true);
+      return;
+    }
     setChangingStage(true);
     const saved = await save({ stage });
     setChangingStage(false);
     if (saved) showToast(`${current.title} · Stage: ${requestStageLabels[current.stage]} → ${requestStageLabels[stage]}`);
+  }
+
+  // Closes the Convert modal once the work is made, puts the linked request in the list, shows the legacy toast and
+  // opens the new work's drawer (legacy ACT['cv-go'], line 2078).
+  function showConvertedWork(result: RequestConvertResult) {
+    setConvertOpen(false);
+    onSaved(result.request);
+    showToast(`Created ${kindLabels[result.item.kind].toLowerCase()} and linked it to the request`);
+    location.hash = `item-${result.item.id}`;
   }
 
   // Copies the request's direct link (F49), or shows it to copy by hand, with the legacy toasts (legacy ACT.copylink).
@@ -207,6 +225,17 @@ export function RequestDrawer({
         )}
         {request && renderRequest(request)}
       </aside>
+      {request && convertOpen && (
+        <ConvertRequestModal
+          userId={userId}
+          request={request}
+          members={members}
+          settings={settings}
+          onConverted={showConvertedWork}
+          onClose={() => setConvertOpen(false)}
+          showToast={showToast}
+        />
+      )}
       {request && deleteConfirmOpen && (
         <DeleteConfirmModal
           text="It goes to the trash for 30 days. You can restore it from Settings → Data & backups."
@@ -311,6 +340,16 @@ export function RequestDrawer({
               ))}
             </div>
           </section>
+          {request.convertedTo !== null ? (
+            <RequestWorkBanner key={request.convertedTo} userId={userId} itemId={request.convertedTo} members={members} />
+          ) : (
+            <div className="add-row">
+              <button type="button" className="btn primary" onClick={() => setConvertOpen(true)}>
+                Convert to work…
+              </button>
+              <span className="muted">Creates a project or a one-off work plan task, linked back to this request.</span>
+            </div>
+          )}
           <section className="drawer-section">
             <div className="field-grid">
               <label className="field">

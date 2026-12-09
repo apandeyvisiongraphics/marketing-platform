@@ -25,6 +25,8 @@ import type {
   OkResult,
   Prefs,
   Request as PipelineRequest,
+  RequestConvert,
+  RequestConvertResult,
   RequestCreate,
   RequestDetail,
   RequestUpdate,
@@ -375,6 +377,16 @@ export async function updateRequest(userId: number, requestId: number, changes: 
     method: "PATCH",
     headers: { ...devUserHeaders(userId), "content-type": "application/json" },
     body: JSON.stringify(changes),
+  });
+  return readResponse(response);
+}
+
+// Converts a pipeline request into a project or one-off task linked back to it (F14) and returns both.
+export async function convertRequest(userId: number, requestId: number, conversion: RequestConvert): Promise<RequestConvertResult> {
+  const response = await fetch(`/api/requests/${requestId}/convert`, {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(conversion),
   });
   return readResponse(response);
 }
