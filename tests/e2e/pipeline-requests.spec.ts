@@ -16,7 +16,8 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
  *   read-only "Source" ("Entered by hand"), "Completed on", and "No brief yet." under "Creative brief".
  * - Badge (L:1486): the number of requests in stage new.
  * Our platform: the server allocates num and completedAt (decision 3), delete is a soft delete behind the legacy
- * confirm (decision 4), and the refusals are the legacy texts (decision 12).
+ * confirm (decision 4), and the refusals are the legacy texts (decision 12). Date fields save when they are left,
+ * as every date field of the item drawer does; legacy saves them on change.
  *
  * Not tested here: a member without `pipeline`. Every seeded role has `pipeline` (defaults.ts) and no route
  * changes permissions yet, so the server's "Your role cannot change pipeline requests." answer cannot be reached
@@ -250,7 +251,7 @@ test.describe("New request (F13)", () => {
     await expect.poll(() => readBadge(page), { timeout: 20_000 }).toBe(await countNewRequests(request));
     const before = await readBadge(page);
     await createRequest(request, uniqueTitle("badge"));
-    await page.reload();
+    await signInAs(page, asha.userName);
     await expect.poll(() => readBadge(page), { timeout: 20_000 }).toBe(before + 1);
     expect(await countNewRequests(request)).toBe(before + 1);
   });
@@ -275,7 +276,7 @@ test.describe("List view (F13)", () => {
     await openPipelineSearch(page, shared);
     const rows = page.getByRole("row").filter({ hasText: shared });
     await expect(rows).toHaveCount(2);
-    const header = page.getByRole("columnheader", { name: "Request", exact: true });
+    const header = page.getByRole("columnheader", { name: /^Request( [↑↓])?$/ }).getByRole("button");
     await header.click();
     const firstOrder = await rows.allTextContents();
     await header.click();
@@ -315,14 +316,12 @@ test.describe("Request drawer (F13)", () => {
     expect((await readRequest(request, created.id)).account).toBe("Northville Fleet");
   });
 
-  test("Completed on saves the date and the server sets completedAt", async ({ page, request }) => {
+  test("Completed on saves the date when left and the server sets completedAt", async ({ page, request }) => {
     const created = await createRequest(request, uniqueTitle("completed"));
     await signInAs(page, asha.userName, `/#request-${created.id}`);
     const field = drawer(page).getByLabel("Completed on");
-    await waitForPatch(page, created.id, async () => {
-      await field.fill("2030-01-20");
-      await field.press("Tab");
-    });
+    await field.fill("2030-01-20");
+    await waitForPatch(page, created.id, () => field.blur());
     const stored = await readRequest(request, created.id);
     expect(stored.completedOn).toBe("2030-01-20");
     expect(stored.completedAt).not.toBeNull();
@@ -331,7 +330,7 @@ test.describe("Request drawer (F13)", () => {
   test("Source reads Entered by hand and the brief says No brief yet", async ({ page, request }) => {
     const created = await createRequest(request, uniqueTitle("source"));
     await signInAs(page, asha.userName, `/#request-${created.id}`);
-    await expect(drawer(page).getByLabel("Source")).toHaveValue("Entered by hand");
+    await expect(drawer(page).getByLabel("Source", { exact: true })).toHaveValue("Entered by hand");
     await expect(drawer(page).getByText("Creative brief")).toBeVisible();
     await expect(drawer(page).getByText(messages.noBrief)).toBeVisible();
   });
