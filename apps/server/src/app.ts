@@ -42,7 +42,14 @@ import type { DbWithTransactions } from "./db";
 import { requireAdmin, requirePermission, requireSignedIn, requireUser } from "./auth";
 import { copyYesterdayCheckins, listCheckins, saveCheckins } from "./checkins";
 import type { FileStorage } from "./file-storage";
-import { addFile, addLink, checkFileUploadAllowed, findDownloadableFile, updateAttachment } from "./item-attachments";
+import {
+  addFile,
+  addLink,
+  checkFileUploadAllowed,
+  findDownloadableFile,
+  updateAttachment,
+  type AttachmentRecordType,
+} from "./item-attachments";
 import { bulkUpdateItems } from "./item-bulk";
 import { approveDateRequest, changeItemDate, declineDateRequest } from "./item-dates";
 import { readItemHistoryFeed } from "./item-history";
@@ -544,62 +551,67 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     },
   );
 
-  // Adds a link to an item (F25), under the owner rule. Only http and https links are accepted.
-  app.post<{ Params: { id: string } }>(
-    "/api/items/:id/links",
-    { preHandler: requireUser(options.db, options.devAuth) },
-    async (request, reply) => {
-      const id = readRecordId(request.params.id);
-      if (id === null) {
-        return reply.code(400).send({ error: "The item id must be a whole number." });
-      }
-      const body = LinkCreateSchema.safeParse(request.body);
-      if (!body.success) {
-        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
-      }
-      return sendItemResult(reply, await addLink(options.db, id, body.data, toActor(request.me!)), 201);
-    },
-  );
-
-  // Uploads one file to an item (F25), under the owner rule: multipart form data with the file in the field
-  // named "file", up to 20 MB, with a name of at most 255 characters. The whole file is read first, so a file
-  // that is too large stores nothing. The item and the owner rule are checked before the bytes are read.
-  app.post<{ Params: { id: string } }>(
-    "/api/items/:id/files",
-    { preHandler: requireUser(options.db, options.devAuth) },
-    async (request, reply) => {
-      const id = readRecordId(request.params.id);
-      if (id === null) {
-        return reply.code(400).send({ error: "The item id must be a whole number." });
-      }
-      const part = await readUploadedFilePart(request);
-      const name = part?.filename.trim();
-      if (!part || part.fieldname !== "file" || !name) {
-        return reply.code(400).send({ error: "Choose a file to upload." });
-      }
-      if (name.length > 255) {
-        return reply.code(400).send({ error: "Shorten the file name to 255 characters or fewer." });
-      }
-      const actor = toActor(request.me!);
-      const refusal = await checkFileUploadAllowed(options.db, id, actor);
-      if (refusal) {
-        return reply.code(refusal.statusCode).send({ error: refusal.error });
-      }
-      let content: Buffer;
-      try {
-        content = await part.toBuffer();
-      } catch (error) {
-        if (error instanceof app.multipartErrors.RequestFileTooLargeError) {
-          return reply.code(400).send({ error: "That file is over 20 MB. Upload it to Drive or OneDrive and add the link." });
+  // The link and file upload routes exist for items and for requests (F25, SPEC:506-507): an item needs the owner
+  // rule, a request `pipeline`.
+  for (const recordType of ["items", "requests"] as const) {
+    // Adds a link to an item or request (F25). Only http and https links are accepted.
+    app.post<{ Params: { id: string } }>(
+      `/api/${recordType}/:id/links`,
+      { preHandler: requireUser(options.db, options.devAuth) },
+      async (request, reply) => {
+        const id = readRecordId(request.params.id);
+        if (id === null) {
+          return reply.code(400).send({ error: badRecordIdMessages[recordType] });
         }
-        throw error;
-      }
-      const file = { name, type: part.mimetype, content };
-      return sendItemResult(reply, await addFile(options.db, options.storage, id, file, actor), 201);
-    },
-  );
+        const body = LinkCreateSchema.safeParse(request.body);
+        if (!body.success) {
+          return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+        }
+        return sendItemResult(reply, await addLink(options.db, recordType, id, body.data, toActor(request.me!)), 201);
+      },
+    );
 
-  // Removes or restores a link or file (F25), under the owner rule of its item.
+    // Uploads one file to an item or request (F25): multipart form data with the file in the field named "file",
+    // up to 20 MB, with a name of at most 255 characters. The whole file is read first, so a file that is too large
+    // stores nothing. The record and the caller's right to change it are checked before the bytes are read.
+    app.post<{ Params: { id: string } }>(
+      `/api/${recordType}/:id/files`,
+      { preHandler: requireUser(options.db, options.devAuth) },
+      async (request, reply) => {
+        const id = readRecordId(request.params.id);
+        if (id === null) {
+          return reply.code(400).send({ error: badRecordIdMessages[recordType] });
+        }
+        const part = await readUploadedFilePart(request);
+        const name = part?.filename.trim();
+        if (!part || part.fieldname !== "file" || !name) {
+          return reply.code(400).send({ error: "Choose a file to upload." });
+        }
+        if (name.length > 255) {
+          return reply.code(400).send({ error: "Shorten the file name to 255 characters or fewer." });
+        }
+        const actor = toActor(request.me!);
+        const refusal = await checkFileUploadAllowed(options.db, recordType, id, actor);
+        if (refusal) {
+          return reply.code(refusal.statusCode).send({ error: refusal.error });
+        }
+        let content: Buffer;
+        try {
+          content = await part.toBuffer();
+        } catch (error) {
+          if (error instanceof app.multipartErrors.RequestFileTooLargeError) {
+            return reply.code(400).send({ error: "That file is over 20 MB. Upload it to Drive or OneDrive and add the link." });
+          }
+          throw error;
+        }
+        const file = { name, type: part.mimetype, content };
+        return sendItemResult(reply, await addFile(options.db, options.storage, recordType, id, file, actor), 201);
+      },
+    );
+  }
+
+  // Removes or restores a link or file (F25), with the rule of its record: the owner rule for an item,
+  // `pipeline` for a request.
   app.patch<{ Params: { attachmentId: string } }>(
     "/api/attachments/:attachmentId",
     { preHandler: requireUser(options.db, options.devAuth) },
@@ -616,7 +628,7 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     },
   );
 
-  // Sends an uploaded file to any linked member (Q14: every member sees every item). It always downloads,
+  // Sends an uploaded file of an item or request to any linked member (Q14: every member sees every record). It always downloads,
   // with the stored content type, nosniff and a sandbox policy, so an uploaded web page can never run inside
   // the app. It is never kept in a shared cache.
   app.get<{ Params: { attachmentId: string } }>(
@@ -782,6 +794,12 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
 
   return app;
 }
+
+// The 400 message for a record id in the URL that is not a positive whole number, by record type.
+const badRecordIdMessages = {
+  items: "The item id must be a whole number.",
+  requests: "The request id must be a whole number.",
+} satisfies Record<AttachmentRecordType, string>;
 
 // The largest file an item accepts: 20 MB, as in the artifact.
 const maximumFileBytes = 20 * 1024 * 1024;

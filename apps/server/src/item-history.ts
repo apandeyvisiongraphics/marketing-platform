@@ -249,10 +249,8 @@ function describeListOrDateAction(action: string, field: string, newValue: unkno
   if (action === "milestone_added") return describeAddedMilestone(newValue as { name: string; date: string | null });
   if (action === "template_applied") return `Template applied: ${(newValue as { name: string }).name}`;
   if (action === "milestones_dated") return "Milestone dates set from the start date";
-  if (action === "link_added") return describeAddedLink(newValue as { url: string; label: string | null });
-  if (action === "file_added") return `File added: ${(newValue as { name: string }).name}`;
-  if (action === "attachment_removed") return (newValue as { kind: string }).kind === "file" ? "File removed" : "Link removed";
-  if (action === "attachment_restored") return "Restored";
+  const attachmentText = describeAttachmentAction(action, newValue);
+  if (attachmentText !== null) return attachmentText;
   if (action === "escalated") return `Escalated to Amit: ${(newValue as { reason: string }).reason}`;
   if (action === "duplicated") return `Duplicated from ${(newValue as { title: string }).title}`;
   if (action === "deleted") return "Moved to trash";
@@ -269,6 +267,16 @@ function describeListOrDateAction(action: string, field: string, newValue: unkno
   }
   if (action === "date_request_approved") return `${moved} moved ${event.from} → ${event.to} (request approved): ${event.reason}`;
   return withText(`Date change to ${event.to} declined`, event.note ?? null);
+}
+
+// Makes the artifact's text for a link or file action on an item or request (legacy linkadd, upload, filedel and its
+// undo), or null for any other action.
+export function describeAttachmentAction(action: string, newValue: unknown): string | null {
+  if (action === "link_added") return describeAddedLink(newValue as { url: string; label: string | null });
+  if (action === "file_added") return `File added: ${(newValue as { name: string }).name}`;
+  if (action === "attachment_removed") return (newValue as { kind: string }).kind === "file" ? "File removed" : "Link removed";
+  if (action === "attachment_restored") return "Restored";
+  return null;
 }
 
 // The artifact's text for an added link: "Link added: <label>", or the address when it has no label.

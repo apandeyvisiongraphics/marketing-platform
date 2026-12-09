@@ -1,6 +1,6 @@
 import type { HistoryEntry } from "@platform/shared";
 import type { Db } from "./db";
-import { readNames, toHistoryEntry, valueLabels, type Names } from "./item-history";
+import { describeAttachmentAction, readNames, toHistoryEntry, valueLabels, type Names } from "./item-history";
 
 // The label of each request field in history text, as the artifact's request drawer names it (legacy FLBL).
 const fieldLabels: Record<string, string> = {
@@ -55,6 +55,8 @@ function describeRequestHistoryRow(row: Record<string, unknown>, names: Names): 
   if (row.action === "deleted") return "Moved to trash";
   if (row.action === "converted") return "Converted to work";
   if (row.action === "delivered") return "Delivered: the linked work was approved";
+  const attachmentText = describeAttachmentAction(String(row.action), row.new_value);
+  if (attachmentText !== null) return attachmentText;
   const field = String(row.field);
   if (field === "demo") return row.new_value ? "Marked as DEMO / placeholder" : "DEMO label removed";
   const label = fieldLabels[field] ?? field;
