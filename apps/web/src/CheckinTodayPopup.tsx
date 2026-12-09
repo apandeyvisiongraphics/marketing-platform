@@ -3,6 +3,9 @@ import type { Health, Item } from "@platform/shared";
 import { shortenTitle, type DayStatus } from "./checkinStatus";
 import { findIndiaDay, formatDayMonth } from "./dates";
 
+// The height the pop-up can grow to once a reason field shows, in pixels.
+const popupRoomNeeded = 240;
+
 // The three lights the pop-up and the phone cards offer (decision 16): Green, Yellow and Red.
 export const todayLights: { health: Health; label: string }[] = [
   { health: "on", label: "Green" },
@@ -66,6 +69,9 @@ export function CheckinTodayPopup({
 
   const heading = `${shortenTitle(item.title)} · ${formatDayMonth(findIndiaDay())} (today)`;
   const left = Math.min(Math.max(8, anchor.left + anchor.width / 2 - 130), window.innerWidth - 268);
+  // Opens above the cell when there is too little room below it, so the fixed pop-up never falls out of the window.
+  const opensAbove = window.innerHeight - anchor.bottom < popupRoomNeeded && anchor.top > popupRoomNeeded;
+  const placement = opensAbove ? { left, bottom: window.innerHeight - anchor.top + 6 } : { left, top: anchor.bottom + 6 };
   return (
     <>
       <div className="checkin-popup-backdrop" onClick={onClose} />
@@ -75,7 +81,7 @@ export function CheckinTodayPopup({
         onKeyDown={(event) => {
           if (event.key === "Escape") onClose();
         }}
-        style={{ left, top: anchor.bottom + 6 }}>
+        style={placement}>
         <h4>{heading}</h4>
         <div className="checkin-gyr" role="group" aria-label="Status">
           {todayLights.map(({ health, label }) => (
