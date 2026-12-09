@@ -373,9 +373,35 @@ test.describe("Moving goals (F15)", () => {
     await expect(column(page, "On track").getByText(goal.title)).toBeVisible();
     await expect.poll(async () => (await findGoal(request, goal.title))?.gstatus).toBe("on");
   });
+
+  test("a member without goals dragging a goal to another quarter is refused", async ({ page, request }) => {
+    const firstOrder = orderBeforeEveryColumn();
+    const fromQuarter = await createQuarter(request, firstOrder);
+    const toQuarter = await createQuarter(request, firstOrder + 1);
+    const goal = await createGoal(request, uniqueTitle("member drag"), fromQuarter);
+    await openGoalsAndSearch(page, mira.userName, goal.title);
+
+    await dragToColumn(page, goal.title, toQuarter);
+
+    await expect(toast(page, messages.noGoalsPermission)).toBeVisible();
+    await expect(column(page, fromQuarter).getByText(goal.title)).toBeVisible();
+    expect((await findGoal(request, goal.title))?.quarter).toBe(fromQuarter);
+  });
 });
 
 test.describe("Quarter columns (F15, decisions 6 and 7)", () => {
+  test("a member without goals choosing Hide column is refused", async ({ page, request }) => {
+    const quarter = await createQuarter(request);
+    const quartersBefore = await listQuarters(request);
+    await openGoalsAndSearch(page, mira.userName, uniqueTitle("member hide"));
+
+    await pickFromColumnMenu(page, quarter, labels.hideColumn);
+
+    await expect(toast(page, messages.noGoalsPermission)).toBeVisible();
+    await expect(column(page, quarter)).toHaveCount(1);
+    expect(await listQuarters(request)).toEqual(quartersBefore);
+  });
+
   test("Move right swaps a quarter with its neighbour, and Undo puts the order back", async ({ page, request }) => {
     const firstOrder = orderBeforeEveryColumn();
     const first = await createQuarter(request, firstOrder);
