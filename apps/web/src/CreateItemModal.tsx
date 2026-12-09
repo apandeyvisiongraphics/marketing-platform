@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
-import type { Item, ItemCreate, ItemDetail, Me, Member, Settings } from "@platform/shared";
+import type { Goal, Item, ItemCreate, ItemDetail, Me, Member, Settings } from "@platform/shared";
 import { createItem } from "./api";
 import { findIndiaDay } from "./dates";
 import { adHocGoalLabel, cadenceLabels, kindLabels } from "./itemLabels";
@@ -30,16 +30,17 @@ function findMissing(form: FormData): { message: string; field: string } | null 
 }
 
 // Builds the create request from the form: the fields every kind has, plus the kind's own fields.
-// Until goals arrive in slice 6 the goal is always Ad hoc (Q55). A project sends its template only when one is chosen.
+// The goal is Ad hoc or the goal the modal was opened for (Q55). A project sends its template only when one is chosen.
 function buildItem(form: FormData, kind: Item["kind"]): ItemCreate {
   const owner = readText(form, "owner");
   const quantity = readText(form, "qty");
   const templateId = readText(form, "templateId");
+  const goalId = readText(form, "goalId")!;
   return {
     kind,
     title: readText(form, "title")!,
     owner: owner === null ? null : Number(owner),
-    goalId: "_adhoc",
+    goalId: goalId === "_adhoc" ? "_adhoc" : Number(goalId),
     type: readText(form, "type"),
     brand: readText(form, "brand"),
     actType: readText(form, "actType")!,
@@ -56,7 +57,8 @@ export type ItemPrefill = Partial<Record<"owner" | "type" | "brand" | "goalId" |
 // The legacy "New one-off task / routine / project" modal (F2, legacy newItem, line 1999). The kind can be switched
 // and the shared fields keep what was typed. The owner is you, or no one for a manager (legacy line 4586);
 // others are offered only with `reassign`. A project may start from a template, which adds its milestones (legacy line 2008).
-// "Create and open" saves the item and opens it in the drawer. prefill sets the first choice of some selects.
+// "Create and open" saves the item and opens it in the drawer. prefill sets the first choice of some selects; a goal
+// drawer's "+ Project / + Routine / + One-off task" gives presetGoal, which is added to the Goal select and picked.
 export function CreateItemModal({
   userId,
   me,
@@ -64,6 +66,7 @@ export function CreateItemModal({
   settings,
   initialKind,
   prefill,
+  presetGoal,
   onCreated,
   onClose,
   showToast,
@@ -74,6 +77,7 @@ export function CreateItemModal({
   settings: Settings;
   initialKind: Item["kind"];
   prefill: ItemPrefill;
+  presetGoal?: Goal;
   onCreated: (item: ItemDetail) => void;
   onClose: () => void;
   showToast: (message: string) => void;
@@ -133,9 +137,10 @@ export function CreateItemModal({
           </label>
           <label className="field">
             Goal
-            <select name="goalId" defaultValue={prefill.goalId ?? ""}>
+            <select name="goalId" defaultValue={presetGoal ? String(presetGoal.id) : (prefill.goalId ?? "")}>
               <option value="">Choose a goal (required)</option>
               <option value="_adhoc">{adHocGoalLabel}</option>
+              {presetGoal && <option value={presetGoal.id}>{presetGoal.title}</option>}
             </select>
           </label>
           <label className="field">

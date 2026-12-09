@@ -520,6 +520,9 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .kanban-menu { margin-left: auto; }
 .kanban-menu .icon-button { width: 26px; height: 26px; font-size: 14px; }
 .kanban-add-column { flex: 0 0 auto; }
+/* Goal drawer progress line (legacy hbar, line 1967): label, bar, percent. */
+.goal-progress { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin-top: 12px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.goal-progress .progress-bar { height: 8px; }
 .drop-line { height: 3px; border-radius: 2px; background: var(--accent); margin: 2px 0; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

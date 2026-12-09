@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Item, ListValue, Me, Prefs, Settings, User } from "@platform/shared";
-import { fetchDevUsers, fetchItems, fetchMe, fetchRequests, fetchSettings, findItemIdByLegacyId, findRequestIdByLegacyId } from "./api";
+import { fetchDevUsers, fetchItems, fetchMe, fetchRequests, fetchSettings, findIdByLegacyId } from "./api";
 import { CheckinPage } from "./CheckinPage";
 import { GoalsPage } from "./GoalsPage";
 import { listOptions } from "./options";
@@ -21,6 +21,13 @@ const itemListPageIds = ["work-plan", "projects", "review", "check-in", "my-work
 const menuItemsRefreshMilliseconds = 15_000;
 const workPlanPage = findOpenPage("work-plan")!;
 const pipelinePage = findOpenPage("pipeline")!;
+const goalsPage = findOpenPage("goals")!;
+
+// The pages that show an item's drawer over themselves without listing items: work made from a request or a goal opens there.
+const itemDrawerPageIds = ["pipeline", "goals"];
+
+// The record type of each record address, as the legacy lookup route names it.
+const legacyLookupTypes = { item: "items", goal: "goals", request: "requests" } as const;
 
 // The pages the top-bar brand does not filter, which say so while a brand is chosen (legacy gBar, line 3905).
 const everyBrandPageIds = ["check-in", "inbox", "setup", "perms"];
@@ -36,19 +43,20 @@ function readAddress(): string {
 }
 
 // Chooses the page for an address (F49): #<page> is that page; #item-… stays on the open page when it lists items or is
-// the Pipeline (work made by "Convert to work" opens over it), otherwise it opens the Work plan; #request-… opens the
-// Pipeline; anything else keeps the open page.
+// the Pipeline or Goals (work made by "Convert to work" or opened from a goal shows over it), otherwise it opens the
+// Work plan; #request-… opens the Pipeline; #goal-… opens Goals; anything else keeps the open page.
 function choosePage(address: string, current: OpenPage): OpenPage {
   const page = findOpenPage(address);
   if (page) return page;
   if (address.startsWith("request-")) return pipelinePage;
-  if (!address.startsWith("item-") || itemListPageIds.includes(current.page.id) || current.page.id === "pipeline") return current;
+  if (address.startsWith("goal-")) return goalsPage;
+  if (!address.startsWith("item-") || itemListPageIds.includes(current.page.id) || itemDrawerPageIds.includes(current.page.id)) return current;
   return workPlanPage;
 }
 
 // The app shell from the legacy page: the left menu, the top bar and the open page.
 // Choose a test user in "Dev user" to sign in; the account status from the server decides what shows.
-// The address names the page (#work-plan) and the open item (#item-12) or request (#request-3), so links and reloads keep both.
+// The address names the page (#work-plan) and the open item (#item-12), goal (#goal-4) or request (#request-3), so links and reloads keep both.
 export function App() {
   const [users, setUsers] = useState<User[]>([]);
   const [me, setMe] = useState<Me | null>(null);
@@ -57,6 +65,7 @@ export function App() {
   const [openPage, setOpenPage] = useState(() => choosePage(readAddress(), homeOpenPage));
   const [openItemId, setOpenItemId] = useState<number | null>(null);
   const [openRequestId, setOpenRequestId] = useState<number | null>(null);
+  const [openGoalId, setOpenGoalId] = useState<number | null>(null);
   const [linkError, setLinkError] = useState("");
   const [menuItems, setMenuItems] = useState<Item[] | null>(null);
   const [newRequestCount, setNewRequestCount] = useState<number | null>(null);
@@ -81,24 +90,26 @@ export function App() {
     return () => removeEventListener("hashchange", followAddress);
   }, []);
 
-  // Opens the item an #item-… address names, or the request an #request-… address names, once a linked account is
+  // Opens the item, goal or request an #item-…, #goal-… or #request-… address names, once a linked account is
   // signed in. A number is the record's id; other text is an old artifact id, found through the lookup route, and the
-  // address is then rewritten to #item-<id> or #request-<id> (F49, Q45). An answer that comes back after the address
-  // or the user changed is ignored.
+  // address is then rewritten to #item-<id>, #goal-<id> or #request-<id> (F49, Q45). An answer that comes back after
+  // the address or the user changed is ignored.
   useEffect(() => {
     let cancelled = false;
     setLinkError("");
     setOpenItemId(null);
+    setOpenGoalId(null);
     setOpenRequestId(null);
-    const match = /^(item|request)-(.+)$/.exec(address);
+    const match = /^(item|goal|request)-(.+)$/.exec(address);
     if (!match || me?.status !== "linked") return;
-    const [, recordType, reference] = match;
+    const recordType = match[1] as keyof typeof legacyLookupTypes;
+    const reference = match[2];
     if (/^\d+$/.test(reference)) {
-      (recordType === "item" ? setOpenItemId : setOpenRequestId)(Number(reference));
+      const openRecord = { item: setOpenItemId, goal: setOpenGoalId, request: setOpenRequestId }[recordType];
+      openRecord(Number(reference));
       return;
     }
-    const findIdByLegacyId = recordType === "item" ? findItemIdByLegacyId : findRequestIdByLegacyId;
-    findIdByLegacyId(me.user.id, reference)
+    findIdByLegacyId(me.user.id, legacyLookupTypes[recordType], reference)
       .then((recordId) => {
         if (!cancelled) location.replace(`#${recordType}-${recordId}`);
       })
@@ -184,7 +195,7 @@ export function App() {
     location.hash = `request-${requestId}`;
   }
 
-  // Closes the item or request drawer by putting the open page back in the address.
+  // Closes the item, goal or request drawer by putting the open page back in the address.
   function closeItem() {
     location.hash = openPage.page.id;
   }
@@ -207,7 +218,19 @@ export function App() {
       return <ReviewQueuePage key={me.user.id} me={me} brand={brand} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
     }
     if (shownPage.page.id === "goals") {
-      return <GoalsPage key={me.user.id} me={me} brand={brand} prefs={prefs} setPref={setPref} />;
+      return (
+        <GoalsPage
+          key={me.user.id}
+          me={me}
+          brand={brand}
+          openGoalId={openGoalId}
+          openItemId={openItemId}
+          onOpenItem={openItem}
+          onCloseDrawer={closeItem}
+          prefs={prefs}
+          setPref={setPref}
+        />
+      );
     }
     if (shownPage.page.id === "pipeline") {
       return (
