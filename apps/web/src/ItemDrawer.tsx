@@ -35,6 +35,7 @@ import { DeleteConfirmModal } from "./DeleteConfirmModal";
 import { DueChangesSection } from "./DueChangesSection";
 import { FilesSection } from "./FilesSection";
 import { adHocGoalLabel, cadenceLabels, contentStageLabels, kindLabels, priorityLabels, statusLabels } from "./itemLabels";
+import { ItemRequestLine } from "./ItemRequestLine";
 import { MilestonesSection } from "./MilestonesSection";
 import { activityTypeOptions, listOptions, memberOptions, readCode } from "./options";
 import { ReviewSection } from "./ReviewSection";
@@ -83,7 +84,8 @@ function describeProgress(item: Item): string | null {
 
 // The legacy item drawer (F3, F4; legacy itemForm, line 1912, with the vg-consistency-v2 header, line 5268):
 // every field saves when it changes, with "Saves as you go" / "✓ Saved"; the status row; Output; details and
-// deliverables with the formatting bar; helpers; the blocker, waiting on, and files and links; history; ‹ › through the
+// deliverables with the formatting bar; helpers; the blocker, waiting on, the pipeline request it came from, and files and
+// links; history; ‹ › through the
 // items on the list; and the ⋯ menu (F28): Duplicate, Turn into, Copy link, Archive, Delete and, for admins, the DEMO label.
 // Someone else's item opens view-only with the legacy banner. The server decides; refusals show as toasts.
 export function ItemDrawer({
@@ -919,6 +921,7 @@ export function ItemDrawer({
             onChangeStage={(stage) => changeContentStage(item, stage)}
             onChangePublishDate={(day) => changeDate("publishDate", day)}
           />
+          {item.requestId !== null && <ItemRequestLine key={item.requestId} userId={userId} requestId={item.requestId} />}
           {item.kind === "project" && (
             <MilestonesSection
               key={`${resetCount}-${dateFieldCount}`}
