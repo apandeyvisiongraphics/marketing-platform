@@ -1,9 +1,8 @@
 import type { MouseEvent, PointerEvent } from "react";
 import type { Item, Member } from "@platform/shared";
 import { formatDay } from "./dates";
-import { findProgress, findNextMilestone } from "./ItemListTable";
-import { statusLabels } from "./itemLabels";
-import { findHealthClass } from "./ReviewQueuePage";
+import { findNextMilestone } from "./ItemListTable";
+import { findHealthClass, findProgress, statusLabels } from "./itemLabels";
 import { findPercent, type TimelineRange } from "./timelineRange";
 import { findMarkerId, type TimelineMarker } from "./useTimelineDrag";
 
@@ -53,15 +52,15 @@ export function TimelineRow({
 
   // Draws one marker as a button named by its legacy title; while it is dragged it sits on the new day and shows it.
   function renderMarker(marker: TimelineMarker, day: string, className: string, title: string) {
-    const isDragged = preview?.markerId === findMarkerId(item, marker);
+    const draggedDay = preview?.markerId === findMarkerId(item, marker) ? preview.day : null;
     return (
       <button
         type="button"
         className={`mk${className}`}
-        style={{ left: findPercent(range, isDragged ? preview!.day : day) }}
+        style={{ left: findPercent(range, draggedDay ?? day) }}
         title={title}
         aria-label={title}
-        data-tip={isDragged ? formatDay(preview!.day) : undefined}
+        data-tip={draggedDay ? formatDay(draggedDay) : undefined}
         {...buildMarkerProps(item, marker)}
       />
     );

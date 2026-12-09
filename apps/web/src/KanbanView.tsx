@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
 import type { Health, Item, Me, Member, Prefs, RoutineLogEntry } from "@platform/shared";
-import { changeItemDate, createCheckins } from "./api";
+import { createCheckins } from "./api";
 import { buildCheckinEntry } from "./checkinStatus";
 import { CheckinModal } from "./CheckinModal";
 import type { ItemPrefill } from "./CreateItemModal";
+import { sendDateChange } from "./dateChange";
 import { DateChangeModal } from "./DateChangeModal";
 import { KanbanBoard } from "./KanbanBoard";
 import { findGroupings, readColumnOrders, type BoardColumn } from "./kanbanColumns";
@@ -110,18 +111,13 @@ export function KanbanView({
   }
 
   // Moves the set due date with a reason or asks for it (F19), then closes the modal; a refusal keeps it open.
-  async function sendDateChange(reason: string): Promise<boolean> {
+  async function sendAskedDateChange(reason: string): Promise<boolean> {
     if (!dateAsk) return false;
-    try {
-      const result = await changeItemDate(userId, dateAsk.item.id, { field: "due", to: dateAsk.to, reason });
-      onSaved(result.item);
-      showToast(result.applied ? "Due date changed" : "Request sent to Priyanka and Amit");
-      setDateAsk(null);
-      return true;
-    } catch (error) {
-      showToast((error as Error).message);
-      return false;
-    }
+    const saved = await sendDateChange(userId, dateAsk.item.id, { field: "due" }, dateAsk.to, reason, showToast);
+    if (!saved) return false;
+    onSaved(saved);
+    setDateAsk(null);
+    return true;
   }
 
   // Saves today's check-in of one item and shows the toast; a refusal shows the server's message. Answers whether it saved.
@@ -185,7 +181,7 @@ export function KanbanView({
             target={{ field: "due" }}
             to={dateAsk.to}
             canChangeDirectly={me.can.dates}
-            onSend={sendDateChange}
+            onSend={sendAskedDateChange}
             onCancel={() => setDateAsk(null)}
             showToast={showToast}
           />

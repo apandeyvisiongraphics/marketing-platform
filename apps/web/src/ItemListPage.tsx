@@ -35,7 +35,8 @@ const projectViews = [
 ];
 
 // The Work plan (routines and one-off tasks) or Projects page (F9, F10): the Work plan's Kanban (its default), Checklist
-// or List view, or the Projects stats row and Timeline (its default), Kanban, Scorecard or List view, the filters, the create buttons, and the drawer, whose ‹ › follow the shown board or list order.
+// or List view, or the Projects stats row and Timeline (its default), Kanban, Scorecard or List view; the filters,
+// the create buttons, and the drawer, whose ‹ › follow the shown board or list order.
 // The list is fetched again every 15 seconds.
 export function ItemListPage({
   me,

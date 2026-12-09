@@ -1,11 +1,14 @@
 import { useCallback, useState, type MouseEvent } from "react";
 import type { Item, Me, Member, MilestoneUpdate, Settings } from "@platform/shared";
-import { addMilestones, changeItemDate, fetchItem, updateItem, updateMilestone } from "./api";
+import { addMilestones, fetchItem, updateItem, updateMilestone } from "./api";
+import { sendDateChange } from "./dateChange";
 import { DateChangeModal, type DateTarget } from "./DateChangeModal";
 import { findIndiaDay, formatDay } from "./dates";
 import { canEditItem } from "./ItemDrawer";
 import { adHocGoalLabel } from "./itemLabels";
-import { buildTimelineRange, findDayAtFraction, findPercent, formatMonth } from "./timelineRange";
+import { TimelineAxis } from "./TimelineAxis";
+import { TimelineLegend } from "./TimelineLegend";
+import { buildTimelineRange, findDayAtFraction, findPercent } from "./timelineRange";
 import { TimelinePopover, type PopoverTarget } from "./TimelinePopover";
 import { TimelineRow } from "./TimelineRow";
 import { useTimelineDrag, type TimelineMarker } from "./useTimelineDrag";
@@ -22,9 +25,6 @@ const groupChoices = [
 // The width of the name column and of one month in each zoom, in pixels (legacy timeline, line 2785).
 const nameColumnPixels = 230;
 const monthPixels = { month: 96, week: 260 };
-
-// The names of the set dates the reason modal moves, for its "<date> changed" toast.
-const changedDateNames: Record<DateTarget["field"], string> = { due: "Due date", publishDate: "Publish date", milestone: "Milestone date" };
 
 // The Projects Timeline (F10, legacy timeline, lines 2774-2849): the Group and Zoom selects, the month axis (with Monday
 // ticks in Weeks), the Today line, group header rows, one row per project, and the legend. Markers drag to new days:
@@ -77,21 +77,26 @@ export function ProjectTimeline({
   // Gives the group a project's row is under (legacy gk, line 2788).
   function findGroupLabel(item: Item): string {
     if (group === "owner") return members.find((member) => member.id === item.owner)?.name ?? "No owner";
+    // Numbered goals cannot exist until goals arrive in slice 6 (decision 6).
     if (group === "goal") return item.goalId === "_adhoc" ? adHocGoalLabel : "No goal";
     if (group === "brand") return settings.brands.find((brand) => brand.id === item.brand)?.name ?? "No brand";
     if (group === "type") return settings.workTypes.find((type) => type.id === item.type)?.name ?? "No work type";
     return "";
   }
 
-  // Gives the day a row sorts by: its start, else its first dated milestone, else its due date (legacy key, line 2789).
+  // Gives the day a row sorts by (legacy key, line 2789): its start, else the date of the first milestone in legacy msList
+  // order (by date, undated last, then by order; line 1313), else its due date.
   function findSortDay(item: Item): string {
-    const firstMilestone = item.milestones.flatMap((milestone) => (milestone.date ? [milestone.date] : [])).sort()[0];
-    return item.start ?? firstMilestone ?? item.due ?? "9999";
+    const listOrder = [...item.milestones].sort((first, second) => (first.date ?? "9999").localeCompare(second.date ?? "9999") || first.order - second.order);
+    return item.start ?? listOrder[0]?.date ?? item.due ?? "9999";
   }
 
-  // Sorts the rows by group, then by their sort day (legacy line 2790).
+  // Sorts the rows by group name, compared with < as legacy does, then by their sort day (legacy line 2790).
   function compareRows(first: Item, second: Item): number {
-    return findGroupLabel(first).localeCompare(findGroupLabel(second)) || (findSortDay(first) < findSortDay(second) ? -1 : 1);
+    const firstGroup = findGroupLabel(first);
+    const secondGroup = findGroupLabel(second);
+    if (firstGroup !== secondGroup) return firstGroup < secondGroup ? -1 : 1;
+    return findSortDay(first) < findSortDay(second) ? -1 : 1;
   }
 
   // Runs a write, then shows the saved project and the toast, if any. A refusal shows the server's message.
@@ -174,20 +179,13 @@ export function ProjectTimeline({
   }
 
   // Moves the set date with a reason or asks for it (F19), then closes the modal; a refusal keeps it open.
-  async function sendDateChange(reason: string): Promise<boolean> {
+  async function sendAskedDateChange(reason: string): Promise<boolean> {
     if (!dateAsk) return false;
-    const { item, target, to } = dateAsk;
-    const change = target.field === "milestone" ? { field: target.field, milestoneId: target.milestone.id, to, reason } : { field: "due" as const, to, reason };
-    try {
-      const result = await changeItemDate(userId, item.id, change);
-      onSaved(result.item);
-      showToast(result.applied ? `${changedDateNames[target.field]} changed` : "Request sent to Priyanka and Amit");
-      setDateAsk(null);
-      return true;
-    } catch (error) {
-      showToast((error as Error).message);
-      return false;
-    }
+    const saved = await sendDateChange(userId, dateAsk.item.id, dateAsk.target, dateAsk.to, reason, showToast);
+    if (!saved) return false;
+    onSaved(saved);
+    setDateAsk(null);
+    return true;
   }
 
   // Draws the rows, with a group header row before each new group.
@@ -247,22 +245,7 @@ export function ProjectTimeline({
         <>
           <div className="tl-wrap" role="region" aria-label="Timeline">
             <div className="tl" style={{ minWidth: nameColumnPixels + range.months.length * monthPixels[isWeekZoom ? "week" : "month"] }}>
-              <div className="tl-head">
-                <div className="tl-name">Project</div>
-                <div className="tl-axis">
-                  {range.months.map((month) => (
-                    <span key={month} style={{ left: findPercent(range, month) }}>
-                      {formatMonth(month)}
-                    </span>
-                  ))}
-                  {isWeekZoom &&
-                    range.mondays.map((monday) => (
-                      <span key={monday} className="wk" style={{ left: findPercent(range, monday) }}>
-                        {Number(monday.slice(8))}
-                      </span>
-                    ))}
-                </div>
-              </div>
+              <TimelineAxis range={range} isWeekZoom={isWeekZoom} />
               <div className="tl-body">
                 <div className="tl-plot">
                   {range.months.map((month) => (
@@ -277,28 +260,7 @@ export function ProjectTimeline({
               </div>
             </div>
           </div>
-          <div className="legend">
-            <span>
-              <i className="legend-bar" />
-              Start to due · fill = % of milestones done
-            </span>
-            <span>
-              <i className="legend-milestone" />
-              Milestone
-            </span>
-            <span>
-              <i className="legend-milestone done" />
-              Milestone done
-            </span>
-            <span>
-              <i className="legend-milestone past" />
-              Date passed, not done
-            </span>
-            <span>
-              <i className="legend-due" />
-              Due date
-            </span>
-          </div>
+          <TimelineLegend />
         </>
       )}
       {popover && (
@@ -324,7 +286,7 @@ export function ProjectTimeline({
             target={dateAsk.target}
             to={dateAsk.to}
             canChangeDirectly={me.can.dates}
-            onSend={sendDateChange}
+            onSend={sendAskedDateChange}
             onCancel={() => setDateAsk(null)}
             showToast={showToast}
           />

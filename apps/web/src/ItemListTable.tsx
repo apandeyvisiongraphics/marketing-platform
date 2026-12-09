@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Item, Member, Settings } from "@platform/shared";
 import { findIndiaDay, findPeriodKey, formatDay, isOverdue } from "./dates";
-import { adHocGoalLabel, cadenceLabels, healthLabels, kindLabels, routineStateLabels, statusLabels } from "./itemLabels";
+import { adHocGoalLabel, cadenceLabels, findProgress, healthLabels, kindLabels, routineStateLabels, statusLabels } from "./itemLabels";
 import { findRoutineState } from "./routineLog";
 
 // One List column: its sort key, header, the value it sorts by and how a cell shows (legacy LCOL, lines 2645-2657).
@@ -15,13 +15,6 @@ type ListColumn = {
 // Finds the next milestone that is not done and has a date (legacy nextMs, line 1324).
 export function findNextMilestone(item: Item) {
   return item.milestones.filter((milestone) => !milestone.done && milestone.date).sort((a, b) => (a.date! < b.date! ? -1 : 1))[0] ?? null;
-}
-
-// Gives the percent done from the milestones of a project, else the sub-tasks, else 100 when done (legacy progress, line 1319).
-export function findProgress(item: Item): number | null {
-  const parts = item.kind === "project" && item.milestones.length > 0 ? item.milestones : item.subtasks;
-  if (parts.length > 0) return Math.round((parts.filter((part) => part.done).length / parts.length) * 100);
-  return item.status === "done" ? 100 : null;
 }
 
 // Gives a routine's state for its current period (legacy rState, line 1317).

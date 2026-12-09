@@ -3,8 +3,7 @@ import type { Item, Member, Settings } from "@platform/shared";
 import { pluralize } from "./checkinStatus";
 import { findIndiaDay, formatDay, isOverdue } from "./dates";
 import { findNextMilestone } from "./ItemListTable";
-import { adHocGoalLabel, healthLabels, statusLabels } from "./itemLabels";
-import { findHealthClass } from "./ReviewQueuePage";
+import { adHocGoalLabel, findHealthClass, healthLabels, statusLabels } from "./itemLabels";
 
 // One value of a dimension: its key on the item ("" when nothing is set) and its label.
 type DimensionValue = { key: string; label: string };
@@ -46,6 +45,7 @@ function findDimensionKey(item: Item, dimension: string): string {
   if (dimension === "status") return item.status;
   if (dimension === "type") return item.type ?? "";
   if (dimension === "brand") return item.brand ?? "";
+  // Numbered goals cannot exist until goals arrive in slice 6 (decision 6).
   return item.goalId === null ? "" : String(item.goalId);
 }
 
