@@ -91,18 +91,31 @@ export async function readItemHistory(db: Db, itemId: number): Promise<HistoryEn
 // Reads the history of items that are not deleted written since a moment, newest first, optionally only
 // the lines one member wrote (GET /api/history). The review queue's "Reviewed in the last 14 days" uses it (Q34).
 export async function readItemHistoryFeed(db: Db, query: HistoryQuery): Promise<HistoryFeedEntry[]> {
-  const result = await db.query(
-    `SELECT id, record_id, at, "by", action, field, old_value, new_value, legacy_text FROM record_history
-     WHERE record_type = 'items' AND at >= $1 AND ($2::int IS NULL OR "by" = $2)
-       AND record_id IN (SELECT id FROM items WHERE deleted_at IS NULL)
-     ORDER BY at DESC, id DESC`,
-    [query.since, query.memberId ?? null],
-  );
+  const rows = await readHistoryFeedRows(db, "items", query);
   const names = await readNames(db);
-  return result.rows.map((row) => ({
+  return rows.map((row) => ({
     ...toHistoryEntry(row, describeHistoryRow(row, names)),
     ref: { type: "items" as const, id: Number(row.record_id) },
   }));
+}
+
+// The fixed SQL that lists the ids of the records of each history feed type that are not deleted.
+const notDeletedIdsOfType = {
+  items: "SELECT id FROM items WHERE deleted_at IS NULL",
+  goals: "SELECT id FROM goals WHERE deleted_at IS NULL",
+} as const;
+
+// Reads the history rows of one record type written since a moment, newest first, leaving out the lines of deleted
+// records, optionally only the lines one member wrote.
+export async function readHistoryFeedRows(db: Db, recordType: keyof typeof notDeletedIdsOfType, query: HistoryQuery) {
+  const result = await db.query(
+    `SELECT id, record_id, at, "by", action, field, old_value, new_value, legacy_text FROM record_history
+     WHERE record_type = $3 AND at >= $1 AND ($2::int IS NULL OR "by" = $2)
+       AND record_id IN (${notDeletedIdsOfType[recordType]})
+     ORDER BY at DESC, id DESC`,
+    [query.since, query.memberId ?? null, recordType],
+  );
+  return result.rows;
 }
 
 // Turns one record_history row and its display text into a history line.
@@ -212,9 +225,10 @@ const menuChangeTexts: Record<string, Record<string, string>> = {
   demo: { true: "Marked as DEMO / placeholder", false: "DEMO label removed" },
 };
 
-// Makes the artifact's text for a change of the kind, the archive flag or the DEMO label, for example "Archived".
+// Makes the artifact's text for a change of an item's kind, or of an item's or goal's archive flag or DEMO label,
+// for example "Archived".
 // A value without an artifact text (a kind the menu cannot set) shows as "<field>: <value>", never as nothing.
-function describeMenuChange(field: string, newValue: unknown): string {
+export function describeMenuChange(field: string, newValue: unknown): string {
   return menuChangeTexts[field][String(newValue)] ?? `${field}: ${String(newValue)}`;
 }
 

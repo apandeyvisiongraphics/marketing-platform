@@ -46,6 +46,7 @@ export function GoalKanbanView({
   onSaved,
   onAddGoal,
   onQuartersChanged,
+  onOpenGoal,
   showToast,
 }: {
   userId: number;
@@ -57,6 +58,7 @@ export function GoalKanbanView({
   onSaved: (goal: Goal) => void;
   onAddGoal: (quarterId: string) => void;
   onQuartersChanged: () => void;
+  onOpenGoal: (goalId: number) => void;
   showToast: (message: string, undo?: () => void) => void;
 }) {
   const [announcement, setAnnouncement] = useState("");
@@ -145,7 +147,9 @@ export function GoalKanbanView({
         emptyText={isByQuarter ? "No goals in this quarter" : "Nothing here yet."}
         canAddTo={(columnKey) => isByQuarter && columnKey !== otherQuartersKey}
         canMove={() => true}
-        renderCard={(goal, dragState) => <GoalCard goal={goal} progress={findGoalProgress(goal, items)} members={members} dragState={dragState} />}
+        renderCard={(goal, dragState) => (
+          <GoalCard goal={goal} progress={findGoalProgress(goal, items)} members={members} dragState={dragState} onOpen={() => onOpenGoal(goal.id)} />
+        )}
         renderColumnMenu={isByQuarter ? (column) => renderQuarterMenu(column.key) : undefined}
         tail={isByQuarter && addQuarterButton}
         onAdd={onAddGoal}

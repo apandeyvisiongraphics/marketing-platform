@@ -759,11 +759,11 @@ export const DateRequestDeclineSchema = z.strictObject({
 });
 
 // The query of GET /api/history (spec section 5): the history written since a moment, newest first,
-// optionally of one record type and by one member. Only items have history text yet (goals and requests
-// come in slices 6 and 5), so `type` accepts only "items".
+// optionally of one record type and by one member. `type` is "items" or "goals" (the goal drawer, F16);
+// without it the answer is the items' history.
 export const HistoryQuerySchema = z.object({
   since: TimestampSchema,
-  type: z.literal("items").optional(),
+  type: z.enum(["items", "goals"]).optional(),
   memberId: z.coerce.number().int().positive().optional(),
 });
 export type HistoryQuery = z.infer<typeof HistoryQuerySchema>;

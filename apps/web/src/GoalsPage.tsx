@@ -3,8 +3,10 @@ import type { Goal, Item, Me, Member, Prefs, Settings } from "@platform/shared";
 import { fetchGoals, fetchItems, fetchMembers, fetchSettings } from "./api";
 import { CreateGoalModal } from "./CreateGoalModal";
 import { buildGoalBoard, emptyGoalFilters, findShownQuarters, goalGroupings, otherQuartersKey, passesGoalFilters, type GoalFilters } from "./goalBoard";
+import { GoalDrawer } from "./GoalDrawer";
 import { GoalFilterBar } from "./GoalFilterBar";
 import { GoalKanbanView } from "./GoalKanbanView";
+import { ItemDrawer } from "./ItemDrawer";
 import { PageHeader } from "./PageHeader";
 import { Toast, type ToastMessage } from "./Toast";
 import { readTextPref } from "./usePrefs";
@@ -18,14 +20,24 @@ const refreshMilliseconds = 15_000;
 // or the empty state when there are no goals at all. Only goals with no brand or the top-bar brand show when one is
 // chosen, and progress then counts only linked items of that brand (brief decision 1, legacy withBrand). The goals and items are fetched again every
 // 15 seconds; the settings again after each quarter column change.
+// The goal an address #goal-<id> names opens in the goal drawer, and an item opened from its linked work (#item-<id>)
+// in the item drawer over the board, as on the Pipeline.
 export function GoalsPage({
   me,
   brand,
+  openGoalId,
+  openItemId,
+  onOpenItem,
+  onCloseDrawer,
   prefs,
   setPref,
 }: {
   me: Me;
   brand: string;
+  openGoalId: number | null;
+  openItemId: number | null;
+  onOpenItem: (itemId: number) => void;
+  onCloseDrawer: () => void;
   prefs: Prefs["prefs"];
   setPref: (key: string, value: unknown) => void;
 }) {
@@ -114,10 +126,37 @@ export function GoalsPage({
     });
   }
 
-  // Closes the modal and shows the new goal on the board. The goal drawer comes in 6-3, so nothing opens yet.
+  // Closes the modal, shows the new goal on the board and opens it in the goal drawer (legacy ACT['ng-go'], line 2034).
   function showCreatedGoal(created: Goal) {
     setCreatingInQuarter(null);
     showSavedGoal(created);
+    openGoal(created.id);
+  }
+
+  // Opens a goal in the drawer by putting it in the address (legacy hash #goal-<id>, line 1745).
+  function openGoal(goalId: number) {
+    location.hash = `goal-${goalId}`;
+  }
+
+  // Takes a goal moved to the trash off the board and closes its drawer.
+  function removeDeletedGoal(goalId: number) {
+    newestLoad.current++;
+    setGoals((current) => current && current.filter((goal) => goal.id !== goalId));
+    onCloseDrawer();
+  }
+
+  // Puts an item the goal drawer linked or created, or the item drawer saved, into the items behind progress and
+  // linked work, so they show it at once. A load already on its way was asked for before this save, so it is ignored.
+  function showSavedItem(saved: Item) {
+    newestLoad.current++;
+    setItems((current) => (current.some((item) => item.id === saved.id) ? current.map((item) => (item.id === saved.id ? saved : item)) : [...current, saved]));
+  }
+
+  // Takes an item moved to the trash out of the items behind progress and linked work, and closes its drawer.
+  function removeDeletedItem(itemId: number) {
+    newestLoad.current++;
+    setItems((current) => current.filter((item) => item.id !== itemId));
+    onCloseDrawer();
   }
 
   // Opens the "New goal" modal on a quarter column's quarter, or else the first shown quarter (legacy ACT.newgoal, line 2028).
@@ -200,6 +239,42 @@ export function GoalsPage({
           onSaved={showSavedGoal}
           onAddGoal={openNewGoal}
           onQuartersChanged={reloadSettings}
+          onOpenGoal={openGoal}
+          showToast={showToast}
+        />
+      )}
+      {/* One drawer per goal: a save that answers after another goal opened lands on the old drawer. */}
+      {isReady && openGoalId !== null && (
+        <GoalDrawer
+          key={openGoalId}
+          userId={userId}
+          me={me}
+          members={members}
+          settings={settings}
+          goalId={openGoalId}
+          goal={goals.find((goal) => goal.id === openGoalId)}
+          items={brandItems}
+          onOpenItem={onOpenItem}
+          onClose={onCloseDrawer}
+          onSaved={showSavedGoal}
+          onItemSaved={showSavedItem}
+          onDeleted={removeDeletedGoal}
+          showToast={showToast}
+        />
+      )}
+      {isReady && openItemId !== null && (
+        <ItemDrawer
+          key={openItemId}
+          userId={userId}
+          me={me}
+          members={members}
+          settings={settings}
+          itemId={openItemId}
+          stepItemIds={[]}
+          onOpenItem={onOpenItem}
+          onClose={onCloseDrawer}
+          onSaved={showSavedItem}
+          onDeleted={removeDeletedItem}
           showToast={showToast}
         />
       )}

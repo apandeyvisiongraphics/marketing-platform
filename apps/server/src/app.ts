@@ -57,6 +57,7 @@ import {
 } from "./item-attachments";
 import { bulkUpdateItems } from "./item-bulk";
 import { approveDateRequest, changeItemDate, declineDateRequest } from "./item-dates";
+import { readGoalHistoryFeed } from "./goal-history";
 import { readItemHistoryFeed } from "./item-history";
 import { deleteItem, duplicateItem, listTrash, restoreItem } from "./item-menu";
 import { addMilestones, updateMilestone } from "./item-milestones";
@@ -706,13 +707,15 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     return copyYesterdayCheckins(options.db, toActor(request.me!));
   });
 
-  // Lists the history written since a moment, newest first, optionally by one member. Only items have
-  // history text yet. The review queue's "Reviewed in the last 14 days" reads the approved and sent_back lines.
+  // Lists the history of items, or of goals with `type=goals`, written since a moment, newest first, optionally by one
+  // member. The review queue's "Reviewed in the last 14 days" reads the items' approved and sent_back lines; the goal
+  // drawer shows its goal's lines.
   app.get("/api/history", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
     const query = HistoryQuerySchema.safeParse(request.query);
     if (!query.success) {
       return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
     }
+    if (query.data.type === "goals") return readGoalHistoryFeed(options.db, query.data);
     return readItemHistoryFeed(options.db, query.data);
   });
 

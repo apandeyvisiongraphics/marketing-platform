@@ -11,6 +11,7 @@ import type {
   GoalCreate,
   GoalUpdate,
   HistoryFeedEntry,
+  HistoryQuery,
   Item,
   ItemBulkResult,
   ItemBulkUpdate,
@@ -362,15 +363,17 @@ export async function copyYesterdayCheckins(userId: number): Promise<SameAsYeste
   return readResponse(response);
 }
 
-// Gets the history lines written since a moment, newest first, each with the record it belongs to.
-export async function fetchHistorySince(userId: number, since: Date): Promise<HistoryFeedEntry[]> {
-  const response = await fetch(`/api/history?since=${encodeURIComponent(since.toISOString())}`, { headers: devUserHeaders(userId) });
+// Gets the history lines of one record type written since a moment, newest first, each with the record it belongs to.
+// The server answers with the items' history when no type is given.
+export async function fetchHistorySince(userId: number, since: Date, type?: HistoryQuery["type"]): Promise<HistoryFeedEntry[]> {
+  const typeQuery = type ? `&type=${type}` : "";
+  const response = await fetch(`/api/history?since=${encodeURIComponent(since.toISOString())}${typeQuery}`, { headers: devUserHeaders(userId) });
   return readResponse(response);
 }
 
-// Finds the new id of an item from its old artifact id (`it-…`), so old links keep working (F49).
-export async function findItemIdByLegacyId(userId: number, legacyId: string): Promise<number> {
-  const response = await fetch(`/api/legacy/items/${encodeURIComponent(legacyId)}`, { headers: devUserHeaders(userId) });
+// Finds the new id of an item, goal or request from its old artifact id (`it-…`, `g-…`, `rq-…`), so old links keep working (F49).
+export async function findIdByLegacyId(userId: number, type: LegacyLookup["type"], legacyId: string): Promise<number> {
+  const response = await fetch(`/api/legacy/${type}/${encodeURIComponent(legacyId)}`, { headers: devUserHeaders(userId) });
   const found: LegacyLookup = await readResponse(response);
   return found.id;
 }
@@ -423,13 +426,6 @@ export async function deleteRequest(userId: number, requestId: number): Promise<
   return readResponse(response);
 }
 
-// Finds the new id of a request from its old artifact id (`rq-…`), so old links keep working (F49).
-export async function findRequestIdByLegacyId(userId: number, legacyId: string): Promise<number> {
-  const response = await fetch(`/api/legacy/requests/${encodeURIComponent(legacyId)}`, { headers: devUserHeaders(userId) });
-  const found: LegacyLookup = await readResponse(response);
-  return found.id;
-}
-
 // Gets every goal that is not deleted (F15), for the Goals board.
 export async function fetchGoals(userId: number): Promise<Goal[]> {
   const response = await fetch("/api/goals", { headers: devUserHeaders(userId) });
@@ -453,6 +449,12 @@ export async function updateGoal(userId: number, goalId: number, changes: GoalUp
     headers: { ...devUserHeaders(userId), "content-type": "application/json" },
     body: JSON.stringify(changes),
   });
+  return readResponse(response);
+}
+
+// Moves a goal to the trash for 30 days (F16); its linked work keeps the link. The server needs `goals`.
+export async function deleteGoal(userId: number, goalId: number): Promise<OkResult> {
+  const response = await fetch(`/api/goals/${goalId}`, { method: "DELETE", headers: devUserHeaders(userId) });
   return readResponse(response);
 }
 
