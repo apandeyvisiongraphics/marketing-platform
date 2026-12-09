@@ -31,6 +31,7 @@ import {
   SubtaskUpdateSchema,
   TrashEntrySchema,
   TrashRestoreSchema,
+  WeeklySheetQuerySchema,
   type LegacyLookup,
   type Me,
 } from "@platform/shared";
@@ -62,6 +63,7 @@ import { readPrefs, savePrefs } from "./prefs";
 import { setRoutineState } from "./routine-log";
 import { readSettings } from "./settings";
 import { listUsers } from "./users";
+import { buildWeeklySheet } from "./weekly-sheet";
 
 // Builds the web server with all its routes. It does not start listening,
 // so tests can call it directly and the real start-up lives in index.ts.
@@ -126,6 +128,35 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     }
     return listMembers(options.db, query.data.all === "true");
   });
+
+  // Sends a member's weekly sheet (F24) to any linked member (SPEC:510): a printable page built on the server with
+  // every value escaped. It always downloads, as HTML with nosniff and a sandbox policy, and is never kept in a
+  // shared cache. `?week=` is a Monday; without it the sheet shows this week, India time.
+  app.get<{ Params: { id: string } }>(
+    "/api/members/:id/weekly-sheet.html",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const memberId = readRecordId(request.params.id);
+      if (memberId === null) {
+        return reply.code(400).send({ error: "The member id must be a whole number." });
+      }
+      const query = WeeklySheetQuerySchema.safeParse(request.query);
+      if (!query.success) {
+        return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
+      }
+      const sheet = await buildWeeklySheet(options.db, memberId, query.data.week);
+      if (!sheet) {
+        return reply.code(404).send({ error: "Member not found." });
+      }
+      return reply
+        .header("Content-Type", "text/html; charset=utf-8")
+        .header("Content-Disposition", describeDownload(sheet.fileName))
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+        .header("Cache-Control", "private, no-store")
+        .send(sheet.html);
+    },
+  );
 
   // Admin only: changes or clears a member's email, or removes them from the team or reactivates them.
   // An admin may not remove themselves or change their own email, and no change may leave the team

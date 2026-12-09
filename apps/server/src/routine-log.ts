@@ -87,7 +87,7 @@ function readWeekday(day: string): number {
 }
 
 // The key of the period of the cadence that a day falls in (legacy pkey).
-function findPeriodKey(cadence: Cadence, day: string): string {
+export function findPeriodKey(cadence: Cadence, day: string): string {
   if (cadence === "daily") return day;
   if (cadence === "weekly") return `W${findMonday(day)}`;
   if (cadence === "monthly") return day.slice(0, 7);
@@ -95,7 +95,7 @@ function findPeriodKey(cadence: Cadence, day: string): string {
 }
 
 // The Monday of the week a "YYYY-MM-DD" day falls in (legacy monday).
-function findMonday(day: string): string {
+export function findMonday(day: string): string {
   const date = new Date(`${day}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
   return date.toISOString().slice(0, 10);

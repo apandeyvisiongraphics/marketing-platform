@@ -418,6 +418,12 @@ export const ItemListQuerySchema = z.object({
 });
 export type ItemListQuery = z.infer<typeof ItemListQuerySchema>;
 
+// The query of GET /api/members/:id/weekly-sheet.html (F24): `?week=` is the Monday of the week shown.
+// Without it the server uses this week's Monday, India time.
+export const WeeklySheetQuerySchema = z.object({
+  week: DaySchema.refine((day) => new Date(`${day}T00:00:00Z`).getUTCDay() === 1, "Pick the Monday of the week (YYYY-MM-DD).").optional(),
+});
+
 // The goal of an item until goals exist (slice 6): only "_adhoc" (Ad hoc / business as usual).
 // The goal is required (F2), so there is no "no goal" value; the message is the artifact's toast.
 const AdHocGoalSchema = z.literal("_adhoc", { error: "Pick a goal, or Ad hoc / business as usual." });
