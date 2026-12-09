@@ -157,3 +157,4 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-09 | A member's bulk close. | Refused with the approve message; not turned into "submit for review". | Legacy bulkDenied refuses; decision 9. |
 | 2026-12-09 | Bulk owner notification count and the "Updated" count. | Count only items that really changed. | A count of unchanged items would mislead; legacy counted the whole selection. |
 | 2026-12-09 | Bulk refusal when the selection has other people's work. | The single-edit owner-rule text, naming the first owner. | Same rule as a single edit (section 6); one message for one rule. Legacy had a separate bulk wording. |
+| 2026-12-09 | Today pop-up near the bottom of the window. | Opens above the cell when there is less than 240 px below it. | A fixed pop-up below the window could not be reached (CI failure on #25). |
