@@ -7,7 +7,7 @@ import { findRequest, lockRequestById, requestRefusals, writeRequestHistory } fr
 // request whose text does not fit a card (items keep a title under 200 and a description under 20,000 characters, Q57).
 const convertRefusals = {
   alreadyInWork: { statusCode: 409, error: "This request is already in work." },
-  titleTooLong: { statusCode: 400, error: "title: A card title keeps under 200 characters. Shorten the request title first." },
+  titleTooLong: { statusCode: 400, error: "title: A card title has at most 200 characters. Shorten the request title first." },
   descriptionTooLong: {
     statusCode: 400,
     error: "desc: Purpose, details and brief together are too long for one card (20,000 characters). Shorten them first.",
@@ -91,13 +91,13 @@ async function copyRequestAttachments(db: Db, requestId: number, itemId: number)
   );
 }
 
-// Moves the request to In work, linked to the item, with the chosen goal, and the owner as assignee
-// (the old assignee stays when there is no owner), marked changed by the caller.
+// Moves the request to In work, linked to the item, with the chosen goal (always Ad hoc until goals exist in
+// slice 6), and the owner as assignee (the old assignee stays when there is no owner), marked changed by the caller.
 async function markRequestConverted(db: Db, request: Request, body: RequestConvert, itemId: number, changedBy: number) {
   await db.query(
-    `UPDATE requests SET stage = 'converted', converted_item_id = $2, is_ad_hoc = $3, goal_id = NULL,
-       assignee_id = $4, updated_at = now(), updated_by = $5
+    `UPDATE requests SET stage = 'converted', converted_item_id = $2, is_ad_hoc = true, goal_id = NULL,
+       assignee_id = $3, updated_at = now(), updated_by = $4
      WHERE id = $1`,
-    [request.id, itemId, body.goalId === "_adhoc", body.owner ?? request.assignee, changedBy],
+    [request.id, itemId, body.owner ?? request.assignee, changedBy],
   );
 }

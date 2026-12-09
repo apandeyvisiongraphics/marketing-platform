@@ -185,18 +185,19 @@ export async function deleteRequest(db: DbWithTransactions, id: number, actor: A
   });
 }
 
-// Moves the request a piece of work came from to Delivered when the work is approved (F5, legacy afterDone), as a
-// system action inside the approve transaction: only a request that is not deleted and not Delivered yet. completedAt
-// is set when empty (decision 3), completedOn is today (India), and the history line "delivered" names the approver.
-export async function deliverLinkedRequest(db: Db, requestId: number, approvedBy: number) {
+// Moves the request a piece of work came from to Delivered when the work becomes Done (F5, legacy afterDone): on
+// approve, a PATCH or bulk edit to Done, or an undo into Done, as a system action inside that write's transaction.
+// Only a request that is not deleted and not Delivered yet moves. completedAt is set when empty (decision 3),
+// completedOn is today (India), and the history line "delivered" names the person who closed the work.
+export async function deliverLinkedRequest(db: Db, requestId: number, closedBy: number) {
   const request = await lockRequestById(db, requestId);
   if (!request || request.stage === "done") return;
   await db.query(
     `UPDATE requests SET stage = 'done', completed_at = COALESCE(completed_at, now()), completed_on = ${indiaTodaySql},
        updated_at = now(), updated_by = $2 WHERE id = $1`,
-    [requestId, approvedBy],
+    [requestId, closedBy],
   );
-  await writeRequestHistory(db, requestId, approvedBy, "delivered", "stage", request.stage, "done");
+  await writeRequestHistory(db, requestId, closedBy, "delivered", "stage", request.stage, "done");
 }
 
 // Reads one request that is not deleted and locks its row until the transaction ends,

@@ -323,7 +323,20 @@ describe("POST /api/requests/:id/convert", () => {
     const requestId = await createRequest({ title: "t".repeat(250) });
     const response = await convertAs(team.ops.user, requestId, taskConvertBody);
     expect(response.statusCode).toBe(400);
-    expect(response.json()).toEqual({ error: "title: A card title keeps under 200 characters. Shorten the request title first." });
+    expect(response.json()).toEqual({ error: "title: A card title has at most 200 characters. Shorten the request title first." });
+    expect(await countItemsOfRequest(requestId)).toBe(0);
+  });
+
+  // A description built longer than a card allows (20,000 characters) is refused with a message and nothing is made.
+  it("answers 400 when the built description is too long for a card", async () => {
+    const requestId = await createRequest({ purpose: "p".repeat(15000), details: "d".repeat(15000) });
+    const response = await convertAs(team.ops.user, requestId, taskConvertBody);
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "desc: Purpose, details and brief together are too long for one card (20,000 characters). Shorten them first.",
+    });
+    expect(await countItemsOfRequest(requestId)).toBe(0);
+    expect((await requestAs(team.admin.user, "GET", `/api/requests/${requestId}`)).json().stage).toBe("new");
   });
 
   // Unknown and deleted requests answer 404; ids that are not positive 32-bit whole numbers answer 400.
