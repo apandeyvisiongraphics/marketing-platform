@@ -8,7 +8,7 @@ export type QuarterAction = "hide" | "archive" | "left" | "right";
 type QuarterWrite = { quarterId: string; changes: QuarterUpdate };
 
 // A planned column change: the PUTs to make, the PUTs that undo them, and the toast text (legacy ACT.qcol, line 2600).
-export type QuarterPlan ={ writes: QuarterWrite[]; undoWrites: QuarterWrite[]; message: string };
+export type QuarterPlan = { writes: QuarterWrite[]; undoWrites: QuarterWrite[]; message: string };
 
 // Gives the quarter after a code, for example 2026-Q4 gives 2027-Q1 (legacy qNext, line 1211).
 function findNextQuarter(quarterId: string): string {
@@ -23,8 +23,8 @@ export function findQuarterToAdd(quarters: QuarterSetting[]): string {
 }
 
 // Plans a column menu choice (legacy ACT.qcol, line 2600): hide or show, archive (which also shows it) or restore, or
-// swap the order with the neighbour on the left or right (brief decision 6; the order is the place in the saved list).
-// Null when there is no neighbour to swap with.
+// swap places with the neighbour on the left or right in the full list and save every quarter's place as its order, as
+// legacy saves the whole list (DEC 2026-12-09); Undo saves the old full list the same way. Null when there is no neighbour.
 export function planQuarterAction(quarters: QuarterSetting[], quarterId: string, action: QuarterAction): QuarterPlan | null {
   const place = quarters.findIndex((quarter) => quarter.id === quarterId);
   const quarter = quarters[place];
@@ -38,17 +38,16 @@ export function planQuarterAction(quarters: QuarterSetting[], quarterId: string,
     return { writes, undoWrites, message: `${quarterId} ${quarter.archived ? "restored" : "archived"}` };
   }
   const neighbourPlace = place + (action === "left" ? -1 : 1);
-  const neighbour = quarters[neighbourPlace];
-  if (!neighbour) return null;
-  const writes = [
-    { quarterId, changes: { order: neighbourPlace } },
-    { quarterId: neighbour.id, changes: { order: place } },
-  ];
-  const undoWrites = [
-    { quarterId, changes: { order: place } },
-    { quarterId: neighbour.id, changes: { order: neighbourPlace } },
-  ];
-  return { writes, undoWrites, message: `${quarterId} moved` };
+  if (neighbourPlace < 0 || neighbourPlace >= quarters.length) return null;
+  const movedList = [...quarters];
+  movedList[place] = quarters[neighbourPlace];
+  movedList[neighbourPlace] = quarter;
+  return { writes: buildOrderWrites(movedList), undoWrites: buildOrderWrites(quarters), message: `${quarterId} moved` };
+}
+
+// Builds one PUT per quarter that saves its place in the list as its order (0, 1, 2…).
+function buildOrderWrites(quarters: QuarterSetting[]): QuarterWrite[] {
+  return quarters.map((quarter, place) => ({ quarterId: quarter.id, changes: { order: place } }));
 }
 
 // Plans "+ Add <next quarter>": the next quarter, placed after the last (brief decision 7). There is nothing to undo.
@@ -57,15 +56,8 @@ export function planQuarterAdd(quarters: QuarterSetting[]): QuarterPlan {
   return { writes: [{ quarterId, changes: { order: quarters.length } }], undoWrites: [], message: `${quarterId} added` };
 }
 
-// Makes the PUTs one after another as one action: when one is refused, the ones already saved are put back with their
-// undo PUTs and the server's refusal is thrown (brief decision 6).
-export async function saveQuarterWrites(userId: number, writes: QuarterWrite[], undoWrites: QuarterWrite[]) {
-  for (const [place, write] of writes.entries()) {
-    try {
-      await saveQuarter(userId, write.quarterId, write.changes);
-    } catch (error) {
-      for (const undoWrite of undoWrites.slice(0, place)) await saveQuarter(userId, undoWrite.quarterId, undoWrite.changes).catch(() => {});
-      throw error;
-    }
-  }
+// Makes the PUTs one after another and stops at the first refusal, which it throws. The PUTs already saved stay, so the
+// caller reloads the settings to show what was saved (DEC 2026-12-09).
+export async function saveQuarterWrites(userId: number, writes: QuarterWrite[]) {
+  for (const write of writes) await saveQuarter(userId, write.quarterId, write.changes);
 }
