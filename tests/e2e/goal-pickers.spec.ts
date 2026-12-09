@@ -20,8 +20,12 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
  *   "Not linked to a goal" (its lookup finds no "_adhoc" goal); we group it under "Ad hoc / business as usual"
  *   (DECISIONS 2026-12-09, legacy bug).
  *
+ * - A goal that is archived but still set on a record stays shown as its title, so a select never loses the current
+ *   value (brief section 8), and its work keeps a Kanban column named by that title rather than falling into "No goal"
+ *   (review request). The Kanban "+ Task" in a goal column opens the create modal with that goal picked.
+ *
  * Not tested here: the Pipeline goal filter, ProjectScorecard and ProjectTimeline goal groups, MyWorkRow detail,
- * the Kanban "+" in a goal column, and a deleted goal still set on a record.
+ * and a deleted goal still set on a record.
  *
  * Test data: every goal gets a unique title in its own far-future quarter, so the tests pass on an empty database.
  * The goals and quarters a test made are archived afterwards, so pickers and boards do not keep growing.
@@ -51,7 +55,7 @@ const labels = {
   weeklySheet: "Weekly sheet",
 };
 
-// The names the app gives Ad hoc work and work whose goal it cannot find.
+// The name the app gives Ad hoc work in pickers, Kanban columns and the weekly sheet.
 const adHocGoal = "Ad hoc / business as usual";
 
 // The seeded dev users: the admin and the ops user with `goals`, who owns the test work.
@@ -117,6 +121,12 @@ async function createGoal(request: APIRequestContext, title: string, changes?: o
   const changed = await request.patch(`/api/goals/${goal.id}`, { headers, data: changes });
   expect(changed.status(), await changed.text()).toBe(200);
   return changed.json();
+}
+
+// Archives a goal as Manu, as the goal drawer's ⋯ menu does.
+async function archiveGoal(request: APIRequestContext, id: number) {
+  const response = await request.patch(`/api/goals/${id}`, { headers: await headersFor(request, manu.userName), data: { archived: true } });
+  expect(response.status(), await response.text()).toBe(200);
 }
 
 // The goal's option text in every goal picker: "<title> · <quarter code>" (goalOpts L:1995, decision 5).
@@ -302,6 +312,18 @@ test.describe("Item goal pickers", () => {
     await expect(chosenOption(select)).toContainText(goal.title);
   });
 
+  test("the item drawer still shows an archived goal's title as the chosen goal", async ({ page, request }) => {
+    const goal = await createGoal(request, uniqueTitle("archived drawer goal"));
+    const item = await createTask(request, uniqueTitle("archived drawer task"), goal.id);
+    await archiveGoal(request, goal.id);
+    await signInAs(page, manu.userName, `/#item-${item.id}`);
+
+    const select = goalSelect(drawer(page));
+
+    await expect(select).toHaveValue(String(goal.id));
+    await expect(chosenOption(select)).toContainText(goal.title);
+  });
+
   test("bulk edit sets a goal on two items and previews Goal → <title>", async ({ page, request }) => {
     const goal = await createGoal(request, uniqueTitle("bulk goal"));
     const shared = uniqueTitle("bulk task");
@@ -406,6 +428,31 @@ test.describe("Goal filter, list column and Kanban columns", () => {
 
     await expect.poll(async () => (await readItem(request, item.id)).goalId, { timeout: 10_000 }).toBe(goal.id);
     await expect(column(page, goal.title).getByText(item.title, { exact: true })).toBeVisible();
+  });
+
+  test("Kanban grouped by Goal shows work of an archived goal in a column named by that goal, not in No goal", async ({ page, request }) => {
+    const goal = await createGoal(request, uniqueTitle("archived kanban goal"));
+    const item = await createTask(request, uniqueTitle("archived kanban task"), goal.id);
+    await archiveGoal(request, goal.id);
+    await openWorkPlan(page, "Kanban", item.title);
+
+    await page.getByLabel(labels.groupBy).selectOption({ label: "Goal" });
+
+    await expect(column(page, goal.title).getByText(item.title, { exact: true })).toBeVisible();
+    await expect(column(page, "No goal").getByText(item.title, { exact: true })).toHaveCount(0);
+  });
+
+  test("the + Task button in a Kanban goal column opens the create modal with that goal picked", async ({ page, request }) => {
+    // The lowest order puts this goal's column first after Ad hoc, so it is on screen.
+    const goal = await createGoal(request, uniqueTitle("kanban add goal"), { order: -Math.floor(Date.now() / 1000) });
+    await openWorkPlan(page, "Kanban", goal.title);
+    await page.getByLabel(labels.groupBy).selectOption({ label: "Goal" });
+
+    await column(page, goal.title).getByRole("button", { name: `+ Task in ${goal.title}`, exact: true }).click();
+
+    const dialog = page.getByRole("dialog", { name: labels.newTaskDialog });
+    await expect(goalSelect(dialog)).toHaveValue(String(goal.id));
+    await expect(chosenOption(goalSelect(dialog))).toHaveText(optionLabel(goal));
   });
 });
 
