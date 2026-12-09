@@ -115,47 +115,60 @@ export function RequestDrawer({
     return queueWrite(() => updateRequest(userId, requestId, changes));
   }
 
-  // Queues a link or file write, then reloads the request, whose answer brings the files and links, their count for the
-  // list and the board, and the new history line.
+  // Queues a link or file write. Its answer is only the changed attachment, so the drawer shows the change once the
+  // request is reloaded.
   function saveChild(write: () => Promise<unknown>): Promise<boolean> {
     return queueWrite(async () => {
       await write();
-      return fetchRequest(userId, requestId);
+      return null;
     });
   }
 
   // Queues one write behind the writes already on their way, so the server gets them in order. Resolves to whether it
   // was saved.
-  function queueWrite(write: () => Promise<PipelineRequest | RequestDetail>): Promise<boolean> {
+  function queueWrite(write: () => Promise<PipelineRequest | null>): Promise<boolean> {
     savesOnTheirWay.current++;
     const saved = saveQueue.current.then(() => sendWrite(write));
     saveQueue.current = saved.then(() => undefined);
     return saved;
   }
 
-  // Sends one write. On success the drawer and the list show what the server saved; a field change answers without
-  // history, so the drawer then reloads the request for its new history line. On refusal the server's message is a toast.
-  // Once no write is on its way any more, a refusal redraws the fields from the newest answer, so no field ever shows a
-  // value older than the server's.
-  async function sendWrite(write: () => Promise<PipelineRequest | RequestDetail>): Promise<boolean> {
+  // Sends one write. On success the drawer and the list show the saved request a field change answers with, then the
+  // request is reloaded. On refusal the server's message is a toast. Once no write is on its way any more, a refusal
+  // redraws the fields from the newest answer, so no field ever shows a value older than the server's.
+  async function sendWrite(write: () => Promise<PipelineRequest | null>): Promise<boolean> {
     let wasSaved = false;
     try {
       const saved = await write();
-      setRequest((current) => current && { ...current, ...saved });
-      onSaved(saved);
+      if (saved) {
+        setRequest((current) => current && { ...current, ...saved });
+        onSaved(saved);
+      }
       setSavedFlash({});
       wasSaved = true;
-      if (!("history" in saved)) setRequest(await fetchRequest(userId, requestId));
     } catch (error) {
       showToast((error as Error).message);
       refusedSinceRedraw.current = true;
     }
+    if (wasSaved) await reloadRequest();
     savesOnTheirWay.current--;
     if (savesOnTheirWay.current === 0 && refusedSinceRedraw.current) {
       refusedSinceRedraw.current = false;
       setResetCount((count) => count + 1);
     }
     return wasSaved;
+  }
+
+  // Reloads the request after a saved write, for its new history line and, after a link or file change, the files and
+  // links and their count for the list and the board. A failed reload keeps the saved change and says so plainly.
+  async function reloadRequest() {
+    try {
+      const reloaded = await fetchRequest(userId, requestId);
+      setRequest(reloaded);
+      onSaved(reloaded);
+    } catch {
+      showToast("Saved, but the request could not be reloaded. Close and open it again.");
+    }
   }
 
   // Uploads a file (F25). A refusal shows as the legacy "Upload failed: <reason>." toast, as in the item drawer.
