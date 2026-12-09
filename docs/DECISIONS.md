@@ -153,3 +153,6 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-09 | Projects default view. | Timeline. | Legacy P('pjView','timeline'). |
 | 2026-12-09 | Timeline move of a milestone that already has a date, by someone without `dates`. | Opens the request modal, as the drawer does. | SPEC F10/F19: dated-milestone moves go through F19 rules. Legacy patched it directly. |
 | 2026-12-09 | Keyboard use of timeline markers. | Enter opens the popover to type a date; no arrow-key moves. "+ Milestone" covers the empty-spot click. | Day-by-day arrow moves would save on every key; the popover gives the same result. |
+| 2026-12-09 | Bulk "Remove goal". | Not offered; bulk goalId takes "_adhoc" only. | The goal is required (F2) and the spec does not say what clearing it means. Revisit with goals in slice 6. |
+| 2026-12-09 | A member's bulk close. | Refused with the approve message; not turned into "submit for review". | Legacy bulkDenied refuses; decision 9. |
+| 2026-12-09 | Bulk owner notification count and the "Updated" count. | Count only items that really changed. | A count of unchanged items would mislead; legacy counted the whole selection. |
