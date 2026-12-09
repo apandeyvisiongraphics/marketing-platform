@@ -143,6 +143,15 @@ async function readBadge(page: Page): Promise<number> {
   return Number(text.replace("Pipeline", "").trim() || "0");
 }
 
+// Reads the API count of stage New, then signs in afresh as Asha and reads the badge, and gives the difference.
+// Both are read at nearly the same moment, so another test writing requests only makes one poll try again.
+async function readBadgeMinusNewCount(page: Page, request: APIRequestContext): Promise<number> {
+  const newCount = await countNewRequests(request);
+  await signInAs(page, asha.userName);
+  await expect(pipelineLink(page)).toHaveText(/\d/);
+  return (await readBadge(page)) - newCount;
+}
+
 // The List row of the request with the given title.
 function requestRow(page: Page, title: string) {
   return page.getByRole("row").filter({ hasText: title });
@@ -177,6 +186,8 @@ test.beforeEach(async ({ request }) => {
     await request.put("/api/me/prefs", { headers, data: { prefs: { ...prefs, plView: "list" } } });
   }
 });
+
+// Closes the page first, so a prefs save still waiting in it is dropped, then puts back each user's saved prefs.
 test.afterEach(async ({ page, request }) => {
   await page.close();
   for (const saved of savedPrefs) await request.put("/api/me/prefs", { headers: saved.headers, data: { prefs: saved.prefs } });
@@ -207,15 +218,21 @@ test.describe("Pipeline page (F13)", () => {
 
 test.describe("New request (F13)", () => {
   test("an empty What is needed asks for it and saves nothing", async ({ page, request }) => {
-    const before = (await listRequests(request)).length;
+    const marker = uniqueTitle("no title account");
+    const createCalls: string[] = [];
+    page.on("request", (sent) => {
+      if (sent.method() === "POST" && new URL(sent.url()).pathname === "/api/requests") createCalls.push(sent.url());
+    });
     await signInAs(page, asha.userName);
     await openPipeline(page);
     await page.getByRole("button", { name: labels.newRequestButton }).first().click();
     const modal = page.getByRole("dialog", { name: labels.newRequestDialog });
+    await modal.getByLabel("Customer / account").fill(marker);
     await modal.getByRole("button", { name: labels.addButton }).click();
     await expect(toast(page, messages.noTitle)).toBeVisible();
     await expect(modal).toBeVisible();
-    expect((await listRequests(request)).length).toBe(before);
+    expect(createCalls).toEqual([]);
+    expect((await listRequests(request)).filter((stored) => stored.account === marker)).toEqual([]);
   });
 
   test("a full request is saved as New, toasts and opens its drawer", async ({ page, request }) => {
@@ -245,15 +262,10 @@ test.describe("New request (F13)", () => {
     expect(stored.assignee).toBe(await findMemberId(request, mira.memberName));
   });
 
-  test("the Pipeline badge goes up by one after a new request", async ({ page, request }) => {
-    await signInAs(page, asha.userName);
-    await openPipeline(page);
-    await expect.poll(() => readBadge(page), { timeout: 20_000 }).toBe(await countNewRequests(request));
-    const before = await readBadge(page);
-    await createRequest(request, uniqueTitle("badge"));
-    await signInAs(page, asha.userName);
-    await expect.poll(() => readBadge(page), { timeout: 20_000 }).toBe(before + 1);
-    expect(await countNewRequests(request)).toBe(before + 1);
+  test("the Pipeline badge counts a new request with every other request in stage New", async ({ page, request }) => {
+    const created = await createRequest(request, uniqueTitle("badge"));
+    expect((await listRequests(request)).find((stored) => stored.id === created.id)?.stage).toBe("new");
+    await expect.poll(() => readBadgeMinusNewCount(page, request), { timeout: 30_000 }).toBe(0);
   });
 });
 
