@@ -511,6 +511,15 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .card-line { margin: 0; font-size: 12px; color: var(--ink-2); display: flex; gap: 6px; align-items: baseline; }
 .card-line .light { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--health-bar); }
 .card-foot { margin: 0; font-size: 11px; color: var(--ink-3); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+/* Goals board (legacy goalCardLean and the quarter columns, lines 2597 and 4737): the status edge, the metric line,
+   the column menu in the head, and the "+ Add <next quarter>" column after the last. */
+.kanban-card .edge.g-on, .kanban-card .edge.g-done { background: var(--ok-bar); }
+.kanban-card .edge.g-risk { background: var(--warning-bar); }
+.kanban-card .edge.g-off { background: var(--bad-bar); }
+.goal-metric { justify-content: space-between; }
+.kanban-menu { margin-left: auto; }
+.kanban-menu .icon-button { width: 26px; height: 26px; font-size: 14px; }
+.kanban-add-column { flex: 0 0 auto; }
 .drop-line { height: 3px; border-radius: 2px; background: var(--accent); margin: 2px 0; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

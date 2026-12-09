@@ -6,7 +6,7 @@ import { renderRichText } from "./RichTextField";
 import { sendBackNeedsNote } from "./ReviewSection";
 
 // Gives a member's initials for the round avatar, like the legacy initials() (line 1278).
-function findInitials(name: string): string {
+export function findInitials(name: string): string {
   return name
     .split(/\s+/)
     .map((word) => word[0])

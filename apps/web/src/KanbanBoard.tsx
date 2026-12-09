@@ -6,16 +6,21 @@ import { useKanbanDrag } from "./useKanbanDrag";
 export type CardDragState = { isDragged: boolean; handleProps: HTMLAttributes<HTMLSpanElement> };
 
 // The Kanban board (legacy board override, lines 5050-5063): one column per value with its title and count, the cards
-// with their ≡ handles and a drop line while dragging, "Nothing here yet." in an empty column, and a "+ <label>" button
-// in the columns canAddTo allows. Folded columns ("No owner" and the like) show only their head until clicked, per board
-// and grouping, in memory only. It draws any card with an id through renderCard: work items or pipeline requests.
+// with their ≡ handles and a drop line while dragging, the empty text ("Nothing here yet." unless given) in an empty
+// column, and a "+ <label>" button in the columns canAddTo allows. Folded columns ("No owner" and the like) show only
+// their head until clicked, per board and grouping, in memory only. renderColumnMenu adds a menu to an open column's head
+// (the Goals quarter columns) and tail comes after the last column. It draws any card with an id through renderCard:
+// work items, pipeline requests or goals.
 export function KanbanBoard<Card extends { id: number }>({
   columns,
   boardKey,
   addLabel,
+  emptyText = "Nothing here yet.",
   canAddTo,
   canMove,
   renderCard,
+  renderColumnMenu,
+  tail,
   onAdd,
   onDrop,
   onRefused,
@@ -23,9 +28,12 @@ export function KanbanBoard<Card extends { id: number }>({
   columns: (KanbanColumn & { items: Card[] })[];
   boardKey: string;
   addLabel: string;
+  emptyText?: string;
   canAddTo: (columnKey: string) => boolean;
   canMove: (card: Card) => boolean;
   renderCard: (card: Card, dragState: CardDragState) => ReactNode;
+  renderColumnMenu?: (column: KanbanColumn) => ReactNode;
+  tail?: ReactNode;
   onAdd: (columnKey: string) => void;
   onDrop: (card: Card, fromKey: string, toKey: string, ids: number[]) => void;
   onRefused: () => void;
@@ -58,9 +66,10 @@ export function KanbanBoard<Card extends { id: number }>({
             <div className="kanban-head">
               <h3>{column.label}</h3>
               <span className="kanban-count">{column.items.length}</span>
+              {renderColumnMenu?.(column)}
             </div>
             <div className="kanban-body">
-              {column.items.length === 0 && !isDropColumn && <p className="muted kanban-empty">Nothing here yet.</p>}
+              {column.items.length === 0 && !isDropColumn && <p className="muted kanban-empty">{emptyText}</p>}
               {column.items.map((card) => (
                 <div key={card.id} className="kanban-slot">
                   {isDropColumn && shownCards.indexOf(card) === dropTarget.place && <div className="drop-line" />}
@@ -80,5 +89,10 @@ export function KanbanBoard<Card extends { id: number }>({
     );
   }
 
-  return <div className="kanban-board">{columns.map(renderColumn)}</div>;
+  return (
+    <div className="kanban-board">
+      {columns.map(renderColumn)}
+      {tail}
+    </div>
+  );
 }

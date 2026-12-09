@@ -200,11 +200,20 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-09 | Deleting a goal. | Soft delete; linked items and requests keep goal_id; trash list in slice 8. | SPEC 4.2 soft delete. |
 | 2026-12-09 | Archived goal on items and requests. | Still accepted by the server; pickers hide archived goals. | Old links must keep working; legacy only filters the pickers. |
 | 2026-12-09 | Quarter label. | The code as it is, e.g. "2026-Q1", also inside texts. | The person's answer to Q48 overrides legacy qLabel. |
-| 2026-12-09 | Moving a quarter column left or right. | Two quarter PUTs swapping order; the toast reports a failure. | The spec has only one-quarter PUT. |
+| 2026-12-09 | Moving a quarter column left or right. | Replaced by "Quarter order sent on move and add" below. | The spec has only one-quarter PUT. |
 | 2026-12-09 | Goal permission message. | "Your role can view goals but not change them. Ask Priyanka or Amit." | Legacy L:3658. |
 | 2026-12-09 | KPI archived after it was linked to a goal. | Stays linked; only newly added kpiIds must exist and not be archived. | Same as helpers and dependencies; otherwise removing one KPI would be refused. |
 | 2026-12-09 | Item or request whose goal was deleted later. | Can still be edited; an unchanged goalId is not checked again. | Soft-deleted goals keep their links (decision on deleting a goal). |
 | 2026-12-09 | goals.owner_id foreign key. | REFERENCES team_members. | Same as requests.assignee_id in migration 016; owners are team members. |
 | 2026-12-09 | Reading goal history. | Written now, shown in the goal drawer in 6-3 only if the spec names a route; GET /api/history stays items only. | The spec names no goal history route; never invent one. |
 | 2026-12-09 | ON DELETE for items.goal_id and requests.goal_id. | None in migration 017; the slice 8 purge of deleted goals must clear or move those links first. | Soft-deleted goals keep their links; a silent ON DELETE would hide the change from history. |
+| 2026-12-09 | Goal drop toast text. | "<title> · Quarter: <old> → <new>" (Owner, Status alike) with Undo. | Same as items' Kanban moves and legacy moveField. |
+| 2026-12-09 | Quarter order sent on move and add. | Move left/right sends every quarter its place (0..n-1) in the new list, as legacy saves the whole list; Undo sends the old list the same way. Add sends the count. | Settings answers quarters in order but without the order number (SPEC:456); a two-quarter swap of places broke the order and its Undo (e2e). |
+| 2026-12-09 | A quarter move that fails partway. | The browser sends the old list back (best effort), then reloads settings and shows the server message. | Brief decision 6 wants the move refused as a whole; the spec has no all-in-one route. |
+| 2026-12-09 | Goal progress with a top-bar brand chosen. | Counts only linked work of that brand, as legacy withBrand narrows the items (L:3916). | Copy legacy. |
+| 2026-12-09 | Goal drawer history. | GET /api/history?type=goals (SPEC:543 names type=); the drawer shows the entries of that goal. | The Goal type has no history field; the spec's history route is the only named source. |
+| 2026-12-09 | Strategy field in the goal drawer. | Not shown until the Plan (slice 10). | Strategies have no table yet; stratId is a plain code (Q49) with nothing to pick from. |
+| 2026-12-09 | Discussion and "Check coverage" in the goal drawer. | Not built in slice 6. | Comments are slice 7; AI features are a later wave. |
+| 2026-12-09 | Moving the first quarter left or the last right. | Does nothing and shows no toast. | Legacy toasted "moved" with nothing moved; that is a small bug. |
+| 2026-12-09 | Goal card layout. | Brief layout: status and owner always shown, no strategy line, Achieved struck through. | Strategies arrive with the Plan (slice 10); stratId is a plain code (Q49). |
 | 2026-12-09 | Weekly sheet "Done in 7 days" label. | Keep the legacy label; it counts Monday to Sunday of the week shown. The My work page panel keeps a rolling 7 days, as legacy does. | Brief decision 11 asks for that week; legacy labels kept for the people who know them. |
