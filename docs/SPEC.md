@@ -437,7 +437,7 @@ type Request = { id: Id; num: number; title: string; reqType: string | null;
   createdAt: Timestamp; createdBy: MemberId | null; updatedAt: Timestamp; updatedBy: MemberId | null };
 
 type Comment = { id: Id; ref: RecordRef; by: MemberId; text: string; mentions: MemberId[]; kind: "comment" | "checkin" | "ai"; h: Health | null; at: Timestamp };
-type Notification = { id: Id; to: MemberId; from: MemberId; kind: "mention" | "assigned" | "comment" | "review" | "request"; ref: RecordRef; text: string; read: boolean; at: Timestamp };
+type Notification = { id: Id; to: MemberId; from: MemberId | null; kind: "mention" | "assigned" | "comment" | "review" | "request"; ref: RecordRef; text: string; read: boolean; at: Timestamp };   // from = null when a server job sent it (blocker escalation); the Inbox shows "Someone"
 type CheckinEntry = { itemId: Id; h: Health; note: string; blocker: string; kind: "task" | "project"; at: Timestamp };
 type Checkin = { date: Day; member: MemberId; by: MemberId; at: Timestamp; entries: CheckinEntry[] };
 type Update = { id: Id; text: string; by: MemberId; pinned: boolean; at: Timestamp };
