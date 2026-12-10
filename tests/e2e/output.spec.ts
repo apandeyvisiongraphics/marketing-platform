@@ -32,7 +32,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
  *   card without an activity type (the create schema requires one and nothing clears it), so only imported legacy
  *   data can have one. This needs an import fixture or a seeded card; ask the main session.
  * - Approval rate "no data" because of `unparsed` imported history (Q42): needs imported history.
- * - The stats "On time" and "Approval rate" across everyone: other tests' reviews of today change them.
+ * - The "On time" stat across everyone: other tests' approvals of today change it.
  * - Legacy was read, not run in a browser, for this part.
  */
 
@@ -54,6 +54,7 @@ const labels = {
   fromField: "From",
   toField: "To",
   byBrand: "By brand",
+  personSelect: "Person",
   closeButton: "Close",
 };
 
@@ -201,9 +202,10 @@ async function patchItemAsAsha(request: APIRequestContext, id: number, changes: 
 }
 
 // Creates a daily routine for the member as Asha and ticks today done, so one tick counts this month.
-async function createTickedRoutine(request: APIRequestContext, owner: AddedMember, actType: string) {
+// With no owner, Asha made the routine and ticks it, so legacy `owner || by` counts it under Asha.
+async function createTickedRoutine(request: APIRequestContext, owner: AddedMember | null, actType: string) {
   const title = uniqueName("e2e output routine ");
-  const response = await postAsAsha(request, "/api/items", { kind: "routine", cadence: "daily", title, owner: owner.id, goalId: "_adhoc", actType });
+  const response = await postAsAsha(request, "/api/items", { kind: "routine", cadence: "daily", title, owner: owner?.id ?? null, goalId: "_adhoc", actType });
   const routine: { id: number } = await response.json();
   const tick = await request.put(`/api/items/${routine.id}/log/${indiaToday()}`, { headers: await headersFor(request, asha.userName), data: { s: "done" } });
   expect(tick.status(), await tick.text()).toBe(200);
@@ -363,6 +365,33 @@ test.describe("Output dashboard page (F31)", () => {
     await expect(matrixNumber(page, activityType.name, brand.name)).toHaveText("3");
     const output = await readOutputThisMonth(request, "brand");
     expect(output.rows.filter((row) => row.actType === activityType.code)).toEqual([{ key: brand.code, actType: activityType.code, count: 3 }]);
+  });
+
+  test("By brand with a person chosen shows only that person's work", async ({ page, request }) => {
+    const owner = await addMember(request);
+    const activityType = await addListValue(request, "activityTypes", "Type");
+    const brand = await addListValue(request, "brands", "Brand");
+    await createApprovedTask(request, owner, activityType.code, { qty: 3, brand: brand.code });
+    await openOutput(page, asha.userName);
+    await toolbarButton(page, labels.groupByGroup, labels.byBrand).click();
+
+    await page.getByLabel(labels.personSelect, { exact: true }).selectOption({ label: owner.name });
+    await expect(page.getByRole("heading", { name: /^Output by activity type · brand/ })).toBeVisible();
+    await expect(matrixNumber(page, activityType.name, brand.name)).toHaveText("3");
+
+    await page.getByLabel(labels.personSelect, { exact: true }).selectOption({ label: mira.memberName });
+    await expect(matrixNumber(page, activityType.name, brand.name)).toHaveCount(0);
+  });
+
+  test("a routine with no owner ticked by Asha counts under Asha", async ({ page, request }) => {
+    const activityType = await addListValue(request, "activityTypes", "Type");
+    await createTickedRoutine(request, null, activityType.code);
+    await openOutput(page, asha.userName);
+
+    await expect(matrixNumber(page, activityType.name, asha.memberName)).toHaveText("1");
+    const output = await readOutputThisMonth(request);
+    const ashaId = await findMemberId(request, asha.memberName);
+    expect(output.rows.filter((row) => row.actType === activityType.code)).toEqual([{ key: String(ashaId), actType: activityType.code, count: 1 }]);
   });
 
   test("a routine ticked done counts as a routine tick", async ({ page, request }) => {
