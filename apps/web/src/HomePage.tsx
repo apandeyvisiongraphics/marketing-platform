@@ -28,12 +28,14 @@ type HomeData = {
 // The record a header button creates: a request, a one-off task or a project.
 type NewRecord = "request" | "task" | "project";
 
-// Recent activity reads every history line from the start, as legacy reads all of it, then keeps the newest 14.
-const historyStart = new Date(0);
+// Recent activity reads the history lines of the last 30 days, then keeps the newest 14, so a visit does not download
+// the whole history (legacy reads all of it).
+const historyWindowMilliseconds = 30 * 864e5;
 
 // Loads the dashboard, the items (archived too, for the titles in Recent activity), the team, the settings, the goals,
 // the requests and the history of items, goals and requests.
 async function loadHomeData(userId: number): Promise<HomeData> {
+  const historyStart = new Date(Date.now() - historyWindowMilliseconds);
   const [dashboard, items, members, settings, goals, requests, itemHistory, goalHistory, requestHistory] = await Promise.all([
     fetchHomeDashboard(userId),
     fetchAllItems(userId),
