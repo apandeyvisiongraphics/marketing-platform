@@ -22,6 +22,9 @@ import type {
   ItemUpdate,
   LegacyLookup,
   LinkCreate,
+  ListName,
+  ListValue,
+  ListValueUpdate,
   MatrixRole,
   Me,
   Member,
@@ -48,6 +51,8 @@ import type {
   Settings,
   Subtask,
   SubtaskUpdate,
+  Template,
+  TemplateUpdate,
   Update,
   UpdateCreate,
   User,
@@ -126,6 +131,26 @@ export async function savePrefs(userId: number, prefs: Prefs["prefs"]): Promise<
 // Gets the settings lists (work types, brands, activity types, content types…) for the item screens.
 export async function fetchSettings(userId: number): Promise<Settings> {
   const response = await fetch("/api/settings", { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Creates or changes one value of a settings list (F44); the code never changes. Admin, or Operations for activity types.
+export async function saveListValue(userId: number, list: ListName, code: string, changes: ListValueUpdate): Promise<ListValue> {
+  const response = await fetch(`/api/settings/lists/${list}/${encodeURIComponent(code)}`, {
+    method: "PUT",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  return readResponse(response);
+}
+
+// Creates or changes a project template with all its milestones (F44). Admin only.
+export async function saveTemplate(userId: number, code: string, changes: TemplateUpdate): Promise<Template> {
+  const response = await fetch(`/api/settings/templates/${encodeURIComponent(code)}`, {
+    method: "PUT",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(changes),
+  });
   return readResponse(response);
 }
 

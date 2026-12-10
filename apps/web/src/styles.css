@@ -654,3 +654,17 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .feed-time { color: var(--ink-3); font-size: 12px; }
 .feed-record { color: var(--accent); font-weight: 700; border: 0; background: none; padding: 0; text-align: left; font-size: 13px; }
 .feed-record:hover { text-decoration: underline; }
+
+/* Settings panels and rows (legacy .lst, .lst-r, .kpi-src and .o-sh, lines 664, 674-677 and 753). */
+.settings-panel { margin-bottom: 12px; }
+.settings-list { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.settings-row { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 6px 8px; background: var(--col); border-radius: 8px; }
+.settings-row input[type="text"] { flex: 1 1 180px; }
+.settings-row input.settings-domain { flex: 0 1 180px; }
+.settings-row input[type="color"] { width: 36px; height: 30px; padding: 0; border: 0; background: none; }
+.settings-row.hidden-value { opacity: 0.55; }
+.settings-code { font-size: 11px; color: var(--ink-3); }
+.settings-quarter { flex: 1; }
+.settings-group-heading { font: 400 8.5px/1.6 var(--font-brand); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); margin: 10px 0 4px; }
+.settings-add-row { margin-top: 8px; }
+.settings-note { margin: 8px 0 0; font-size: 12.5px; }

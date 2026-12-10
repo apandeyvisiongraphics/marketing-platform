@@ -161,6 +161,57 @@ export const TemplateSchema = z.object({
 });
 export type Template = z.infer<typeof TemplateSchema>;
 
+// The code of a list value or template in a URL (F44): never renamed, and seeded codes such as "c_blog" fit it.
+export const SettingsCodeSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,40}$/, "The code must be 1 to 40 letters, digits, _ or -.");
+
+// The name of a list value or template (F44): trimmed, 1 to 200 characters (spec Q57).
+const SettingsNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Give it a name.")
+  .max(200, "Keep it under 200 characters.");
+
+// The body of PUT /api/settings/lists/:list/:code (F44): creates or changes one value; only the sent fields change.
+// An empty domain clears it. area is one of the work areas the database allows.
+export const ListValueUpdateSchema = z.strictObject({
+  name: SettingsNameSchema,
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, "Write the colour as #rrggbb.")
+    .optional(),
+  domain: z.string().trim().max(200, "Keep it under 200 characters.").optional(),
+  area: z.enum(["content", "creative", "website", "crm", "seo", "ads", "other"]).optional(),
+  hidden: z.boolean().optional(),
+});
+export type ListValueUpdate = z.infer<typeof ListValueUpdateSchema>;
+
+// The body of PUT /api/settings/lists/:list/order (F44): every code of the list once, in the new order.
+export const ListOrderSchema = z.strictObject({
+  codes: z.array(SettingsCodeSchema).max(1000, "Send every code of the list once."),
+});
+
+// The body of PUT /api/settings/templates/:code (F44, legacy tset): name, default work type code or null, and the
+// milestones as [name, whole days after start from 0 to 3650]; it replaces every milestone of the template.
+export const TemplateUpdateSchema = z.strictObject({
+  name: SettingsNameSchema,
+  type: SettingsCodeSchema.nullable(),
+  ms: z
+    .array(
+      z.tuple([
+        SettingsNameSchema,
+        z
+          .number()
+          .int("Days after start are whole numbers.")
+          .min(0, "Days after start cannot be negative.")
+          .max(3650, "Keep days after start at 3650 or less."),
+      ]),
+    )
+    .max(100, "Keep it to 100 milestones."),
+});
+export type TemplateUpdate = z.infer<typeof TemplateUpdateSchema>;
+
 // When a server job runs, in India time.
 export const JobScheduleSchema = z.object({
   time: TimeOfDaySchema,
