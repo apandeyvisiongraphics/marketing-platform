@@ -18,6 +18,7 @@ import type {
   GoalUpdate,
   HistoryFeedEntry,
   HistoryQuery,
+  HomeDashboard,
   Item,
   ItemBulkResult,
   ItemBulkUpdate,
@@ -674,5 +675,12 @@ export async function saveQuarter(userId: number, quarterId: string, changes: Qu
     headers: { ...devUserHeaders(userId), "content-type": "application/json" },
     body: JSON.stringify(changes),
   });
+  return readResponse(response);
+}
+
+// Gets the Home dashboard (F22): the header stats, the items that need attention, the milestones in the next 14 days
+// and the team workload, all computed by the server as of India today.
+export async function fetchHomeDashboard(userId: number): Promise<HomeDashboard> {
+  const response = await fetch("/api/dashboard/home", { headers: devUserHeaders(userId) });
   return readResponse(response);
 }

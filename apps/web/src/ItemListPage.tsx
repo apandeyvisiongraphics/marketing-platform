@@ -7,7 +7,7 @@ import { CreateItemModal, type ItemPrefill } from "./CreateItemModal";
 import { FilterBar } from "./FilterBar";
 import { ItemDrawer } from "./ItemDrawer";
 import { countItems } from "./itemLabels";
-import { emptyFilters, isListed, passesFilters, type ItemFilters } from "./itemFilters";
+import { isListed, passesFilters, type ItemFilters } from "./itemFilters";
 import { ItemListTable, sortListItems } from "./ItemListTable";
 import { buildKanbanBoard } from "./kanbanColumns";
 import { KanbanView } from "./KanbanView";
@@ -41,10 +41,11 @@ const projectViews = [
 // or List view, or the Projects stats row and Timeline (its default), Kanban, Scorecard or List view; the filters,
 // the create buttons, and the drawer, whose ‹ › follow the shown board or list order.
 // The List view ticks rows for bulk edit and bulk Mark done (F30); changing the brand clears the ticks.
-// The list is fetched again every 15 seconds.
+// The list is fetched again every 15 seconds. The filters start as startFilters (Home's "Open tasks" sets Kind).
 export function ItemListPage({
   me,
   isProjects,
+  startFilters,
   openItemId,
   onOpenItem,
   onCloseItem,
@@ -54,6 +55,7 @@ export function ItemListPage({
 }: {
   me: Me;
   isProjects: boolean;
+  startFilters: ItemFilters;
   openItemId: number | null;
   onOpenItem: (itemId: number) => void;
   onCloseItem: () => void;
@@ -75,7 +77,7 @@ export function ItemListPage({
   const [loadError, setLoadError] = useState("");
   const [newItem, setNewItem] = useState<{ kind: Item["kind"]; prefill: ItemPrefill } | null>(null);
   const [toast, setToast] = useState<ToastMessage>(null);
-  const [filters, setFilters] = useState<ItemFilters>(emptyFilters);
+  const [filters, setFilters] = useState<ItemFilters>(startFilters);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [markingDone, setMarkingDone] = useState(false);
