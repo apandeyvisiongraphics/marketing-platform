@@ -16,6 +16,11 @@ export const activityAreas = [
   { code: "other", label: "Other" },
 ];
 
+// Gives the area code of an activity type, "other" when it has none or an unknown one (legacy areaOf, line 4243).
+export function findActivityArea(activityType: ListValue): string {
+  return activityAreas.some((area) => area.code === activityType.area) ? activityType.area! : "other";
+}
+
 // Lists a settings list as options, leaving out hidden values unless one is the current value (legacy opts()).
 export function listOptions(values: ListValue[], current: string | null) {
   return values

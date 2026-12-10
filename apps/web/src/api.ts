@@ -42,6 +42,8 @@ import type {
   Notification,
   NotificationReadAllResult,
   OkResult,
+  Output,
+  OutputQuery,
   Permission,
   Prefs,
   QuarterSetting,
@@ -479,6 +481,12 @@ export async function createCheckins(userId: number, checkin: CheckinCreate): Pr
 // Gets every member's check-ins from one India day to another, both included (at most 62 days apart).
 export async function fetchCheckins(userId: number, from: string, to: string): Promise<Checkin[]> {
   const response = await fetch(`/api/checkins?from=${from}&to=${to}`, { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Gets the Output dashboard counts of a period of India days, both included, by person or by brand (F31).
+export async function fetchOutput(userId: number, query: OutputQuery): Promise<Output> {
+  const response = await fetch(`/api/output?from=${query.from}&to=${query.to}&by=${query.by}`, { headers: devUserHeaders(userId) });
   return readResponse(response);
 }
 
