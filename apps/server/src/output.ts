@@ -1,10 +1,21 @@
 import type { Output, OutputQuery } from "@platform/shared";
 import type { Db } from "./db";
 
+// The SQL that reads a "YYYY-MM-DD" text as a date, or NULL when it is not a real calendar day (for example
+// "2026-02-30" or "0000-01-01"), so a malformed imported period key is left out instead of failing the query.
+// The nested CASE makes PostgreSQL check the form before it reads the numbers.
+function realDaySql(text: string): string {
+  return `CASE WHEN ${text} ~ '^[1-9]\\d{3}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$' THEN
+    CASE WHEN substr(${text}, 9, 2)::int <= extract(day FROM
+        make_date(left(${text}, 4)::int, substr(${text}, 6, 2)::int, 1) + interval '1 month' - interval '1 day')
+      THEN ${text}::date END END`;
+}
+
 // The counted work of a period (legacy outEvents), one row per event: approved work that is not a routine, on the
 // India day of approvedAt or else doneAt, and each routine period ticked done whose period starts in the period
-// ($1 to $2). Archived, DEMO and deleted items are left out. on_time is null without a due date, else whether the work
-// was finished on or before it. The routine's owner is the person of a tick, as in legacy.
+// ($1 to $2): the Monday of "W<Monday>", the day itself, the 1st of "YYYY-MM", the first day of "YYYY-Qn". A key that
+// is not a real day is not counted. Archived, DEMO and deleted items are left out. on_time is null without a due date,
+// else whether the work was finished on or before it. The routine's owner is the person of a tick, as in legacy.
 const countedEventsSql = `counted_events AS (
   SELECT owner_id, activity_type, brand, quantity, 'work' AS kind,
     CASE WHEN due_date IS NULL THEN NULL
@@ -15,14 +26,16 @@ const countedEventsSql = `counted_events AS (
   UNION ALL
   SELECT items.owner_id, items.activity_type, items.brand, items.quantity, 'routine', NULL
   FROM routine_log JOIN items ON items.id = routine_log.item_id
+  CROSS JOIN LATERAL (SELECT CASE
+      WHEN period_key LIKE 'W%' THEN substr(period_key, 2)
+      WHEN period_key ~ '^\\d{4}-Q[1-4]$'
+        THEN left(period_key, 4) || '-' || lpad((right(period_key, 1)::int * 3 - 2)::text, 2, '0') || '-01'
+      WHEN period_key ~ '^\\d{4}-\\d{2}$' THEN period_key || '-01'
+      ELSE period_key
+    END AS start_text) AS period_start
   WHERE routine_log.state = 'done' AND items.kind = 'routine'
     AND NOT items.archived AND NOT items.demo AND items.deleted_at IS NULL
-    AND CASE
-      WHEN period_key ~ '^W\\d{4}-\\d{2}-\\d{2}$' THEN substr(period_key, 2)::date
-      WHEN period_key ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN period_key::date
-      WHEN period_key ~ '^\\d{4}-\\d{2}$' THEN (period_key || '-01')::date
-      WHEN period_key ~ '^\\d{4}-Q[1-4]$' THEN make_date(left(period_key, 4)::int, right(period_key, 1)::int * 3 - 2, 1)
-    END BETWEEN $1::date AND $2::date
+    AND ${realDaySql("period_start.start_text")} BETWEEN $1::date AND $2::date
 )`;
 
 // The SQL key of an event for each grouping: the owner's member id, or the brand code; "none" when there is none.
@@ -82,14 +95,24 @@ async function countPeople(db: Db, query: OutputQuery): Promise<Output["people"]
 type ReviewCounts = { approved: number; sentBack: number; hasUnparsed: boolean };
 
 // Counts, per owner, the review lines written in the period on their items that are not archived, DEMO or deleted
-// (structured history, Q23). An approval is left out when the next review line of its item is an approval undo
-// (DEC 98); a new submit in between means the undo was of a later approval.
+// (structured history, Q23). An approval is an `approved` line, or, as legacy counted "Status: Done" lines, an
+// `updated` line that set the status to Done (a PATCH or bulk Mark done). That status line is not counted again when
+// the item has an `approved` line at the same moment (written in the same transaction). An approval is left out when
+// the next review line of its item is an approval undo (DEC 98); a new submit in between means the undo was of a
+// later approval.
 async function countReviewsByOwner(db: Db, query: OutputQuery): Promise<Map<number, ReviewCounts>> {
   const result = await db.query(
     `WITH review_lines AS (
-       SELECT record_id, at, action, lead(action) OVER (PARTITION BY record_id ORDER BY at, id) AS next_action
-       FROM record_history
-       WHERE record_type = 'items' AND action IN ('submitted', 'approved', 'sent_back', 'approval_undone')
+       SELECT record_id, at, CASE WHEN action = 'updated' THEN 'approved' ELSE action END AS action,
+         lead(CASE WHEN action = 'updated' THEN 'approved' ELSE action END)
+           OVER (PARTITION BY record_id ORDER BY at, id) AS next_action
+       FROM record_history AS line
+       WHERE record_type = 'items'
+         AND (action IN ('submitted', 'approved', 'sent_back', 'approval_undone')
+           OR (action = 'updated' AND field = 'status' AND new_value = '"done"'::jsonb
+             AND NOT EXISTS (SELECT 1 FROM record_history AS same_moment
+               WHERE same_moment.record_type = 'items' AND same_moment.record_id = line.record_id
+                 AND same_moment.at = line.at AND same_moment.action = 'approved')))
        UNION ALL
        SELECT record_id, at, 'unparsed', NULL
        FROM record_history WHERE record_type = 'items' AND legacy_parse_status = 'unparsed'

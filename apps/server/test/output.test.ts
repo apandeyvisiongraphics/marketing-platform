@@ -109,6 +109,15 @@ async function insertHistory(itemId: number, at: string, action: string | null, 
   );
 }
 
+// Writes the history line of a status change of an item at a moment, as a PATCH or bulk edit writes it.
+async function insertStatusChange(itemId: number, at: string, from: string, to: string) {
+  await client.query(
+    `INSERT INTO record_history (record_type, record_id, at, action, field, old_value, new_value)
+     VALUES ('items', $1, $2, 'updated', 'status', $3, $4)`,
+    [itemId, at, JSON.stringify(from), JSON.stringify(to)],
+  );
+}
+
 // Asks for the Output of a query as the given login.
 function readOutputAs(userId: number, query: string) {
   return buildApp({ db, devAuth: true, storage }).inject({
@@ -215,6 +224,13 @@ describe("GET /api/output counting", () => {
     expect(personOf(output, team.member.member)).toMatchObject({ activities: 5, approvedItems: 0, routineTicks: 4, onTimePct: null });
   });
 
+  it("leaves out ticks whose period key is not a real day, instead of failing", async () => {
+    const badKeys = ["2003-04-31", "W2003-02-30", "2003-13", "0000-04", "0000-Q2", "2003-Q5", "W", "April"];
+    await insertRoutine(Object.fromEntries([...badKeys, "2003-04-30"].map((key) => [key, "done"])), { cadence: "daily" });
+    const output = await readOutput(`${april}&by=person`);
+    expect(personOf(output, team.member.member)).toMatchObject({ activities: 1, routineTicks: 1 });
+  });
+
   it("leaves out archived, DEMO and deleted work and routines", async () => {
     await insertItem({ archived: true });
     await insertItem({ demo: true });
@@ -274,6 +290,46 @@ describe("GET /api/output approval rate", () => {
     await insertHistory(outside, "2003-03-31T18:00:00Z", "sent_back");
     const output = await readOutput(`${april}&by=person`);
     expect(personOf(output, team.member.member)?.approvalRatePct).toBe(67);
+  });
+
+  it("counts a status change to Done as an approval, once when an approved line has the same moment, not when undone", async () => {
+    const patched = await insertItem({});
+    await insertStatusChange(patched, "2003-04-02T06:00:00Z", "doing", "done");
+    const approvedTogether = await insertItem({});
+    await insertHistory(approvedTogether, "2003-04-03T06:00:00Z", "approved");
+    await insertStatusChange(approvedTogether, "2003-04-03T06:00:00Z", "review", "done");
+    const undone = await insertItem({ status: "review", approvedAt: null });
+    await insertStatusChange(undone, "2003-04-04T06:00:00Z", "doing", "done");
+    await insertHistory(undone, "2003-04-04T07:00:00Z", "approval_undone");
+    const otherStatus = await insertItem({ status: "doing", approvedAt: null });
+    await insertStatusChange(otherStatus, "2003-04-05T06:00:00Z", "todo", "doing");
+    const sentBack = await insertItem({});
+    await insertHistory(sentBack, "2003-04-06T06:00:00Z", "sent_back");
+    const output = await readOutput(`${april}&by=person`);
+    expect(personOf(output, team.member.member)?.approvalRatePct).toBe(67);
+  });
+
+  it("counts an approver's Mark done through PATCH /api/items/:id as an approval today", async () => {
+    await client.query(
+      "INSERT INTO list_values (list, code, name) VALUES ('activityTypes', 'c_case', 'Case study') ON CONFLICT (list, code) DO NOTHING",
+    );
+    const created = await buildApp({ db, devAuth: true, storage }).inject({
+      method: "POST",
+      url: "/api/items",
+      payload: { kind: "task", title: "Write the case study", goalId: "_adhoc", actType: "c_case", owner: team.member.member },
+      headers: { "x-dev-user-id": String(team.admin.user) },
+    });
+    expect(created.statusCode).toBe(201);
+    const done = await buildApp({ db, devAuth: true, storage }).inject({
+      method: "PATCH",
+      url: `/api/items/${created.json().id}`,
+      payload: { status: "done" },
+      headers: { "x-dev-user-id": String(team.admin.user) },
+    });
+    expect(done.statusCode).toBe(200);
+    const today = (await client.query("SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date::text AS today")).rows[0].today;
+    const output = await readOutput(`from=${today}&to=${today}&by=person`);
+    expect(personOf(output, team.member.member)).toMatchObject({ approvedItems: 1, approvalRatePct: 100 });
   });
 
   it("answers null with no reviews, with only reviews on archived, DEMO or deleted items, or with unparsed history", async () => {
