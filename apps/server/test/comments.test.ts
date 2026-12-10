@@ -165,6 +165,13 @@ describe("POST /api/comments", () => {
     expect(told).toHaveLength(2);
   });
 
+  // A request's assignee who is @named gets only the mention, not also a comment notification.
+  it("tells a mentioned request assignee once, with a mention", async () => {
+    await postCommentAs(team.member.user, "requests", records.request, `Over to you @{${team.owner.member}}`);
+    const told = await readNotifications("requests", records.request);
+    expect(told.map((row) => [row.to_member, row.kind])).toEqual([[team.owner.member, "mention"]]);
+  });
+
   // The owner commenting on their own record is not told about it.
   it("does not tell the author about their own comment", async () => {
     await postCommentAs(team.owner.user, "items", records.item, "My own note");
@@ -232,6 +239,31 @@ describe("POST /api/comments", () => {
   });
 });
 
+describe("comment route access", () => {
+  // The three comment routes, each with a body that would otherwise be accepted.
+  const routes = [
+    ["GET", () => `/api/comments?type=items&id=${records.item}`, undefined],
+    ["POST", () => "/api/comments", () => ({ ref: { type: "items", id: records.item }, text: "Hi" })],
+    ["DELETE", () => "/api/comments/1", undefined],
+  ] as const;
+
+  // Nobody signed in gets 401.
+  it.each(routes)("refuses a signed-out caller on %s with 401", async (method, url, payload) => {
+    const response = await buildApp({ db, devAuth: true, storage: testStorage }).inject({ method, url: url(), payload: payload?.() });
+    expect(response.statusCode).toBe(401);
+  });
+
+  // A login no team member is linked to gets 403, reads included, and nothing is saved.
+  it.each(routes)("refuses an unlinked account on %s with 403", async (method, url, payload) => {
+    const unlinked = await insertReturningId("INSERT INTO users (name, email) VALUES ('Nobody', 'nobody@comments.test') RETURNING id", []);
+    const response = await requestAs(unlinked, method, url(), payload?.());
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: "No team member is linked to this email." });
+    const saved = await client.query("SELECT 1 FROM comments WHERE record_type = 'items' AND record_id = $1", [records.item]);
+    expect(saved.rows).toEqual([]);
+  });
+});
+
 describe("GET /api/comments", () => {
   // Every kind is listed, newest first, and only the asked record's comments.
   it("lists the record's comments newest first, check-in notes included", async () => {
@@ -257,6 +289,9 @@ describe("GET /api/comments", () => {
       "/api/comments?type=items",
       `/api/comments?id=${records.item}`,
       "/api/comments?type=items&id=99999999999",
+      "/api/comments?type=items&id=1e3",
+      "/api/comments?type=items&id=0x10",
+      "/api/comments?type=items&id=%205",
       "/api/comments?type=updates&id=1",
     ]) {
       expect((await requestAs(team.member.user, "GET", url)).statusCode).toBe(400);

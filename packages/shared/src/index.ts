@@ -1008,10 +1008,14 @@ export const CommentSchema = z.object({
 });
 export type Comment = z.infer<typeof CommentSchema>;
 
-// The query of GET /api/comments: the record whose comments to list, both required.
+// The query of GET /api/comments: the record whose comments to list, both required. The id is plain digits, at most
+// nine, like a record id in the URL, so "1e3", "0x10" or " 5" are refused.
 export const CommentListQuerySchema = z.object({
   type: CommentRecordTypeSchema,
-  id: z.coerce.number().int().positive().max(2147483647),
+  id: z
+    .string({ error: "Give the record id." })
+    .regex(/^[1-9]\d{0,8}$/, "The record id must be a whole number.")
+    .transform(Number),
 });
 export type CommentListQuery = z.infer<typeof CommentListQuerySchema>;
 
