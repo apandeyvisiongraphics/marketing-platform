@@ -20,6 +20,8 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
  *   opens "<type> · <column>" with "N entry|entries · M activity|activities" and rows "… · approved <date>" or
  *   "… · routine ticked · <period>". Empty period: "No approved work or ticked routines in <label>.".
  * Our platform: the server counts (GET /api/output?from&to&by, Q31); the drill-down is a dialog (brief section 5).
+ * The stats row has no "Approval rate" (the route gives no team totals); the per-person column stays. Matrix numbers
+ * are buttons named "<row label> · <column>"; the toolbar groups are "Period" and "Group by".
  *
  * Test data: every test adds its own team member (removed from the team afterwards) and its own activity type or
  * brand (hidden afterwards), so counts are exact on a database other tests share. Approvals, send-backs and routine
@@ -39,6 +41,9 @@ const labels = {
   devUserPicker: "Dev user",
   mainMenu: "Main menu",
   outputLink: "Output dashboard",
+  stats: "Output stats",
+  periodGroup: "Period",
+  groupByGroup: "Group by",
   monthButton: "Month",
   quarterButton: "Quarter",
   yearButton: "Year",
@@ -245,10 +250,24 @@ async function peopleCell(page: Page, memberName: string, column: string) {
   return tableCell(people, memberName, column);
 }
 
-// The number shown on a stat tile. The tiles come before the tables, whose headers repeat some stat names.
+// The tile of one stat in the "Output stats" list, found by its exact label.
+function statTile(page: Page, label: string) {
+  return page.getByRole("list", { name: labels.stats }).getByRole("listitem").filter({ has: page.getByText(label, { exact: true }) });
+}
+
+// The number shown on a stat tile.
 async function readStat(page: Page, label: string) {
-  const tile = page.getByText(label, { exact: true }).first().locator("..");
-  return Number((await tile.textContent())!.replace(label, "").trim());
+  return Number((await statTile(page, label).textContent())!.replace(label, "").trim());
+}
+
+// A toolbar button inside its named group ("Period" or "Group by").
+function toolbarButton(page: Page, group: string, name: string) {
+  return page.getByRole("group", { name: group }).getByRole("button", { name, exact: true });
+}
+
+// A number in the activity-type table, a button named "<row label> · <column>" (person or brand name).
+function matrixNumber(page: Page, rowLabel: string, column: string) {
+  return page.getByRole("button", { name: `${rowLabel} · ${column}`, exact: true });
 }
 
 // Waits for the page to ask GET /api/output for exactly this period (and grouping, when given).
@@ -287,10 +306,11 @@ test.describe("Output dashboard page (F31)", () => {
     await expect(page.getByText("Measure", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("heading", { name: "Output dashboard", exact: true })).toBeVisible();
     await expect(page.getByText(messages.subtitle)).toBeVisible();
-    for (const stat of ["Activities", "Approved work items", "Routine ticks", "On time", "Approval rate", "Approved, no activity type"]) {
-      await expect(page.getByText(stat, { exact: true }).first()).toBeVisible();
+    for (const stat of ["Activities", "Approved work items", "Routine ticks", "On time", "Approved, no activity type"]) {
+      await expect(statTile(page, stat)).toBeVisible();
     }
-    await expect(page.getByRole("button", { name: labels.monthButton, exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(statTile(page, "Approval rate")).toHaveCount(0);
+    await expect(toolbarButton(page, labels.periodGroup, labels.monthButton)).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("heading", { name: new RegExp(`^People · ${monthPeriod().label}`) })).toBeVisible();
   });
 
@@ -303,7 +323,7 @@ test.describe("Output dashboard page (F31)", () => {
     await expect(await peopleCell(page, owner.name, "Activities")).toHaveText("3");
     await expect(await peopleCell(page, owner.name, "Approved work items")).toHaveText("1");
     await expect(await peopleCell(page, owner.name, "Routine ticks")).toHaveText("0");
-    await expect(await tableCell(panel(page, "Output by activity type · person"), activityType.name, owner.name)).toHaveText("3");
+    await expect(matrixNumber(page, activityType.name, owner.name)).toHaveText("3");
   });
 
   test("the API counts an approved task with quantity 3 under its owner and activity type", async ({ request }) => {
@@ -340,11 +360,12 @@ test.describe("Output dashboard page (F31)", () => {
     await openOutput(page, asha.userName);
 
     const query = waitForOutputQuery(page, monthPeriod().from, monthPeriod().to, "brand");
-    await page.getByRole("button", { name: labels.byBrand, exact: true }).click();
+    await toolbarButton(page, labels.groupByGroup, labels.byBrand).click();
     await query;
 
-    await expect(page.getByRole("button", { name: labels.byBrand, exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(await tableCell(panel(page, "Output by activity type · brand"), activityType.name, brand.name)).toHaveText("3");
+    await expect(toolbarButton(page, labels.groupByGroup, labels.byBrand)).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("heading", { name: /^Output by activity type · brand/ })).toBeVisible();
+    await expect(matrixNumber(page, activityType.name, brand.name)).toHaveText("3");
     const output = await readOutputThisMonth(request, "brand");
     expect(output.rows.filter((row) => row.actType === activityType.code)).toEqual([{ key: brand.code, actType: activityType.code, count: 3 }]);
   });
@@ -425,9 +446,9 @@ test.describe("Output dashboard page (F31)", () => {
     const task = await createApprovedTask(request, owner, activityType.code, { qty: 3 });
     await openOutput(page, asha.userName);
 
-    await (await tableCell(panel(page, "Output by activity type · person"), activityType.name, owner.name)).click();
+    await matrixNumber(page, activityType.name, owner.name).click();
 
-    const drillDown = page.getByRole("dialog", { name: new RegExp(`^${escapeForRegex(`${activityType.name} · ${owner.name}`)}`) });
+    const drillDown = page.getByRole("dialog", { name: `${activityType.name} · ${owner.name}`, exact: true });
     await expect(drillDown).toContainText("1 entry · 3 activities");
     await expect(drillDown).toContainText(task.title);
     await expect(drillDown).toContainText(`approved ${shortDay(indiaToday())}`);
@@ -437,7 +458,7 @@ test.describe("Output dashboard page (F31)", () => {
 
   test("a far-past custom period shows zeros and the empty message", async ({ page }) => {
     await openOutput(page, asha.userName);
-    await page.getByRole("button", { name: labels.customButton, exact: true }).click();
+    await toolbarButton(page, labels.periodGroup, labels.customButton).click();
     await page.getByLabel(labels.fromField, { exact: true }).fill("2001-01-01");
     const query = waitForOutputQuery(page, "2001-01-01", "2001-01-31");
     await page.getByLabel(labels.toField, { exact: true }).fill("2001-01-31");
@@ -467,14 +488,14 @@ test.describe("Output dashboard page (F31)", () => {
     await openOutput(page, asha.userName);
     const quarter = currentQuarterPeriod();
     const quarterQuery = waitForOutputQuery(page, quarter.from, quarter.to);
-    await page.getByRole("button", { name: labels.quarterButton, exact: true }).click();
+    await toolbarButton(page, labels.periodGroup, labels.quarterButton).click();
     await quarterQuery;
-    await expect(page.getByRole("button", { name: labels.quarterButton, exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(toolbarButton(page, labels.periodGroup, labels.quarterButton)).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("heading", { name: new RegExp(`^People · ${quarter.label}`) })).toBeVisible();
 
     const year = yearPeriod();
     const yearQuery = waitForOutputQuery(page, year.from, year.to);
-    await page.getByRole("button", { name: labels.yearButton, exact: true }).click();
+    await toolbarButton(page, labels.periodGroup, labels.yearButton).click();
     await yearQuery;
     await expect(page.getByRole("heading", { name: new RegExp(`^People · ${year.label}`) })).toBeVisible();
 
