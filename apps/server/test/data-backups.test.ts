@@ -239,6 +239,7 @@ describe("GET /api/export/:collection.csv", () => {
     ["goals", "id,title,quarter,status,owner,brand,progressPct,metric,target,current,linkedWork"],
     ["requests", "id,title,type,stage,brand,requester,account,neededBy,priority,assignee,convertedTo,source,createdAt"],
     ["checkins", "date,member,item,status,note"],
+    ["kpis", "kpi,group,month,value,target,unit"],
   ])("sends %s.csv with its columns", async (collection, header) => {
     const response = await requestAs(team.member.user, "GET", `/api/export/${collection}.csv`);
     expect(response.statusCode).toBe(200);
@@ -294,11 +295,8 @@ describe("GET /api/export/:collection.csv", () => {
     expect(goals).toContain(",Leads,-5,-2,");
   });
 
-  // kpis.csv waits for KPIs in slice 9; any other name is no export.
-  it("answers 404 for kpis.csv and unknown exports", async () => {
-    const kpis = await requestAs(team.member.user, "GET", "/api/export/kpis.csv");
-    expect(kpis.statusCode).toBe(404);
-    expect(kpis.json()).toEqual({ error: "kpis.csv comes with KPIs in slice 9." });
+  // A name that is not one of the five CSVs is no export.
+  it("answers 404 for unknown exports", async () => {
     for (const name of ["members.csv", "items.json", "items"]) {
       const unknown = await requestAs(team.member.user, "GET", `/api/export/${name}`);
       expect(unknown.statusCode).toBe(404);

@@ -1243,14 +1243,20 @@ export type KpiValueUpdate = z.infer<typeof KpiValueUpdateSchema>;
 const maximumKpiValueMonths = 36;
 
 // The query of GET /api/kpi-values: the values from one month to another, both included, at most 36 months.
+// The range is only checked once both months are valid.
 export const KpiValueListQuerySchema = z
   .object({ from: MonthSchema, to: MonthSchema })
-  .refine((query) => query.from <= query.to, "from must be on or before to.")
-  .refine(
-    (query) => countMonthsBetween(query.from, query.to) < maximumKpiValueMonths,
-    `from and to must be at most ${maximumKpiValueMonths} months, both included.`,
-  );
+  .refine((query) => query.from <= query.to, { error: "from must be on or before to.", when: hasNoIssues })
+  .refine((query) => countMonthsBetween(query.from, query.to) < maximumKpiValueMonths, {
+    error: `from and to must be at most ${maximumKpiValueMonths} months, both included.`,
+    when: hasNoIssues,
+  });
 export type KpiValueListQuery = z.infer<typeof KpiValueListQuerySchema>;
+
+// Tells whether a value has passed its earlier checks, so a later check runs only on valid input.
+function hasNoIssues(payload: { issues: unknown[] }): boolean {
+  return payload.issues.length === 0;
+}
 
 // The number of months from one "YYYY-MM" month to another (0 for the same month).
 function countMonthsBetween(from: string, to: string): number {
