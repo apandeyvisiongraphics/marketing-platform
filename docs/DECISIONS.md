@@ -277,3 +277,7 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-10 | Report titles and default periods. | Legacy titles ("Sales requests by salesperson", "Decisions needed from Amit") and legacy default periods; summary and pipeline are sections "summary" and "pipeline". | Copy legacy L:3561-3589; Excel and PDF built from the same sections. |
 | 2026-12-10 | Excel and PDF libraries. | exceljs 4.4.0 and pdfmake 0.3.16 (PR #49); not SheetJS xlsx 0.18.5. | Q12; the last SheetJS on npm has known advisories. |
 | 2026-12-10 | PDF font. | pdfmake standard Helvetica; Michroma not embedded at launch. | Keeps the report build simple; Michroma stays the web brand font. |
+| 2026-12-10 | Home routinesDonePct with no open routines. | null, shown "—" (SPEC:539 types it number). | Legacy shows "—"; a 0% would mislead. |
+| 2026-12-10 | Home check-in total and workload routine count. | Computed in the web from GET /api/items. | Not in the SPEC:539 route shape; never invent a field. |
+| 2026-12-10 | Home Needs attention order. | Legacy: item order, then at-risk rows moved last (stable). | Copy legacy L:2126-2141. |
+| 2026-12-10 | DEMO records on Home. | Counted, as legacy. | Legacy does not leave them out on Home (Output and KPIs do). |
