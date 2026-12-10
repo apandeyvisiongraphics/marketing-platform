@@ -21,7 +21,8 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
  *
  * Assumptions for the screen: each job row is a group (fieldset) named after the job, holding a time input labelled
  * "Time (India time)" and the weekday checkboxes "Sun" … "Sat". A time or number is saved on change or on leaving the
- * field, so the tests fill it and press Tab. A server refusal shows as the toast, as on the other Settings tabs.
+ * field, so the tests fill it and leave it (Tab for a number; blur for a time, because Tab inside a time input only
+ * moves from the hours to the minutes). A server refusal shows as the toast, as on the other Settings tabs.
  *
  * Test data: these settings are global and other specs read them, so each test sets the values it starts from through
  * the API and afterEach puts back what was stored before the test.
@@ -175,7 +176,7 @@ test.describe("Check-in tab (F44)", () => {
 
     await expect(dueField).toHaveValue("18:00");
     await dueField.fill("07:45");
-    const status = await waitForSave(page, "PATCH", "/api/settings/checkin", () => dueField.press("Tab"));
+    const status = await waitForSave(page, "PATCH", "/api/settings/checkin", () => dueField.blur());
 
     expect(status).toBe(200);
     await expect(toast(page, messages.checkinSaved)).toBeVisible();
@@ -220,7 +221,7 @@ test.describe("Server jobs panel (Q16)", () => {
     const timeField = jobRow(page, "trashPurge").getByLabel(labels.jobTimeField);
 
     await timeField.fill("03:15");
-    const status = await waitForSave(page, "PUT", "/api/settings/jobs/trashPurge", () => timeField.press("Tab"));
+    const status = await waitForSave(page, "PUT", "/api/settings/jobs/trashPurge", () => timeField.blur());
 
     expect(status).toBe(200);
     await expect(toast(page, messages.jobsSaved)).toBeVisible();
