@@ -42,6 +42,7 @@ import {
   MonthSchema,
   NotificationListQuerySchema,
   NotificationReadSchema,
+  OutputQuerySchema,
   PermissionCellUpdateSchema,
   PermissionSchema,
   PrefsSchema,
@@ -74,6 +75,7 @@ import { requireAdmin, requirePermission, requireSignedIn, requireUser } from ".
 import { copyYesterdayCheckins, listCheckins, saveCheckins } from "./checkins";
 import { addComment, deleteComment, listComments } from "./comments";
 import { buildCsvExport } from "./csv-export";
+import { buildHomeDashboard } from "./dashboard";
 import { buildDataExport } from "./data-export";
 import { trashAllDemoRecords } from "./demo-trash";
 import type { FileStorage } from "./file-storage";
@@ -108,8 +110,10 @@ import { createKpi, kpiRefusals, listKpis, listKpiValues, saveKpiValue, updateKp
 import { resolveMe } from "./me";
 import { createMember, listMembers, updateMember } from "./members";
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from "./notifications";
+import { readOutput } from "./output";
 import { readPrefs, savePrefs } from "./prefs";
 import { convertRequest } from "./request-convert";
+import { readRequestHistoryFeed } from "./request-history";
 import {
   createRequest,
   deleteRequest,
@@ -920,6 +924,16 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     return listCheckins(options.db, query.data);
   });
 
+  // Counts the approved work and done routine ticks of a period of India days (F31, Output dashboard), by person or
+  // by brand, with the people table, for any linked member. from, to and by are required; at most 366 days.
+  app.get("/api/output", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const query = OutputQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
+    }
+    return readOutput(options.db, query.data);
+  });
+
   // Saves the caller's check-in for today, India time (F6, F7): 1 to 200 open projects and tasks, each under the
   // owner rule (helpers are refused). All or nothing: the first refused entry is the answer and nothing is saved.
   app.post("/api/checkins", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
@@ -940,15 +954,22 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     return copyYesterdayCheckins(options.db, toActor(request.me!));
   });
 
-  // Lists the history of items, or of goals with `type=goals`, written since a moment, newest first, optionally by one
-  // member. The review queue's "Reviewed in the last 14 days" reads the items' approved and sent_back lines; the goal
-  // drawer shows its goal's lines.
+  // Sends the Home dashboard (F22) to any linked member: the header stats, the items that need attention, the
+  // milestones in the next 14 days and the team workload, computed on the server as of India today (Q31).
+  app.get("/api/dashboard/home", { preHandler: requireUser(options.db, options.devAuth) }, async () =>
+    buildHomeDashboard(options.db),
+  );
+
+  // Lists the history of items, or of goals with `type=goals` or requests with `type=requests`, written since a moment,
+  // newest first, optionally by one member. The review queue's "Reviewed in the last 14 days" reads the items' approved
+  // and sent_back lines; the goal drawer shows its goal's lines; Home "Recent activity" reads all three.
   app.get("/api/history", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
     const query = HistoryQuerySchema.safeParse(request.query);
     if (!query.success) {
       return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
     }
     if (query.data.type === "goals") return readGoalHistoryFeed(options.db, query.data);
+    if (query.data.type === "requests") return readRequestHistoryFeed(options.db, query.data);
     return readItemHistoryFeed(options.db, query.data);
   });
 

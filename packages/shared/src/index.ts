@@ -751,6 +751,39 @@ export const CheckinListQuerySchema = z
   );
 export type CheckinListQuery = z.infer<typeof CheckinListQuerySchema>;
 
+// The longest period GET /api/output counts, in days, both ends included (a leap year).
+const maximumOutputPeriodDays = 366;
+
+// The query of GET /api/output (F31): the India days the period starts and ends on, both included, at most 366 days,
+// and whether the counts are grouped by person or by brand. All three are required.
+export const OutputQuerySchema = z
+  .object({ from: DaySchema, to: DaySchema, by: z.enum(["person", "brand"]) })
+  .refine((query) => query.from <= query.to, "from must be on or before to.")
+  .refine(
+    (query) => Date.parse(query.to) - Date.parse(query.from) < maximumOutputPeriodDays * 24 * 60 * 60 * 1000,
+    `The period can be at most ${maximumOutputPeriodDays} days.`,
+  );
+export type OutputQuery = z.infer<typeof OutputQuerySchema>;
+
+// The answer of GET /api/output (F31, computed on the server, Q31). Each row is the sum of quantities of the approved
+// work and done routine ticks of one key (a member id or brand code, "none" when there is no owner or brand) and one
+// activity type ("" when the card has none). Each person row is one active member, or another member with counted
+// work; the percentages are whole numbers and null means "no data" (Q42).
+export const OutputSchema = z.object({
+  rows: z.array(z.object({ key: z.string(), actType: z.string(), count: z.number().int() })),
+  people: z.array(
+    z.object({
+      member: z.number().int(),
+      activities: z.number().int(),
+      approvedItems: z.number().int(),
+      routineTicks: z.number().int(),
+      onTimePct: z.number().int().nullable(),
+      approvalRatePct: z.number().int().nullable(),
+    }),
+  ),
+});
+export type Output = z.infer<typeof OutputSchema>;
+
 // One item's light in POST /api/checkins. A note is required unless the light is On track, and Blocked uses the
 // blocker or else the note; the server checks both, with the artifact's message naming the light.
 const CheckinEntryInputSchema = z.strictObject({
@@ -903,11 +936,11 @@ export const DateRequestDeclineSchema = z.strictObject({
 });
 
 // The query of GET /api/history (spec section 5): the history written since a moment, newest first,
-// optionally of one record type and by one member. `type` is "items" or "goals" (the goal drawer, F16);
-// without it the answer is the items' history.
+// optionally of one record type and by one member. `type` is "items", "goals" (the goal drawer, F16) or "requests"
+// (Home "Recent activity", F22); without it the answer is the items' history.
 export const HistoryQuerySchema = z.object({
   since: TimestampSchema,
-  type: z.enum(["items", "goals"]).optional(),
+  type: z.enum(["items", "goals", "requests"]).optional(),
   memberId: z.coerce.number().int().positive().optional(),
 });
 export type HistoryQuery = z.infer<typeof HistoryQuerySchema>;
@@ -1373,6 +1406,27 @@ export type UpdatePin = z.infer<typeof UpdatePinSchema>;
 // One line of GET /api/history: a history line with the record it belongs to.
 const HistoryFeedEntrySchema = HistoryEntrySchema.extend({ ref: RecordRefSchema });
 export type HistoryFeedEntry = z.infer<typeof HistoryFeedEntrySchema>;
+
+// The answer of GET /api/dashboard/home (F22, spec section 5, slice 9 brief decision 10), as of India today.
+// stats are the Home header counts; routinesDonePct is null when there is no open routine. needsAttention lists item
+// ids in the artifact's order; milestonesNext14Days pairs a project with one of its milestones, soonest first;
+// workload has one row per active member who is not a manager, in team order.
+export const HomeDashboardSchema = z.object({
+  stats: z.object({
+    activeProjects: z.number().int(),
+    openTasks: z.number().int(),
+    dueIn7Days: z.number().int(),
+    overdue: z.number().int(),
+    routinesDonePct: z.number().int().nullable(),
+    newRequests: z.number().int(),
+    needsReview: z.number().int(),
+    checkedInToday: z.number().int(),
+  }),
+  needsAttention: z.array(z.number().int()),
+  milestonesNext14Days: z.array(z.object({ itemId: z.number().int(), milestoneId: z.number().int() })),
+  workload: z.array(z.object({ member: z.number().int(), open: z.number().int(), overdue: z.number().int() })),
+});
+export type HomeDashboard = z.infer<typeof HomeDashboardSchema>;
 
 // The path of GET /api/legacy/:type/:legacyId, which finds a record by its old artifact id (F49, Q45).
 export const LegacyLookupParamsSchema = z.object({

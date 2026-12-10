@@ -633,7 +633,7 @@ describe("GET /api/history", () => {
   });
 
   // `since` is required; record types other than items and goals have no history feed.
-  it.each(["/api/history", "/api/history?since=yesterday", "/api/history?since=2026-12-01T00:00:00Z&type=requests"])(
+  it.each(["/api/history", "/api/history?since=yesterday", "/api/history?since=2026-12-01T00:00:00Z&type=updates"])(
     "refuses %s with 400",
     async (url) => {
       const response = await requestAs(team.member.user, "GET", url);

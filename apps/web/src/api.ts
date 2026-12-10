@@ -18,6 +18,7 @@ import type {
   GoalUpdate,
   HistoryFeedEntry,
   HistoryQuery,
+  HomeDashboard,
   Item,
   ItemBulkResult,
   ItemBulkUpdate,
@@ -47,6 +48,8 @@ import type {
   Notification,
   NotificationReadAllResult,
   OkResult,
+  Output,
+  OutputQuery,
   Permission,
   Prefs,
   QuarterSetting,
@@ -487,6 +490,12 @@ export async function fetchCheckins(userId: number, from: string, to: string): P
   return readResponse(response);
 }
 
+// Gets the Output dashboard counts of a period of India days, both included, by person or by brand (F31).
+export async function fetchOutput(userId: number, query: OutputQuery): Promise<Output> {
+  const response = await fetch(`/api/output?from=${query.from}&to=${query.to}&by=${query.by}`, { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
 // Copies the previous work day's light and note to each of my items not checked in today ("Same as yesterday").
 export async function copyYesterdayCheckins(userId: number): Promise<SameAsYesterdayResult> {
   const response = await fetch("/api/checkins/same-as-yesterday", {
@@ -721,5 +730,12 @@ export async function saveQuarter(userId: number, quarterId: string, changes: Qu
     headers: { ...devUserHeaders(userId), "content-type": "application/json" },
     body: JSON.stringify(changes),
   });
+  return readResponse(response);
+}
+
+// Gets the Home dashboard (F22): the header stats, the items that need attention, the milestones in the next 14 days
+// and the team workload, all computed by the server as of India today.
+export async function fetchHomeDashboard(userId: number): Promise<HomeDashboard> {
+  const response = await fetch("/api/dashboard/home", { headers: devUserHeaders(userId) });
   return readResponse(response);
 }
