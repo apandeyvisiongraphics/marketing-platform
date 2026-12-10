@@ -15,8 +15,8 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
  *   Our platform (decision 10): exportedBy is the member id, the file is marketing-desk-<India day>.json, and
  *   collections.notifs holds only the caller's own notifications (legacy exported everyone's).
  * - ACT.expcsv (L:3153-3159) and csvOf (L:3151): the SPEC:555 columns. Our platform (decision 11 and the security
- *   checklist): file <collection>.csv, a cell starting with =, +, - or @ gets a leading "'", and kpis.csv is not
- *   offered: the route answers 404 "kpis.csv comes with KPIs in slice 9.".
+ *   checklist): file <collection>.csv, a cell starting with =, +, - or @ gets a leading "'". kpis.csv came with
+ *   slice 9-1 (brief 9-dashboards decision 15); its content is tested in kpis.spec.ts.
  * - DEMO panel (L:4108-4109): heading "DEMO and placeholder data <n> records labelled DEMO", one row per DEMO record,
  *   and for the admin only "Move all DEMO records to the trash" with confirm "Move <n> DEMO records to the trash?" /
  *   "Move to trash" (L:4111). Our toast (decision 14): "Moved <n> DEMO record(s) to the trash". The server refuses a
@@ -37,8 +37,7 @@ const labels = {
   pageTitle: "Settings",
   dataTab: "Data & backups",
   downloadJson: "Download everything (JSON)",
-  csvButtons: ["items.csv", "goals.csv", "requests.csv", "checkins.csv"],
-  kpisCsvButton: "kpis.csv",
+  csvButtons: ["items.csv", "goals.csv", "requests.csv", "checkins.csv", "kpis.csv"],
   trashHeading: /^Trash/,
   databaseUseHeading: /^Database use/,
   demoHeading: /^DEMO and placeholder data/,
@@ -52,7 +51,6 @@ const labels = {
 const messages = {
   trashEmpty: "The trash is empty.",
   demoRefused: "Only Amit can change DEMO labels.",
-  kpisCsvMissing: "kpis.csv comes with KPIs in slice 9.",
 };
 
 // The CSV header lines of SPEC:555.
@@ -209,11 +207,10 @@ test("the Trash panel says the trash is empty when nothing was deleted", async (
   await expect(panel(page, labels.trashHeading)).toContainText(messages.trashEmpty);
 });
 
-test("the Data & backups tab shows the JSON download and the four CSV buttons, without kpis.csv", async ({ page }) => {
+test("the Data & backups tab shows the JSON download and the five CSV buttons", async ({ page }) => {
   await openDataTabAs(page, asha.userName);
   await expect(page.getByRole("button", { name: labels.downloadJson, exact: true })).toBeVisible();
   for (const name of labels.csvButtons) await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: labels.kpisCsvButton, exact: true })).toHaveCount(0);
 });
 
 test("Download everything (JSON) saves marketing-desk-<today>.json with the contract's keys", async ({ page, request }) => {
@@ -268,10 +265,8 @@ test("a title starting with = comes out of items.csv with a leading '", async ({
   expect(row).not.toMatch(/(^|,)"?=1\+1/);
 });
 
-test("kpis.csv is refused with 404 until KPIs come in slice 9", async ({ request }) => {
-  const response = await request.get("/api/export/kpis.csv", { headers: await headersFor(request, asha.userName) });
-  expect(response.status()).toBe(404);
-  expect((await response.json()).error).toBe(messages.kpisCsvMissing);
+test("kpis.csv has exactly the SPEC columns", async ({ request }) => {
+  expect((await readCsv(request, "kpis")).split(/\r?\n/)[0]).toBe("kpi,group,month,value,target,unit");
 });
 
 for (const type of ["items", "goals", "requests"] as const) {
