@@ -246,7 +246,7 @@ test.describe("Pinning updates (F23, decision 7)", () => {
 
     const newerText = uniqueText("newer unpinned");
     await postUpdate(request, mira.userName, newerText);
-    await page.reload();
+    await openHomeAs(page, asha.userName);
     await expect(updateRow(page, newerText)).toBeVisible();
     const pinnedBox = await updateRow(page, pinnedText).boundingBox();
     const newerBox = await updateRow(page, newerText).boundingBox();
