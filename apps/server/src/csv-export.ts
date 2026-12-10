@@ -227,7 +227,7 @@ function writeCsvCell(value: CsvValue): string {
 }
 
 // Gives text starting with =, +, -, @, a tab or a carriage return a leading ' so a spreadsheet never runs it as a
-// formula (decision 2026-12-10). The CSV files and the Excel report use it.
-export function guardFormulaText(text: string): string {
+// formula (decision 2026-12-10).
+function guardFormulaText(text: string): string {
   return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
 }

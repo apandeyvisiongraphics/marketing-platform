@@ -1,7 +1,6 @@
 import type { Report } from "@platform/shared";
 import ExcelJS from "exceljs";
 import pdfMake, { type Content, type TableCell } from "pdfmake";
-import { guardFormulaText } from "./csv-export";
 import { formatDay } from "./weekly-sheet";
 
 // One section of a report and one of its cells.
@@ -58,9 +57,11 @@ function showCell(cell: ReportCell): string {
   return cell === null ? "no data" : String(cell);
 }
 
-// A cell for an Excel sheet: numbers stay numbers, null is "no data", text is guarded against formulas.
+// A cell for an Excel sheet: numbers stay numbers, null is "no data". Text stays exactly as it is: ExcelJS always
+// writes a string as a text cell, never as a formula, so "=SUM(1)" is shown, not run (ExcelJS 4.4.0 cannot set
+// quotePrefix).
 function toExcelCell(cell: ReportCell): string | number {
-  return typeof cell === "number" ? cell : guardFormulaText(showCell(cell));
+  return typeof cell === "number" ? cell : showCell(cell);
 }
 
 // Builds the Excel report (slice 9 brief, decision 14, legacy rxlsx): a "Summary" sheet with the title, the days, the
