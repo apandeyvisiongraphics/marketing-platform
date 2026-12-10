@@ -192,9 +192,11 @@ function drawer(page: Page) {
   return page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: labels.discussionHeading }) });
 }
 
-// The prefs of each user a test signs in as, put back afterwards. Every test starts on the All tab with
-// "Unread only" off, and with nothing unread for the users it reads.
+// The prefs of each user a test signs in as, saved before the test so they can be put back afterwards.
 let savedPrefs: { headers: Record<string, string>; prefs: Record<string, unknown> }[] = [];
+
+// Before each test: saves Mira's and Manu's prefs, puts them on the All tab with "Unread only" off, and marks
+// all their notifications read, so every test starts with nothing unread.
 test.beforeEach(async ({ request }) => {
   savedPrefs = [];
   for (const user of [mira, manu]) {
@@ -205,6 +207,9 @@ test.beforeEach(async ({ request }) => {
     await markAllRead(request, user);
   }
 });
+
+// After each test: closes the page first, so a prefs save still waiting in it is dropped, then puts back the
+// prefs saved before the test.
 test.afterEach(async ({ page, request }) => {
   await page.close();
   for (const saved of savedPrefs) await request.put("/api/me/prefs", { headers: saved.headers, data: { prefs: saved.prefs } });

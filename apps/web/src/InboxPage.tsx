@@ -187,7 +187,9 @@ export function InboxPage({
     );
   }
 
-  const tab = readTextPref(prefs, "inboxTab", "all");
+  // An unknown saved tab falls back to "All", so one tab is always pressed and the feed is never wrongly empty.
+  const savedTab = readTextPref(prefs, "inboxTab", "all");
+  const tab = inboxTabs.some((inboxTab) => inboxTab.value === savedTab) ? savedTab : "all";
   const unreadOnly = prefs.inboxUnread === true;
   const unreadCount = (notifications ?? []).filter((notification) => !notification.read).length;
   const shownNotifications = (notifications ?? []).filter(
