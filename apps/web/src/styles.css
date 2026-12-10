@@ -333,6 +333,8 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .row-link-title { color: inherit; text-decoration: none; }
 .row-link-title:hover { text-decoration: underline; }
 .row-link-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+.row-link small.overdue { color: var(--bad); }
+.row-link small.due-today { color: var(--ink-2); font-weight: 700; }
 .struck { text-decoration: line-through; color: var(--ink-3); }
 
 /* Toast with its Undo button (lines 552-553 and 1007-1008). */
@@ -623,3 +625,13 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .bulkbar .btn { background: transparent; color: var(--bg); border-color: var(--ink-3); }
 .bulkbar-gap { flex: 1; }
 .select-cell { width: 28px; }
+
+/* Inbox feed: one notification per row, unread ones tinted, the record as a link-like button (legacy .feed, lines 357-364). */
+.feed { list-style: none; margin: 0; padding: 0; display: grid; }
+.feed-entry { padding: 9px 0; border-top: 1px solid var(--line); display: grid; gap: 3px; font-size: 13px; overflow-wrap: anywhere; }
+.feed-entry:first-child { border-top: 0; padding-top: 2px; }
+.feed-entry.unread { background: var(--accent-soft); margin: 0 -8px; padding-inline: 8px; border-radius: 8px; }
+.feed-entry-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.feed-time { color: var(--ink-3); font-size: 12px; }
+.feed-record { color: var(--accent); font-weight: 700; border: 0; background: none; padding: 0; text-align: left; font-size: 13px; }
+.feed-record:hover { text-decoration: underline; }

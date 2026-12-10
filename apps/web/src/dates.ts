@@ -228,3 +228,12 @@ export function findBucketDay(bucket: "week" | "next" | "later"): string {
 export function countDaysUntil(day: string): number {
   return Math.round((Date.parse(day) - Date.parse(findIndiaDay())) / 864e5);
 }
+
+// Says how far a day is from today, like legacy rel (line 1207): "today", "tomorrow", "yesterday", "in 3d" or "3d late".
+export function describeDistance(day: string): string {
+  const days = countDaysUntil(day);
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days === -1) return "yesterday";
+  return days > 0 ? `in ${days}d` : `${-days}d late`;
+}
