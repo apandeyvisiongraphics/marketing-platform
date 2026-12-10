@@ -23,6 +23,9 @@ import {
   ItemUpdateSchema,
   LegacyLookupParamsSchema,
   LinkCreateSchema,
+  ListNameSchema,
+  ListOrderSchema,
+  ListValueUpdateSchema,
   MatrixRoleSchema,
   MemberCreateSchema,
   MemberListQuerySchema,
@@ -42,16 +45,19 @@ import {
   RoutineLogUpdateSchema,
   SameAsYesterdaySchema,
   SendBackSchema,
+  SettingsCodeSchema,
   SubmitReviewSchema,
   SubtaskCreateSchema,
   SubtaskOrderSchema,
   SubtaskUpdateSchema,
+  TemplateUpdateSchema,
   TrashEntrySchema,
   TrashRestoreSchema,
   UpdateCreateSchema,
   UpdatePinSchema,
   WeeklySheetQuerySchema,
   type LegacyLookup,
+  type ListName,
   type Me,
 } from "@platform/shared";
 import type { DbWithTransactions } from "./db";
@@ -104,7 +110,7 @@ import {
   updateRequest,
 } from "./requests";
 import { setRoutineState } from "./routine-log";
-import { readSettings, savePermission, saveQuarter } from "./settings";
+import { mayChangeList, readSettings, reorderList, saveListValue, savePermission, saveQuarter, saveTemplate } from "./settings";
 import { addUpdate, deleteUpdate, listUpdates, pinUpdate } from "./team-updates";
 import { listTrash, restoreFromTrash } from "./trash";
 import { listUsers } from "./users";
@@ -180,6 +186,67 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
       }
       return saveQuarter(options.db, id.data, changes.data);
+    },
+  );
+
+  // Puts the values of a settings list in a new order (F44). The body must name every code of the list once.
+  // Admin, or Operations for the activity types. Registered as a fixed path, so "order" is never read as a code.
+  app.put<{ Params: { list: string } }>(
+    "/api/settings/lists/:list/order",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const list = readChangeableList(request.params.list, request.me!, reply);
+      if (list === null) return reply;
+      const body = ListOrderSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      const values = await reorderList(options.db, list, body.data.codes);
+      if (values === null) {
+        return reply.code(400).send({ error: "codes: Send every code of the list once." });
+      }
+      return values;
+    },
+  );
+
+  // Creates or changes one value of a settings list (F44): name, colour, website, area or hidden. Codes never change.
+  // Admin, or Operations for the activity types.
+  app.put<{ Params: { list: string; code: string } }>(
+    "/api/settings/lists/:list/:code",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const list = readChangeableList(request.params.list, request.me!, reply);
+      if (list === null) return reply;
+      const code = SettingsCodeSchema.safeParse(request.params.code);
+      if (!code.success) {
+        return reply.code(400).send({ error: describeInvalidInput(code.error.issues) });
+      }
+      const changes = ListValueUpdateSchema.safeParse(request.body);
+      if (!changes.success) {
+        return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
+      }
+      return saveListValue(options.db, list, code.data, changes.data);
+    },
+  );
+
+  // Creates or changes a project template (F44): name, default work type and all its milestones. Admin only.
+  app.put<{ Params: { code: string } }>(
+    "/api/settings/templates/:code",
+    { preHandler: requireAdmin(options.db, options.devAuth, settingsRefusal) },
+    async (request, reply) => {
+      const code = SettingsCodeSchema.safeParse(request.params.code);
+      if (!code.success) {
+        return reply.code(400).send({ error: describeInvalidInput(code.error.issues) });
+      }
+      const changes = TemplateUpdateSchema.safeParse(request.body);
+      if (!changes.success) {
+        return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
+      }
+      const template = await saveTemplate(options.db, code.data, changes.data);
+      if (template === null) {
+        return reply.code(400).send({ error: "type: This code is not in the workTypes list." });
+      }
+      return template;
     },
   );
 
@@ -1159,6 +1226,24 @@ function describeDownload(name: string): string {
 // Percent-encodes a file name for filename* (RFC 5987), which also needs ' ( ) * encoded.
 function encodeRfc5987(name: string): string {
   return encodeURIComponent(name).replace(/['()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+// The refusal of every settings write for a caller without the right (legacy text, Q30).
+const settingsRefusal = "Only Amit can change settings.";
+
+// Reads the :list of a settings list route and checks that the caller may change it (F44): 404 for an unknown list,
+// 403 when the caller may not. Returns the list, or null when it has already answered.
+function readChangeableList(listParameter: string, me: Me, reply: FastifyReply): ListName | null {
+  const list = ListNameSchema.safeParse(listParameter);
+  if (!list.success) {
+    reply.code(404).send({ error: "No such list." });
+    return null;
+  }
+  if (!mayChangeList(me, list.data)) {
+    reply.code(403).send({ error: settingsRefusal });
+    return null;
+  }
+  return list.data;
 }
 
 // Turns the problems a Zod schema found into one short message for a 400 answer.
