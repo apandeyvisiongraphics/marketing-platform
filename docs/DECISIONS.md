@@ -293,3 +293,10 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-10 | Home Recent activity window. | History of the last 30 days, newest 14. | Legacy read all history from memory; here it is a download on every visit, so it reads a bounded window. |
 | 2026-12-10 | Output: who a routine tick belongs to. | The routine's owner, or the person who ticked when the routine has no owner. | Legacy `x.owner \|\| l.by` (L:4350). |
 | 2026-12-10 | KPI permission check and the write transaction. | Admin and `numbers` are checked in the route preHandler, as on every other route; the KPI row is locked FOR SHARE in the write. | Same pattern as all existing routes; a role change between check and write is a few milliseconds and harmless. |
+| 2026-12-10 | Reports: what the report reuses. | Output counts (people Activities and Approval rate, the output section) and the KPI values code; the KPI number format and status rule are copied into the server. | Same numbers on every page; the server cannot import web code. |
+| 2026-12-10 | Reports: DEMO and archived records. | DEMO items, requests and KPIs are left out of every section; archived follows legacy per section; deleted never read. | Same as Output and KPIs. |
+| 2026-12-10 | Reports: cell values. | Legacy display text ("Apr 3, 2003", "50%", "—"); approval rate null ("no data") when Output has no data. | Copy legacy; Q42 null rule. |
+| 2026-12-10 | Reports: Brand summary Leads, CPL, Conversion, Website check. | Columns kept, cells null until Wave 2. | Legacy columns; data not available yet (Q38). |
+| 2026-12-10 | Reports: quarterly routine ticks. | Counted by the quarter's first day. | Legacy never counted them (a bug); matches Output. |
+| 2026-12-10 | Reports: current-state sections (projects, at risk, issues, decisions, pending, open and overdue per brand). | Use India today, not the period. | Legacy does the same. |
+| 2026-12-10 | Reports: period label. | Built in the web ("Week of Dec 7, 2026", "December 2026", "2026"); the files use the same text. | SPEC:541 has no label field. |
