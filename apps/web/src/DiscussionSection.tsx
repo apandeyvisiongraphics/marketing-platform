@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { Comment, CommentCreate, Me, Member } from "@platform/shared";
 import { createComment, deleteComment, fetchComments } from "./api";
 import { formatMoment } from "./dates";
@@ -88,6 +88,12 @@ export function DiscussionSection({
     setPosting(false);
   }
 
+  // Keeps the focus in the comment box when the mouse presses "Post comment". Leaving the box would hide its formatting
+  // bar and move the button up, so the click would land beside it and nothing would be posted.
+  function keepFocusInBox(event: MouseEvent) {
+    event.preventDefault();
+  }
+
   // Posts with Ctrl/Cmd+Enter in the comment box (legacy line 1905). The @ picker takes Enter first while it is open.
   function postOnControlEnter(event: KeyboardEvent) {
     if (!(event.ctrlKey || event.metaKey) || event.key !== "Enter") return;
@@ -174,7 +180,7 @@ export function DiscussionSection({
         />
         <div className="comment-actions">
           <span className="hint">Ctrl/Cmd + Enter to post</span>
-          <button type="button" className="btn sm primary" disabled={posting} onClick={postComment}>
+          <button type="button" className="btn sm primary" disabled={posting} onMouseDown={keepFocusInBox} onClick={postComment}>
             Post comment
           </button>
         </div>
