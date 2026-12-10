@@ -157,7 +157,7 @@ export type ListValueUpdate = z.infer<typeof ListValueUpdateSchema>;
 
 // The body of PUT /api/settings/lists/:list/order (F44): every code of the list once, in the new order.
 export const ListOrderSchema = z.strictObject({
-  codes: z.array(z.string()).max(1000, "Send every code of the list once."),
+  codes: z.array(SettingsCodeSchema).max(1000, "Send every code of the list once."),
 });
 
 // The body of PUT /api/settings/templates/:code (F44, legacy tset): name, default work type code or null, and the

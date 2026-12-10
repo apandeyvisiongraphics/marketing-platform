@@ -264,6 +264,11 @@ describe("PUT /api/settings/lists/:list/order", () => {
   it("refuses a bad body and an unknown list", async () => {
     const badBody = await requestAs(people.admin, "PUT", "/api/settings/lists/brands/order", { codes: "vgc" });
     expect(badBody.statusCode).toBe(400);
+    for (const code of ["a".repeat(41), "dot.code", ""]) {
+      const badCode = await requestAs(people.admin, "PUT", "/api/settings/lists/brands/order", { codes: ["vgc", code] });
+      expect(badCode.statusCode).toBe(400);
+      expect(badCode.json()).toEqual({ error: "codes.1: The code must be 1 to 40 letters, digits, _ or -." });
+    }
     const unknownList = await requestAs(people.admin, "PUT", "/api/settings/lists/colours/order", { codes: [] });
     expect(unknownList.statusCode).toBe(404);
     expect(unknownList.json()).toEqual({ error: "No such list." });
