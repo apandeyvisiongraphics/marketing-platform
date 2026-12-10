@@ -256,10 +256,13 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-10 | Notifications in the JSON export. | Only the caller's own. | Other people's inboxes are private; legacy exported everyone's. |
 | 2026-12-10 | kpis.csv. | BLOCKED until slice 9; the route answers 404 and the button is hidden. | KPI group, unit, target and values do not exist yet (Q39). |
 | 2026-12-10 | Backups panel and For Vector tab. | Not built. | F47 dropped (Q15); For Vector is Wave 3. |
-| 2026-12-10 | CSV formula injection. | Cells starting with =, +, - or @ get a leading '. | Security; legacy did not guard it. |
+| 2026-12-10 | CSV formula injection. | Text cells starting with =, +, -, @, tab or carriage return get a leading '; numbers (e.g. -5) stay numbers. | Security (OWASP); legacy did not guard it. |
 | 2026-12-10 | Theme preference. | Saved per person as pref "theme"; localStorage keeps a copy for the first paint. | F50, Q36; legacy P('theme'). |
 | 2026-12-10 | List value "area" (activity types). | One of content, creative, website, crm, seo, ads, other; anything else 400. | The database CHECK of migration 003 allows only these; free text would need a migration. |
 | 2026-12-10 | Limits on templates. | Up to 100 milestones, days 0 to 3650. | Every input needs a maximum; no legacy template comes near. |
 | 2026-12-10 | Team & permissions for non-admins. | Shown read-only (inputs disabled, admin buttons hidden); the identity e2e test "a member does not see the Team page link" is replaced by a read-only test. | Legacy shows the page to everyone read-only (ro(), L:3084, L:4090); slice 1 had made it admin only. The server still refuses every write. |
 | 2026-12-10 | Manager toast wording. | "<name> is now a manager: sees all work, no work of their own". | Legacy says "her own"; the app must not assume anyone's pronouns. |
 | 2026-12-10 | Move up / Move down for non-admins on Team. | Drawn disabled (other admin buttons stay hidden); the order is saved as list position + 1 like legacy mmove. | The read-only page keeps one row shape; legacy order numbering copied. |
+| 2026-12-10 | Trash for goals and requests. | Listed, restorable (items: delete, goals: goals, requests: pipeline) and purged after 30 days in slice 8-4; purge clears links to purged records with a history line by no one. | Promised by the 2026-12-09 lines; SPEC:545. |
+| 2026-12-10 | Restore route check order. | Input (400) first, then permission (403), then "not in trash" (404). | The 403 never reveals whether a record exists; validation now sits in one route. |
+| 2026-12-10 | Theme with no valid saved value. | Auto; a failed prefs load keeps the theme on screen. | Legacy P('theme','auto'); one person's theme must not carry over to the next. |
