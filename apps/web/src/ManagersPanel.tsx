@@ -25,7 +25,7 @@ export function ManagersPanel({
     const isManager = managerBox.checked;
     try {
       await updateMember(userId, member.id, { mgr: isManager });
-      setToast({ message: isManager ? `${member.name} is now a manager: sees all work, no work of her own` : `${member.name} is no longer a manager` });
+      setToast({ message: isManager ? `${member.name} is now a manager: sees all work, no work of their own` : `${member.name} is no longer a manager` });
     } catch (error) {
       managerBox.checked = !isManager;
       setToast({ message: (error as Error).message });
