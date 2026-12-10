@@ -43,9 +43,14 @@ export function SettingsListPanel({
     if (name && name !== value.name) saveValue(value, { name });
   }
 
-  // Saves the colour or website of a row when the field is left and it changed.
-  function saveField(value: ListValue, field: "color" | "domain", text: string) {
-    if (text.trim() !== (value[field] ?? "")) saveValue(value, { [field]: text.trim() });
+  // Saves the colour of a row when the field is left and it differs from the colour shown before.
+  function saveColour(value: ListValue, color: string) {
+    if (color.toLowerCase() !== (value.color ?? newValueColour).toLowerCase()) saveValue(value, { color });
+  }
+
+  // Saves the website of a row when the field is left and it changed; an empty field clears it.
+  function saveDomain(value: ListValue, domain: string) {
+    if (domain.trim() !== (value.domain ?? "")) saveValue(value, { domain: domain.trim() });
   }
 
   // Adds the typed name as a new value with a code made from it, and empties the field (legacy ladd).
@@ -62,9 +67,9 @@ export function SettingsListPanel({
       <h3 className="panel-heading">
         {label} <small className="muted">{values.filter((value) => !value.hidden).length} in use</small>
       </h3>
-      <div className="settings-list">
+      <ul className="settings-list">
         {values.map((value) => (
-          <div key={value.id} className={value.hidden ? "settings-row hidden-value" : "settings-row"}>
+          <li key={value.id} className={value.hidden ? "settings-row hidden-value" : "settings-row"}>
             <input key={value.name} type="text" aria-label="Name" defaultValue={value.name} disabled={!canEdit} onBlur={(event) => saveName(value, event.target)} />
             {hasColour && (
               <input
@@ -73,7 +78,7 @@ export function SettingsListPanel({
                 aria-label="Colour"
                 defaultValue={value.color ?? newValueColour}
                 disabled={!canEdit}
-                onBlur={(event) => saveField(value, "color", event.target.value)}
+                onBlur={(event) => saveColour(value, event.target.value)}
               />
             )}
             {hasDomain && (
@@ -85,7 +90,7 @@ export function SettingsListPanel({
                 placeholder="domain.com"
                 defaultValue={value.domain ?? ""}
                 disabled={!canEdit}
-                onBlur={(event) => saveField(value, "domain", event.target.value)}
+                onBlur={(event) => saveDomain(value, event.target.value)}
               />
             )}
             <span className="settings-code">id: {value.id}</span>
@@ -94,9 +99,9 @@ export function SettingsListPanel({
                 {value.hidden ? "Use again" : "Hide"}
               </button>
             )}
-          </div>
+          </li>
         ))}
-      </div>
+      </ul>
       {canEdit && (
         <div className="add-row settings-add-row">
           <input type="text" aria-label={addLabel} placeholder={addLabel} value={newName} onChange={(event) => setNewName(event.target.value)} />

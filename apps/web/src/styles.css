@@ -643,7 +643,7 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 
 /* Settings panels and rows (legacy .lst, .lst-r, .kpi-src and .o-sh, lines 664, 674-677 and 753). */
 .settings-panel { margin-bottom: 12px; }
-.settings-list { display: grid; gap: 6px; }
+.settings-list { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .settings-row { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 6px 8px; background: var(--col); border-radius: 8px; }
 .settings-row input[type="text"] { flex: 1 1 180px; }
 .settings-row input.settings-domain { flex: 0 1 180px; }

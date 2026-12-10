@@ -80,9 +80,9 @@ export function ActivityTypesPanel({
           group.length > 0 && (
             <div key={area.code}>
               <h4 className="settings-group-heading">{area.label}</h4>
-              <div className="settings-list">
+              <ul className="settings-list">
                 {group.map((activityType) => (
-                  <div key={activityType.id} className={activityType.hidden ? "settings-row hidden-value" : "settings-row"}>
+                  <li key={activityType.id} className={activityType.hidden ? "settings-row hidden-value" : "settings-row"}>
                     <input
                       key={activityType.name}
                       type="text"
@@ -104,9 +104,9 @@ export function ActivityTypesPanel({
                         {activityType.hidden ? "Use again" : "Hide"}
                       </button>
                     )}
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </div>
           )
         );

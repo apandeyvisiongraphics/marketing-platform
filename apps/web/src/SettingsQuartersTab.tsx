@@ -42,9 +42,9 @@ export function SettingsQuartersTab({
           {goalsError}
         </p>
       )}
-      <div className="settings-list">
+      <ul className="settings-list">
         {quarters.map((quarter) => (
-          <div key={quarter.id} className={quarter.hidden || quarter.archived ? "settings-row hidden-value" : "settings-row"}>
+          <li key={quarter.id} className={quarter.hidden || quarter.archived ? "settings-row hidden-value" : "settings-row"}>
             <b className="settings-quarter">{quarter.id}</b>
             <span className="tag">{goals ? pluralize(goals.filter((goal) => goal.quarter === quarter.id).length, "goal") : "…"}</span>
             {quarter.archived ? <span className="tag line">Archived</span> : quarter.hidden && <span className="tag line">Hidden</span>}
@@ -58,9 +58,9 @@ export function SettingsQuartersTab({
                 </button>
               </>
             )}
-          </div>
+          </li>
         ))}
-      </div>
+      </ul>
       {canEdit && quarters.length > 0 && (
         <div className="add-row settings-add-row">
           <button type="button" className="btn sm" onClick={() => savePlan(planQuarterAdd(quarters))}>
