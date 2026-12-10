@@ -199,10 +199,11 @@ function writeCsv<Column extends string>(columns: readonly Column[], rows: Recor
   return `${lines.join("\r\n")}\r\n`;
 }
 
-// Writes one cell. Text starting with =, +, - or @ gets a leading ' so a spreadsheet never runs it as a formula
-// (decision 2026-12-10). A cell with a comma, quote or line break is put in quotes, its quotes doubled.
+// Writes one cell. Text starting with =, +, -, @, a tab or a carriage return gets a leading ' so a spreadsheet never
+// runs it as a formula (decision 2026-12-10); numbers such as -5 stay numbers. A cell with a comma, quote or line
+// break is put in quotes, its quotes doubled.
 function writeCsvCell(value: CsvValue): string {
   const text = value === null || value === undefined ? "" : String(value);
-  const safeText = /^[=+\-@]/.test(text) ? `'${text}` : text;
+  const safeText = typeof value === "string" && /^[=+\-@\t\r]/.test(value) ? `'${text}` : text;
   return /[",\r\n]/.test(safeText) ? `"${safeText.replace(/"/g, '""')}"` : safeText;
 }
