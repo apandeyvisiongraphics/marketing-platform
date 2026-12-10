@@ -58,7 +58,7 @@ export async function convertRequest(
     await markRequestConverted(transaction, request, body, itemId, actor.memberId);
     await writeRequestHistory(transaction, id, actor.memberId, "converted", "convertedTo", null, itemId);
     const ownerText = `assigned you (from a pipeline request): ${request.title}`;
-    await notify(transaction, owner === null ? [] : [owner], actor.memberId, "assigned", itemId, ownerText);
+    await notify(transaction, owner === null ? [] : [owner], actor.memberId, "assigned", "items", itemId, ownerText);
     const item = (await findItemDetail(transaction, itemId)) as ItemDetail;
     return { item, request: (await findRequest(transaction, id)) as Request };
   });

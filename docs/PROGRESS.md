@@ -54,3 +54,11 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 | 6-3 Goal drawer | F16 | feat/goal-drawer | #34 | MERGED | Auto-merged on 2026-12-09: CI green, no sensitive files. Strategy, Linked KPIs, Discussion not built (DECISIONS). |
 | 6-4 Goal pickers | F2, F9, F13, F29, F30, F24 goal fields | feat/goal-pickers | #35 | MERGED | Auto-merged on 2026-12-09: CI green (full suite on a clean database), no sensitive files. |
 | 6-x Link KPIs picker | F16 | | | BLOCKED | Kpi columns come in slice 9 (Q39). |
+
+## Slice 7: discussion and inbox
+
+| Part | Features | Branch | PR | Status | Notes |
+|---|---|---|---|---|---|
+| 7-1 Discussion | F17 | feat/discussion | | IN PROGRESS | |
+| 7-2 Inbox | F18, F58 inbox badge | feat/inbox | | TODO | |
+| 7-3 Key updates | F23 | feat/team-updates | | TODO | Has migration 018: waits for the person. |

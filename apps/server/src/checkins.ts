@@ -207,5 +207,5 @@ async function addCheckinComment(db: Db, entry: PreparedEntry, memberId: number,
      VALUES ('items', $1, $2, $3, $4, 'checkin', $5, now())`,
     [item.id, memberId, note + blockerLine, mentioned, h],
   );
-  if (notifyMentioned) await notify(db, mentioned, memberId, "mention", item.id, note || blocker);
+  if (notifyMentioned) await notify(db, mentioned, memberId, "mention", "items", item.id, note || blocker);
 }

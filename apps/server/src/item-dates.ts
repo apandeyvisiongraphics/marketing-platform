@@ -61,7 +61,7 @@ export async function changeItemDate(
       await applyDateChange(transaction, before, date, { field, ...event, by: actor.memberId }, null);
       await writeHistory(transaction, id, actor.memberId, "date_changed", field, null, event);
       const text = `moved the ${date.words} of ${before.title} to ${change.to}: ${change.reason}`;
-      await notify(transaction, before.owner === null ? [] : [before.owner], actor.memberId, "assigned", id, text);
+      await notify(transaction, before.owner === null ? [] : [before.owner], actor.memberId, "assigned", "items", id, text);
       return { applied: true, item: (await findItemDetail(transaction, id)) as ItemDetail };
     }
     await storeDateRequest(transaction, id, date, { field, ...event, by: actor.memberId });
@@ -88,7 +88,7 @@ export async function approveDateRequest(db: DbWithTransactions, id: number, act
     const event = { from, to: request.to, reason: request.reason, label: date.label };
     await writeHistory(transaction, id, actor.memberId, "date_request_approved", request.field, null, event);
     const text = `approved your new ${date.words} ${request.to} for ${before.title}`;
-    await notify(transaction, [request.by], actor.memberId, "review", id, text);
+    await notify(transaction, [request.by], actor.memberId, "review", "items", id, text);
     return (await findItemDetail(transaction, id)) as ItemDetail;
   });
 }
@@ -110,7 +110,7 @@ export async function declineDateRequest(
     const event = { from: request.from, to: request.to, reason: request.reason, note: note || null };
     await writeHistory(transaction, id, actor.memberId, "date_request_declined", request.field, null, event);
     const text = `declined moving ${before.title} to ${request.to}${note ? `: ${note}` : ""}`;
-    await notify(transaction, [request.by], actor.memberId, "review", id, text);
+    await notify(transaction, [request.by], actor.memberId, "review", "items", id, text);
     return (await findItemDetail(transaction, id)) as ItemDetail;
   });
 }

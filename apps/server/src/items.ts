@@ -251,7 +251,7 @@ export async function createItem(
   return runInTransaction(db, async (transaction) => {
     const id = await addItem(transaction, body, { source: "manual", requestId: null, desc: "" }, actor.memberId);
     if (typeof id !== "number") return id;
-    if (owner !== null) await notify(transaction, [owner], actor.memberId, "assigned", id, `assigned you: ${body.title}`);
+    if (owner !== null) await notify(transaction, [owner], actor.memberId, "assigned", "items", id, `assigned you: ${body.title}`);
     return (await findItemDetail(transaction, id)) as ItemDetail;
   });
 }
@@ -787,19 +787,19 @@ async function notifyAboutChanges(
 ) {
   const title = wanted.title ?? before.title;
   if (changed.includes("owner") && wanted.owner != null) {
-    await notify(db, [wanted.owner], from, "assigned", before.id, `assigned you: ${title}`);
+    await notify(db, [wanted.owner], from, "assigned", "items", before.id, `assigned you: ${title}`);
   }
   if (changed.includes("helpers")) {
     const added = listAddedHelpers(before, wanted.helpers ?? []);
-    await notify(db, added, from, "assigned", before.id, `added you as a helper on: ${title}`);
+    await notify(db, added, from, "assigned", "items", before.id, `added you as a helper on: ${title}`);
   }
   if (changed.includes("desc")) {
     const alreadyMentioned = findMentionedMemberIds(before.desc);
     const added = findMentionedMemberIds(wanted.desc ?? "").filter((memberId) => !alreadyMentioned.includes(memberId));
-    await notify(db, added, from, "mention", before.id, wanted.desc ?? "");
+    await notify(db, added, from, "mention", "items", before.id, wanted.desc ?? "");
   }
   if (changed.includes("blockWho") && wanted.blockWho != null) {
-    await notify(db, [wanted.blockWho], from, "mention", before.id, `needs you to clear a blocker on: ${title}`);
+    await notify(db, [wanted.blockWho], from, "mention", "items", before.id, `needs you to clear a blocker on: ${title}`);
   }
 }
 
@@ -812,7 +812,7 @@ export async function markItemChanged(db: Db, itemId: number, memberId: number) 
 // or a request to move a date (F19), with the given text.
 export async function notifyReviewers(db: Db, itemId: number, text: string, from: number) {
   const reviewers = await db.query("SELECT id FROM team_members WHERE role IN ('admin', 'ops') AND active");
-  await notify(db, reviewers.rows.map((row) => Number(row.id)), from, "review", itemId, text);
+  await notify(db, reviewers.rows.map((row) => Number(row.id)), from, "review", "items", itemId, text);
 }
 
 // Finds the member ids mentioned in text, written `@{memberId}` (F52).
@@ -820,22 +820,23 @@ export function findMentionedMemberIds(text: string): number[] {
   return [...text.matchAll(/@\{(\d{1,9})\}/g)].map((match) => Number(match[1]));
 }
 
-// Writes one notification about an item to each listed member, leaving out the sender and anyone who is
-// not an active team member, as the artifact's `notify` does. The text is cut to 600 characters like the artifact's.
-// A server job sends with no sender (null).
+// Writes one notification about an item, goal or request to each listed member, leaving out the sender and anyone
+// who is not an active team member, as the artifact's `notify` does. The text is cut to 600 characters like the
+// artifact's. A server job sends with no sender (null).
 export async function notify(
   db: Db,
   to: number[],
   from: number | null,
-  kind: "assigned" | "mention" | "review" | "comment",
-  itemId: number,
+  kind: "assigned" | "mention" | "review" | "comment" | "request",
+  refType: "items" | "goals" | "requests",
+  refId: number,
   text: string,
 ) {
   await db.query(
     `INSERT INTO notifications (to_member, from_member, kind, ref_type, ref_id, text, at)
-     SELECT id, $2::int, $3, 'items', $4, $5, now() FROM team_members
+     SELECT id, $2::int, $3, $4, $5, $6, now() FROM team_members
      WHERE id = ANY($1::int[]) AND id IS DISTINCT FROM $2::int AND active`,
-    [to, from, kind, itemId, text.slice(0, 600)],
+    [to, from, kind, refType, refId, text.slice(0, 600)],
   );
 }
 

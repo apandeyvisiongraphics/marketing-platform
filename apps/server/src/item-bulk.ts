@@ -80,5 +80,5 @@ async function notifyNewOwner(db: Db, plans: PlannedChange[], owner: number | nu
   const assigned = plans.filter((plan) => plan.changed.includes("owner"));
   if (owner == null || assigned.length === 0) return;
   const count = assigned.length === 1 ? "1 item" : `${assigned.length} items`;
-  await notify(db, [owner], from, "assigned", assigned[0].before.id, `assigned you ${count} (bulk edit)`);
+  await notify(db, [owner], from, "assigned", "items", assigned[0].before.id, `assigned you ${count} (bulk edit)`);
 }

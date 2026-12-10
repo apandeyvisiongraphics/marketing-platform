@@ -4,6 +4,7 @@ import { addRequestLink, deleteRequest, fetchRequest, updateAttachment, updateRe
 import { ConvertRequestModal } from "./ConvertRequestModal";
 import { formatMoment } from "./dates";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
+import { DiscussionSection } from "./DiscussionSection";
 import { FilesSection } from "./FilesSection";
 import { goalOptions, readGoalId } from "./goalOptions";
 import { kindLabels, priorityLabels } from "./itemLabels";
@@ -291,6 +292,7 @@ export function RequestDrawer({
       )}
       {request && deleteConfirmOpen && (
         <DeleteConfirmModal
+          heading="Delete this?"
           text="It goes to the trash for 30 days. You can restore it from Settings → Data & backups."
           onDelete={() => moveToTrash(request)}
           onCancel={() => setDeleteConfirmOpen(false)}
@@ -299,7 +301,7 @@ export function RequestDrawer({
     </>
   );
 
-  // Draws the loaded request: header, Stage buttons, fields, texts, creative brief and history.
+  // Draws the loaded request: header, Stage buttons, fields, texts, creative brief, files and links, discussion and history.
   function renderRequest(request: RequestDetail) {
     const typeName = settings.requestTypes.find((value) => value.id === request.reqType)?.name ?? "Request";
     const completedDay = findCompletedDay(request) ?? "";
@@ -519,6 +521,14 @@ export function RequestDrawer({
             onAddLink={(link) => saveChild(() => addRequestLink(userId, requestId, link))}
             onUpload={uploadRequestFileWithMessage}
             onRemove={removeAttachment}
+            showToast={showToast}
+          />
+          <DiscussionSection
+            userId={userId}
+            me={me}
+            members={members}
+            recordRef={{ type: "requests", id: requestId }}
+            onCommentsChanged={reloadRequest}
             showToast={showToast}
           />
           <details className="history">

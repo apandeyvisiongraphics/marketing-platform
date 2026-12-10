@@ -6,6 +6,8 @@ import {
   AttachmentUpdateSchema,
   CheckinCreateSchema,
   CheckinListQuerySchema,
+  CommentCreateSchema,
+  CommentListQuerySchema,
   DateChangeSchema,
   DateRequestApproveSchema,
   DateRequestDeclineSchema,
@@ -45,6 +47,7 @@ import {
 import type { DbWithTransactions } from "./db";
 import { requireAdmin, requirePermission, requireSignedIn, requireUser } from "./auth";
 import { copyYesterdayCheckins, listCheckins, saveCheckins } from "./checkins";
+import { addComment, deleteComment, listComments } from "./comments";
 import type { FileStorage } from "./file-storage";
 import { createGoal, deleteGoal, findGoalIdByLegacyId, goalRefusals, listGoals, updateGoal } from "./goals";
 import {
@@ -842,6 +845,39 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         return reply.code(400).send({ error: "The goal id must be a whole number." });
       }
       return sendItemResult(reply, await deleteGoal(options.db, id, toActor(request.me!)), 200);
+    },
+  );
+
+  // Lists the comments of an item, goal or request, newest first, every kind (F17), for any linked member.
+  // `?type=&id=` are both required; a deleted or unknown record answers its "not found".
+  app.get("/api/comments", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const query = CommentListQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
+    }
+    return sendItemResult(reply, await listComments(options.db, query.data), 200);
+  });
+
+  // Adds a comment to an item, goal or request (F17) for any linked member, with its mention and comment notifications
+  // in the same transaction. A deleted or unknown record answers its "not found".
+  app.post("/api/comments", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const body = CommentCreateSchema.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+    }
+    return sendItemResult(reply, await addComment(options.db, body.data, toActor(request.me!)), 201);
+  });
+
+  // Deletes a comment for good (F17). Only its author or an admin may (Q24); the server checks it in the transaction.
+  app.delete<{ Params: { id: string } }>(
+    "/api/comments/:id",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The comment id must be a whole number." });
+      }
+      return sendItemResult(reply, await deleteComment(options.db, id, toActor(request.me!)), 200);
     },
   );
 

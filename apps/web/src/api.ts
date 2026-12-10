@@ -5,6 +5,8 @@ import type {
   Checkin,
   CheckinCreate,
   CheckinResult,
+  Comment,
+  CommentCreate,
   DateChange,
   DateChangeResult,
   Goal,
@@ -368,6 +370,28 @@ export async function copyYesterdayCheckins(userId: number): Promise<SameAsYeste
 export async function fetchHistorySince(userId: number, since: Date, type?: HistoryQuery["type"]): Promise<HistoryFeedEntry[]> {
   const typeQuery = type ? `&type=${type}` : "";
   const response = await fetch(`/api/history?since=${encodeURIComponent(since.toISOString())}${typeQuery}`, { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Gets every comment on one item, goal or request, newest first (F17), for the drawer's Discussion section.
+export async function fetchComments(userId: number, ref: CommentCreate["ref"]): Promise<Comment[]> {
+  const response = await fetch(`/api/comments?type=${ref.type}&id=${ref.id}`, { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Posts a comment on an item, goal or request (F17) and returns it. The server notifies the people it names.
+export async function createComment(userId: number, comment: CommentCreate): Promise<Comment> {
+  const response = await fetch("/api/comments", {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(comment),
+  });
+  return readResponse(response);
+}
+
+// Deletes a comment for good (F17). The server allows only its author or an admin.
+export async function deleteComment(userId: number, commentId: number): Promise<OkResult> {
+  const response = await fetch(`/api/comments/${commentId}`, { method: "DELETE", headers: devUserHeaders(userId) });
   return readResponse(response);
 }
 
