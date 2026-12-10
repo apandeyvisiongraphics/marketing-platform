@@ -70,6 +70,7 @@ import { requireAdmin, requirePermission, requireSignedIn, requireUser } from ".
 import { copyYesterdayCheckins, listCheckins, saveCheckins } from "./checkins";
 import { addComment, deleteComment, listComments } from "./comments";
 import { buildCsvExport } from "./csv-export";
+import { buildHomeDashboard } from "./dashboard";
 import { buildDataExport } from "./data-export";
 import { trashAllDemoRecords } from "./demo-trash";
 import type { FileStorage } from "./file-storage";
@@ -106,6 +107,7 @@ import { listNotifications, markAllNotificationsRead, markNotificationRead } fro
 import { readOutput } from "./output";
 import { readPrefs, savePrefs } from "./prefs";
 import { convertRequest } from "./request-convert";
+import { readRequestHistoryFeed } from "./request-history";
 import {
   createRequest,
   deleteRequest,
@@ -949,15 +951,22 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     return copyYesterdayCheckins(options.db, toActor(request.me!));
   });
 
-  // Lists the history of items, or of goals with `type=goals`, written since a moment, newest first, optionally by one
-  // member. The review queue's "Reviewed in the last 14 days" reads the items' approved and sent_back lines; the goal
-  // drawer shows its goal's lines.
+  // Sends the Home dashboard (F22) to any linked member: the header stats, the items that need attention, the
+  // milestones in the next 14 days and the team workload, computed on the server as of India today (Q31).
+  app.get("/api/dashboard/home", { preHandler: requireUser(options.db, options.devAuth) }, async () =>
+    buildHomeDashboard(options.db),
+  );
+
+  // Lists the history of items, or of goals with `type=goals` or requests with `type=requests`, written since a moment,
+  // newest first, optionally by one member. The review queue's "Reviewed in the last 14 days" reads the items' approved
+  // and sent_back lines; the goal drawer shows its goal's lines; Home "Recent activity" reads all three.
   app.get("/api/history", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
     const query = HistoryQuerySchema.safeParse(request.query);
     if (!query.success) {
       return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
     }
     if (query.data.type === "goals") return readGoalHistoryFeed(options.db, query.data);
+    if (query.data.type === "requests") return readRequestHistoryFeed(options.db, query.data);
     return readItemHistoryFeed(options.db, query.data);
   });
 

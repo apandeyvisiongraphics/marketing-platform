@@ -936,11 +936,11 @@ export const DateRequestDeclineSchema = z.strictObject({
 });
 
 // The query of GET /api/history (spec section 5): the history written since a moment, newest first,
-// optionally of one record type and by one member. `type` is "items" or "goals" (the goal drawer, F16);
-// without it the answer is the items' history.
+// optionally of one record type and by one member. `type` is "items", "goals" (the goal drawer, F16) or "requests"
+// (Home "Recent activity", F22); without it the answer is the items' history.
 export const HistoryQuerySchema = z.object({
   since: TimestampSchema,
-  type: z.enum(["items", "goals"]).optional(),
+  type: z.enum(["items", "goals", "requests"]).optional(),
   memberId: z.coerce.number().int().positive().optional(),
 });
 export type HistoryQuery = z.infer<typeof HistoryQuerySchema>;
@@ -1266,6 +1266,27 @@ export type UpdatePin = z.infer<typeof UpdatePinSchema>;
 // One line of GET /api/history: a history line with the record it belongs to.
 const HistoryFeedEntrySchema = HistoryEntrySchema.extend({ ref: RecordRefSchema });
 export type HistoryFeedEntry = z.infer<typeof HistoryFeedEntrySchema>;
+
+// The answer of GET /api/dashboard/home (F22, spec section 5, slice 9 brief decision 10), as of India today.
+// stats are the Home header counts; routinesDonePct is null when there is no open routine. needsAttention lists item
+// ids in the artifact's order; milestonesNext14Days pairs a project with one of its milestones, soonest first;
+// workload has one row per active member who is not a manager, in team order.
+export const HomeDashboardSchema = z.object({
+  stats: z.object({
+    activeProjects: z.number().int(),
+    openTasks: z.number().int(),
+    dueIn7Days: z.number().int(),
+    overdue: z.number().int(),
+    routinesDonePct: z.number().int().nullable(),
+    newRequests: z.number().int(),
+    needsReview: z.number().int(),
+    checkedInToday: z.number().int(),
+  }),
+  needsAttention: z.array(z.number().int()),
+  milestonesNext14Days: z.array(z.object({ itemId: z.number().int(), milestoneId: z.number().int() })),
+  workload: z.array(z.object({ member: z.number().int(), open: z.number().int(), overdue: z.number().int() })),
+});
+export type HomeDashboard = z.infer<typeof HomeDashboardSchema>;
 
 // The path of GET /api/legacy/:type/:legacyId, which finds a record by its old artifact id (F49, Q45).
 export const LegacyLookupParamsSchema = z.object({

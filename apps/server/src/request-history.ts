@@ -1,6 +1,14 @@
-import type { HistoryEntry } from "@platform/shared";
+import type { HistoryEntry, HistoryFeedEntry, HistoryQuery } from "@platform/shared";
 import type { Db } from "./db";
-import { describeAttachmentAction, describeGoal, readNames, toHistoryEntry, valueLabels, type Names } from "./item-history";
+import {
+  describeAttachmentAction,
+  describeGoal,
+  readHistoryFeedRows,
+  readNames,
+  toHistoryEntry,
+  valueLabels,
+  type Names,
+} from "./item-history";
 
 // The label of each request field in history text, as the artifact's request drawer names it (legacy FLBL).
 const fieldLabels: Record<string, string> = {
@@ -46,6 +54,17 @@ export async function readRequestHistory(db: Db, requestId: number): Promise<His
   );
   const names = await readNames(db);
   return result.rows.map((row) => toHistoryEntry(row, describeRequestHistoryRow(row, names)));
+}
+
+// Reads the history of requests that are not deleted written since a moment, newest first, optionally only the lines
+// one member wrote (GET /api/history?type=requests). Home "Recent activity" shows them with the items' and goals' (F22).
+export async function readRequestHistoryFeed(db: Db, query: HistoryQuery): Promise<HistoryFeedEntry[]> {
+  const rows = await readHistoryFeedRows(db, "requests", query);
+  const names = await readNames(db);
+  return rows.map((row) => ({
+    ...toHistoryEntry(row, describeRequestHistoryRow(row, names)),
+    ref: { type: "requests" as const, id: Number(row.record_id) },
+  }));
 }
 
 // Makes the display text of one request history line, for example "Stage: New → Reviewing".
