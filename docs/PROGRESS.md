@@ -53,7 +53,7 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 | 6-2 Goals board | F15 | feat/goals-board | #33 | MERGED | Auto-merged on 2026-12-09: CI green, no sensitive files. |
 | 6-3 Goal drawer | F16 | feat/goal-drawer | #34 | MERGED | Auto-merged on 2026-12-09: CI green, no sensitive files. Strategy, Linked KPIs, Discussion not built (DECISIONS). |
 | 6-4 Goal pickers | F2, F9, F13, F29, F30, F24 goal fields | feat/goal-pickers | #35 | MERGED | Auto-merged on 2026-12-09: CI green (full suite on a clean database), no sensitive files. |
-| 6-x Link KPIs picker | F16 | | | BLOCKED | Kpi columns come in slice 9 (Q39). |
+| 6-x Link KPIs picker | F16 | feat/kpis | #52 | MERGED | Built in slice 9 (9-1). |
 
 ## Slice 7: discussion and inbox
 
@@ -70,7 +70,7 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 | 8-1 Team admin | F21 | feat/team-admin | #42 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. |
 | 8-2 Settings lists, quarters, templates | F44 | feat/settings-lists | #43 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. |
 | 8-3 Check-in, reminders, job times | F44 | feat/settings-checkin-jobs | #46 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. |
-| 8-4 Data & backups | F46 | feat/data-backups | #47 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. kpis.csv BLOCKED until slice 9 (Q39). |
+| 8-4 Data & backups | F46 | feat/data-backups | #47 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. kpis.csv added in slice 9 (#52). |
 
 Slice 8 end check on main (2026-12-10): full `scripts/e2e-fresh.sh` on an empty database, 440 passed, 1 skipped (the non-work-day check-in test skips on a work day).
 | 8-5 View preferences | F50 | feat/view-prefs | #44 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. Collapsed menu, last page and reminder pop-up flag not built (no control yet / not named for F50 / Wave 2). |
@@ -83,4 +83,6 @@ Slice 8 end check on main (2026-12-10): full `scripts/e2e-fresh.sh` on an empty 
 | 9-1 KPIs | F34 | feat/kpis | #52 | MERGED | Merged by the person (migration 019). e2e 137 passed locally; CI green. |
 | 9-2 Output dashboard | F31 | feat/output | #51 | MERGED | e2e 98 passed locally; CI green. |
 | 9-3 Home dashboard | F22 | feat/home-dashboard | #50 | MERGED | e2e 59 passed locally; CI green. |
-| 9-4 Reports | F36 | feat/reports | #53 | IN PROGRESS | e2e 84 passed locally; auto-merge queued, waiting for CI. |
+| 9-4 Reports | F36 | feat/reports | #53 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. e2e 84 passed locally. |
+
+Slice 9 end check on main (2026-12-10): full `scripts/e2e-fresh.sh` on an empty database, 524 passed, 1 skipped (the non-work-day check-in test skips on a work day).
