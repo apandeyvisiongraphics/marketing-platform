@@ -175,6 +175,7 @@ export function KpisPage({ me, prefs, setPref }: { me: Me; prefs: Prefs["prefs"]
                 value={lookup.get(findValueKey(kpi.id, shownMonth)) ?? null}
                 previousValue={lookup.get(findValueKey(kpi.id, previousMonth)) ?? null}
                 previousMonth={previousMonth}
+                onOpen={isAdmin ? () => setDialog({ kind: "form", kpi }) : null}
               />
             ))}
           </div>

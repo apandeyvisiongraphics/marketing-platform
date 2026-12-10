@@ -78,7 +78,7 @@ export function GoalKpiSection({
   return (
     <section className="drawer-section">
       <h3>
-        Linked KPIs <span className="muted">{goal.kpiIds.length}</span>
+        Linked KPIs <span className="muted">{linkedKpis.length}</span>
       </h3>
       {loadError && (
         <p className="banner" role="alert">

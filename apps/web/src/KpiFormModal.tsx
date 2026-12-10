@@ -32,6 +32,12 @@ const automaticLabels: [NonNullable<Kpi["auto"]> | "", string][] = [
   ["requests", "New requests"],
 ];
 
+// Trims a typed text, null when nothing is left.
+function readTrimmedText(value: string): string | null {
+  const trimmed = value.trim();
+  return trimmed === "" ? null : trimmed;
+}
+
 // Reads the form's fields as the KPI to save, the name trimmed. The brand and person count only for their level; an
 // empty target or source is null.
 function readKpiFields(form: FormData): KpiCreate {
@@ -44,7 +50,7 @@ function readKpiFields(form: FormData): KpiCreate {
     unit: String(form.get("unit")) as Kpi["unit"],
     target: target === "" ? null : Number(target),
     dir: String(form.get("dir")) as Kpi["dir"],
-    source: readCode(String(form.get("source") ?? "")),
+    source: readTrimmedText(String(form.get("source") ?? "")),
     headline: form.get("headline") === "on",
     level,
     brand: level === "brand" ? readCode(String(form.get("brand") ?? "")) : null,

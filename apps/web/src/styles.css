@@ -683,6 +683,10 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .kpi-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
 .kpi-tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 6px; box-shadow: var(--shadow); }
 .kpi-tile-name { font-size: 12.5px; color: var(--ink-2); font-weight: 600; }
+.kpi-tile:has(.kpi-tile-open) { position: relative; cursor: pointer; }
+.kpi-tile:has(.kpi-tile-open):hover { border-color: var(--ink-3); }
+.kpi-tile-open { border: 0; background: none; padding: 0; text-align: left; font-family: inherit; cursor: pointer; }
+.kpi-tile-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
 .kpi-tile-value { font: 700 24px/1.1 var(--font-body); font-variant-numeric: tabular-nums; }
 .kpi-tile-value.none { color: var(--ink-3); }
 .kpi-tile-foot { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }

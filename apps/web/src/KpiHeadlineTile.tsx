@@ -19,14 +19,33 @@ function describeChange(kpi: Kpi, change: number | null, previousMonth: string):
 
 // One legacy headline tile (legacy .kt, line 3005): the KPI name, the month's value coloured by its status
 // (brief decision 3), the progress bar, "Target ≥ x" or "Target ≤ x", and the change since the previous month,
-// green when it went the better way.
-export function KpiHeadlineTile({ kpi, value, previousValue, previousMonth }: { kpi: Kpi; value: number | null; previousValue: number | null; previousMonth: string }) {
+// green when it went the better way. For the admin the name is a button covering the tile that opens "Edit KPI"
+// (legacy kopen); onOpen is null for everyone else.
+export function KpiHeadlineTile({
+  kpi,
+  value,
+  previousValue,
+  previousMonth,
+  onOpen,
+}: {
+  kpi: Kpi;
+  value: number | null;
+  previousValue: number | null;
+  previousMonth: string;
+  onOpen: (() => void) | null;
+}) {
   const status = findKpiStatus(kpi.target, kpi.dir, value);
   const change = value !== null && previousValue !== null ? value - previousValue : null;
   const changeClass = change === null ? "" : change > 0 === (kpi.dir !== "down") ? "up" : "down";
   return (
     <div className="kpi-tile">
-      <span className="kpi-tile-name">{kpi.name}</span>
+      {onOpen ? (
+        <button type="button" className="kpi-tile-name kpi-tile-open" onClick={onOpen}>
+          {kpi.name}
+        </button>
+      ) : (
+        <span className="kpi-tile-name">{kpi.name}</span>
+      )}
       <span className={`kpi-tile-value ${status}`}>{formatKpiNumber(value, kpi.unit)}</span>
       <div className={`kpi-bar ${status}`}>
         <i style={{ width: `${findBarPercent(kpi, value).toFixed(1)}%` }} />
