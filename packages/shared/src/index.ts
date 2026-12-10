@@ -1129,8 +1129,11 @@ export const GoalUpdateSchema = z
   .refine((body) => Object.keys(body).length > 0, "Send at least one field to change.");
 export type GoalUpdate = z.infer<typeof GoalUpdateSchema>;
 
-// A month, written "YYYY-MM" (India months), such as a KPI value's month.
-export const MonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Write the month as YYYY-MM, for example 2026-12.");
+// A month, written "YYYY-MM" (India months), such as a KPI value's month. The year is 1900 to 9999, so every month
+// is a date PostgreSQL and the automatic KPIs can work with.
+export const MonthSchema = z
+  .string()
+  .regex(/^(19\d{2}|[2-9]\d{3})-(0[1-9]|1[0-2])$/, "Write the month as YYYY-MM (year 1900 to 9999), for example 2026-12.");
 export type Month = z.infer<typeof MonthSchema>;
 
 // A KPI's unit (F34): Count, Dollars, Percent, Score (1 decimal), Multiple (x), Days.
@@ -1173,6 +1176,14 @@ const KpiGroupSchema = z.enum(
   { error: "Pick a group from the list." },
 );
 
+// Where a KPI's number comes from: trimmed, at most 200 characters; empty text is saved as null (not set).
+const KpiSourceSchema = z
+  .string()
+  .trim()
+  .max(200, describeTooLong(200))
+  .transform((source) => (source === "" ? null : source))
+  .nullable();
+
 // A KPI target or value: a number of at most a trillion either way (slice 9 brief, decision 6).
 const KpiNumberSchema = z
   .number({ error: "Send a number." })
@@ -1188,7 +1199,7 @@ export const KpiCreateSchema = z.strictObject({
   unit: KpiUnitSchema,
   target: KpiNumberSchema.nullable(),
   dir: MetricDirectionSchema,
-  source: ShortTextSchema.nullable(),
+  source: KpiSourceSchema,
   headline: z.boolean(),
   level: KpiLevelSchema,
   brand: CodeSchema.nullable(),
@@ -1206,7 +1217,7 @@ export const KpiUpdateSchema = z
     unit: KpiUnitSchema.optional(),
     target: KpiNumberSchema.nullable().optional(),
     dir: MetricDirectionSchema.optional(),
-    source: ShortTextSchema.nullable().optional(),
+    source: KpiSourceSchema.optional(),
     headline: z.boolean().optional(),
     level: KpiLevelSchema.optional(),
     brand: CodeSchema.nullable().optional(),
@@ -1234,7 +1245,6 @@ export type KpiValue = z.infer<typeof KpiValueSchema>;
 
 // The body of PUT /api/kpi-values/:kpiId/:month (F34, `numbers`): the month's new value, or null to clear it.
 export const KpiValueUpdateSchema = z.strictObject({ v: KpiNumberSchema.nullable() });
-export type KpiValueUpdate = z.infer<typeof KpiValueUpdateSchema>;
 
 // The longest range GET /api/kpi-values answers, in months, both ends included.
 const maximumKpiValueMonths = 36;
@@ -1248,7 +1258,6 @@ export const KpiValueListQuerySchema = z
     error: `from and to must be at most ${maximumKpiValueMonths} months, both included.`,
     when: hasNoIssues,
   });
-export type KpiValueListQuery = z.infer<typeof KpiValueListQuerySchema>;
 
 // Tells whether a value has passed its earlier checks, so a later check runs only on valid input.
 function hasNoIssues(payload: { issues: unknown[] }): boolean {

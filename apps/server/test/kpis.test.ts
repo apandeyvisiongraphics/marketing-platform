@@ -234,6 +234,18 @@ describe("POST /api/kpis", () => {
     expect(created).toMatchObject({ level: "brand", brand: "kpibrand", target: null, dir: "down" });
   });
 
+  // The source is trimmed and empty text is saved as null (not set), on create and on change.
+  it("saves an empty source as null", async () => {
+    const created = await createKpiAsAdmin({ ...kpiBody, source: "   " });
+    expect(created.source).toBeNull();
+    const named = await requestAs(team.admin.user, "PATCH", `/api/kpis/${created.id}`, { source: "  GA4  " });
+    expect(named.json().source).toBe("GA4");
+    const cleared = await requestAs(team.admin.user, "PATCH", `/api/kpis/${created.id}`, { source: "" });
+    expect(cleared.json().source).toBeNull();
+    const stored = await client.query("SELECT source FROM kpis WHERE id = $1", [created.id]);
+    expect(stored.rows[0].source).toBeNull();
+  });
+
   // Operations and members are refused with the artifact's text; signed out answers 401 and unlinked 403. Nothing is saved.
   it("refuses everyone but an admin", async () => {
     for (const userId of [team.ops.user, team.member.user]) {
@@ -259,7 +271,7 @@ describe("POST /api/kpis", () => {
       [{ ...kpiBody, level: "employee", member: 2147483647 }, "member: No active team member has this id."],
       [{ ...kpiBody, group: "Other" }, "group: Pick a group from the list."],
       [{ ...kpiBody, target: 1e13 }, "target: Keep the number within a trillion either way."],
-      [{ ...kpiBody, source: "" }, "source: Send null instead of an empty value."],
+      [{ ...kpiBody, source: "x".repeat(201) }, "source: Keep it under 200 characters."],
     ];
     for (const [body, error] of cases) {
       const refused = await requestAs(team.admin.user, "POST", "/api/kpis", body);
@@ -415,8 +427,9 @@ describe("PUT /api/kpi-values/:kpiId/:month", () => {
     const created = await createKpiAsAdmin();
     const cases: [string, object, string][] = [
       ["99999999999/2001-03", { v: 1 }, "The KPI id must be a whole number."],
-      [`${created.id}/2001-13`, { v: 1 }, "Write the month as YYYY-MM, for example 2026-12."],
-      [`${created.id}/2001-3`, { v: 1 }, "Write the month as YYYY-MM, for example 2026-12."],
+      [`${created.id}/2001-13`, { v: 1 }, "Write the month as YYYY-MM (year 1900 to 9999), for example 2026-12."],
+      [`${created.id}/2001-3`, { v: 1 }, "Write the month as YYYY-MM (year 1900 to 9999), for example 2026-12."],
+      [`${created.id}/0000-01`, { v: 1 }, "Write the month as YYYY-MM (year 1900 to 9999), for example 2026-12."],
       [`${created.id}/2001-03`, { v: 1e13 }, "v: Keep the number within a trillion either way."],
       [`${created.id}/2001-03`, { v: "12" }, "v: Send a number."],
       [`${created.id}/2001-03`, {}, "v: Send a number."],
@@ -444,13 +457,18 @@ describe("PUT /api/kpi-values/:kpiId/:month", () => {
 });
 
 describe("GET /api/kpi-values", () => {
-  // from and to are both required months, from on or before to, at most 36 months; signed out answers 401.
+  // from and to are both required months of the years 1900 to 9999, from on or before to, at most 36 months; signed
+  // out answers 401. A year-0 range with a check-in KPI is a 400, never a database error.
   it("refuses bad ranges", async () => {
+    await addKpi({ name: "Check-ins", auto: "checkin" });
+    const monthError = "Write the month as YYYY-MM (year 1900 to 9999), for example 2026-12.";
     const cases: [string, string][] = [
+      ["from=0000-01&to=0000-02", `from: ${monthError}; to: ${monthError}`],
+      ["from=1899-12&to=1900-01", `from: ${monthError}`],
       ["from=2001-03", "to: Invalid input: expected string, received undefined"],
       ["from=2001-05&to=2001-03", "from must be on or before to."],
       ["from=2001-01&to=2004-01", "from and to must be at most 36 months, both included."],
-      ["from=2001-1&to=2001-03", "from: Write the month as YYYY-MM, for example 2026-12."],
+      ["from=2001-1&to=2001-03", `from: ${monthError}`],
     ];
     for (const [query, error] of cases) {
       const refused = await requestAs(team.member.user, "GET", `/api/kpi-values?${query}`);
