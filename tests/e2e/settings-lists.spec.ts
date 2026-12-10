@@ -26,7 +26,8 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
  * settings." (Operations may change activity types); quarters need the `goals` permission.
  *
  * Assumption for the screen: each list row, quarter row and template panel is found by its role (list items in the
- * list panels and quarters panel, a section per template), never by a CSS class.
+ * list panels and quarters panel, a section per template), never by a CSS class. A colour is saved on change or on
+ * leaving the field, so the colour test does both.
  *
  * Test data: each test makes its own list values, quarters and templates with unique names, so it passes alone on an
  * empty database. Seeded values are only read, never changed.
@@ -301,7 +302,11 @@ test.describe("Lists tab (F44)", () => {
     await openSettingsAs(page, asha.userName);
     const colourField = listRow(panel(page, labels.brandsHeading), code).getByLabel(labels.colourField, { exact: true });
 
-    const status = await waitForSave(page, "PUT", `/api/settings/lists/brands/${code}`, () => colourField.fill("#123abc"));
+    const status = await waitForSave(page, "PUT", `/api/settings/lists/brands/${code}`, async () => {
+      await colourField.focus();
+      await colourField.fill("#123abc");
+      await colourField.blur();
+    });
 
     expect(status).toBe(200);
     const stored = (await readSettings(request)).brands.find((brand) => brand.id === code);
