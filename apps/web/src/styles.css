@@ -228,6 +228,20 @@ select, input[type="email"], input[type="url"], input[type="text"], input[type="
 .history ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 12px; color: var(--ink-3); }
 .history b { color: var(--ink-2); font-weight: 600; }
 
+/* Discussion: the comment box on top, then the comments as grey bubbles; an AI draft is green (lines 527-535, 567). */
+.comment-composer { display: grid; gap: 6px; }
+.comment-actions { display: flex; align-items: center; gap: 8px; }
+.comment-actions .hint { flex: 1; font-size: 12px; }
+.comment-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.comment { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 8px; }
+.comment > .avatar, .comment > .ai-mark { width: 30px; height: 30px; }
+.comment-body { background: var(--col); border-radius: 10px; padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere; }
+.comment.ai .comment-body { background: var(--accent-soft); }
+.comment-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 3px; }
+.comment-head .muted { font-size: 11.5px; }
+.comment-delete { margin-left: auto; }
+.ai-mark { border-radius: 6px; background: var(--green); display: inline-grid; place-items: center; color: #0e0d0f; }
+
 /* Sub-tasks: count, progress bar, rows with a ≡ handle and a tick, and the open sub-task (lines 877-878 and 901-912). */
 .section-count { font: 600 12px var(--font-body); letter-spacing: 0; text-transform: none; }
 .section-note { margin: 0; font-size: 13px; }

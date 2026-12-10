@@ -4,6 +4,7 @@ import { deleteGoal, fetchHistorySince, updateGoal, updateItem } from "./api";
 import { CreateItemModal } from "./CreateItemModal";
 import { formatMoment } from "./dates";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
+import { DiscussionSection } from "./DiscussionSection";
 import { GoalLinkedWorkSection } from "./GoalLinkedWorkSection";
 import { goalStatusLabels } from "./goalLabels";
 import { findGoalProgress } from "./goalProgress";
@@ -272,6 +273,7 @@ export function GoalDrawer({
       )}
       {goal && deleteConfirmOpen && (
         <DeleteConfirmModal
+          heading="Delete this?"
           text="It goes to the trash for 30 days. You can restore it from Settings → Data & backups."
           onDelete={() => moveToTrash(goal)}
           onCancel={() => setDeleteConfirmOpen(false)}
@@ -280,7 +282,7 @@ export function GoalDrawer({
     </>
   );
 
-  // Draws the goal: header, Status buttons, fields, success text, Measure, linked work and history.
+  // Draws the goal: header, Status buttons, fields, success text, Measure, linked work, discussion and history.
   function renderGoal(goal: Goal) {
     const { metric } = goal;
     const progress = findGoalProgress(goal, items);
@@ -455,6 +457,7 @@ export function GoalDrawer({
             <p className="muted">{describeProgressSource(metric)}</p>
           </section>
           <GoalLinkedWorkSection goal={goal} items={items} members={members} onNewItem={setNewItemKind} onLinkItem={(itemId) => linkItem(goal, itemId)} />
+          <DiscussionSection userId={userId} me={me} members={members} recordRef={{ type: "goals", id: goalId }} showToast={showToast} />
           <details className="history">
             <summary>History ({history?.length ?? 0})</summary>
             {historyError && (

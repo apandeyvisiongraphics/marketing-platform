@@ -32,6 +32,7 @@ import { DateRequestSection } from "./DateRequestSection";
 import { findQuickDay, formatMoment, quickDueChoices } from "./dates";
 import { DeclineDateModal } from "./DeclineDateModal";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
+import { DiscussionSection } from "./DiscussionSection";
 import { DueChangesSection } from "./DueChangesSection";
 import { FilesSection } from "./FilesSection";
 import { goalOptions, readGoalId } from "./goalOptions";
@@ -265,6 +266,11 @@ export function ItemDrawer({
     });
   }
 
+  // Reloads the item after a comment is posted or deleted, so the list and the board show its new comment count.
+  function reloadAfterComment() {
+    queueWrite(() => fetchItem(userId, itemId));
+  }
+
   // Sets a routine's state for a period through the log route, then reloads the item for its log and history line.
   // The toast has no Undo (decision 4).
   async function tickRoutine(item: Item, periodKey: string, state: RoutineLogEntry["s"]) {
@@ -474,12 +480,12 @@ export function ItemDrawer({
         <DeclineDateModal item={item} requesterName={findName(item.dueReq.by, "the requester")} onDecline={declineNewDate} onCancel={closeDateModal} />
       )}
       {item && deleteConfirmOpen && (
-        <DeleteConfirmModal text="It goes to the trash for 30 days." onDelete={() => moveToTrash(item)} onCancel={() => setDeleteConfirmOpen(false)} />
+        <DeleteConfirmModal heading="Delete this?" text="It goes to the trash for 30 days." onDelete={() => moveToTrash(item)} onCancel={() => setDeleteConfirmOpen(false)} />
       )}
     </>
   );
 
-  // Draws the loaded item: header, status row, fields, Output, texts, helpers and history.
+  // Draws the loaded item: header, status row, fields, Output, texts, helpers, discussion and history.
   function renderItem(item: ItemDetail) {
     const canEdit = canEditItem(item, me);
     const isRoutine = item.kind === "routine";
@@ -961,6 +967,14 @@ export function ItemDrawer({
               showToast={showToast}
             />
           )}
+          <DiscussionSection
+            userId={userId}
+            me={me}
+            members={members}
+            recordRef={{ type: "items", id: itemId }}
+            onCommentsChanged={reloadAfterComment}
+            showToast={showToast}
+          />
           <details className="history">
             <summary>History ({item.history.length})</summary>
             <ul>
