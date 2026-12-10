@@ -32,9 +32,7 @@ export function TeamPage({ userId, ownMemberId, isAdmin }: { userId: number; own
 
   // Loads the full team list when the page opens.
   useEffect(() => {
-    fetchAllMembers(userId)
-      .then(setMembers)
-      .catch((error: Error) => setLoadError(error.message));
+    reloadMembers();
   }, [userId]);
 
   // Shows an email error beside one row's field, or clears it when the message is empty.
@@ -98,10 +96,10 @@ export function TeamPage({ userId, ownMemberId, isAdmin }: { userId: number; own
   }
 
   // Swaps a member with the one above (direction -1) or below (direction 1), like legacy mmove: the member gets the
-  // other's place number and the other gets theirs, in two saves.
+  // other's place number and the other gets theirs, in two saves. The first ↑ and the last ↓ are disabled, so the
+  // other member always exists.
   async function moveMember(memberIndex: number, direction: -1 | 1) {
     const otherIndex = memberIndex + direction;
-    if (otherIndex < 0 || otherIndex >= members!.length) return;
     try {
       await updateMember(userId, members![memberIndex].id, { order: otherIndex + 1 });
       await updateMember(userId, members![otherIndex].id, { order: memberIndex + 1 });
@@ -226,7 +224,7 @@ export function TeamPage({ userId, ownMemberId, isAdmin }: { userId: number; own
                       type="button"
                       className="link-button"
                       aria-label={`Move down ${member.name}`}
-                      disabled={!isAdmin}
+                      disabled={!isAdmin || memberIndex === members.length - 1}
                       onClick={() => moveMember(memberIndex, 1)}
                     >
                       ↓

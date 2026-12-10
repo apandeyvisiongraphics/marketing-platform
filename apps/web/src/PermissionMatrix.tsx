@@ -40,9 +40,7 @@ export function PermissionMatrix({ userId, isAdmin, setToast }: { userId: number
 
   // Loads the matrix when the page opens.
   useEffect(() => {
-    fetchSettings(userId)
-      .then((settings) => setPerms(settings.perms))
-      .catch((error: Error) => setLoadError(error.message));
+    reloadPerms();
   }, [userId]);
 
   // Saves one ticked or unticked cell.
