@@ -15,7 +15,9 @@ function realDaySql(text: string): string {
 // India day of approvedAt or else doneAt, and each routine period ticked done whose period starts in the period
 // ($1 to $2): the Monday of "W<Monday>", the day itself, the 1st of "YYYY-MM", the first day of "YYYY-Qn". A key that
 // is not a real day is not counted. Archived, DEMO and deleted items are left out. on_time is null without a due date,
-// else whether the work was finished on or before it. The routine's owner is the person of a tick, as in legacy.
+// else whether the work was finished on or before it. A tick counts for the routine's owner, or for the person who
+// ticked when the routine has no owner (legacy `x.owner || l.by`).
+// apps/web/src/outputEvents.ts repeats these rules and realDaySql's for the drill-down, so it must change with them.
 const countedEventsSql = `counted_events AS (
   SELECT owner_id, activity_type, brand, quantity, 'work' AS kind,
     CASE WHEN due_date IS NULL THEN NULL
@@ -24,7 +26,7 @@ const countedEventsSql = `counted_events AS (
   WHERE kind <> 'routine' AND status = 'done' AND NOT archived AND NOT demo AND deleted_at IS NULL
     AND (COALESCE(approved_at, done_at) AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date
   UNION ALL
-  SELECT items.owner_id, items.activity_type, items.brand, items.quantity, 'routine', NULL
+  SELECT COALESCE(items.owner_id, routine_log."by"), items.activity_type, items.brand, items.quantity, 'routine', NULL
   FROM routine_log JOIN items ON items.id = routine_log.item_id
   CROSS JOIN LATERAL (SELECT CASE
       WHEN period_key LIKE 'W%' THEN substr(period_key, 2)
@@ -95,27 +97,30 @@ async function countPeople(db: Db, query: OutputQuery): Promise<Output["people"]
 type ReviewCounts = { approved: number; sentBack: number; hasUnparsed: boolean };
 
 // Counts, per owner, the review lines written in the period on their items that are not archived, DEMO or deleted
-// (structured history, Q23). An approval is an `approved` line, or, as legacy counted "Status: Done" lines, an
-// `updated` line that set the status to Done (a PATCH or bulk Mark done). That status line is not counted again when
-// the item has an `approved` line at the same moment (written in the same transaction). An approval is left out when
-// the next review line of its item is an approval undo (DEC 98); a new submit in between means the undo was of a
-// later approval.
+// (structured history, Q23). An approval is an `approved` line, or, as legacy counted "Status: Done" lines, a status
+// line (`updated` by a PATCH or bulk Mark done, or `undone` by an undo into Done, DEC 100) that set the status to Done.
+// An approval is taken back by an `approval_undone` line or by an undo that moves the status away from Done, and is
+// left out when that is the next review line of its item (DEC 98); a new submit in between means the undo was of a
+// later approval. Lines before the period are not read, as only later lines decide a line's count; lines after it
+// are, so an approval undone after the period is still left out.
 async function countReviewsByOwner(db: Db, query: OutputQuery): Promise<Map<number, ReviewCounts>> {
   const result = await db.query(
     `WITH review_lines AS (
-       SELECT record_id, at, CASE WHEN action = 'updated' THEN 'approved' ELSE action END AS action,
-         lead(CASE WHEN action = 'updated' THEN 'approved' ELSE action END)
-           OVER (PARTITION BY record_id ORDER BY at, id) AS next_action
-       FROM record_history AS line
-       WHERE record_type = 'items'
-         AND (action IN ('submitted', 'approved', 'sent_back', 'approval_undone')
-           OR (action = 'updated' AND field = 'status' AND new_value = '"done"'::jsonb
-             AND NOT EXISTS (SELECT 1 FROM record_history AS same_moment
-               WHERE same_moment.record_type = 'items' AND same_moment.record_id = line.record_id
-                 AND same_moment.at = line.at AND same_moment.action = 'approved')))
+       SELECT record_id, at, review.action,
+         lead(review.action) OVER (PARTITION BY record_id ORDER BY at, id) AS next_action
+       FROM record_history
+       CROSS JOIN LATERAL (SELECT CASE
+           WHEN record_history.action IN ('submitted', 'approved', 'sent_back', 'approval_undone') THEN record_history.action
+           WHEN record_history.action NOT IN ('updated', 'undone') OR field <> 'status' THEN NULL
+           WHEN new_value = '"done"'::jsonb THEN 'approved'
+           WHEN record_history.action = 'undone' AND old_value = '"done"'::jsonb THEN 'approval_undone'
+         END AS action) AS review
+       WHERE record_type = 'items' AND review.action IS NOT NULL
+         AND at >= $1::date::timestamp AT TIME ZONE 'Asia/Kolkata'
        UNION ALL
        SELECT record_id, at, 'unparsed', NULL
        FROM record_history WHERE record_type = 'items' AND legacy_parse_status = 'unparsed'
+         AND at >= $1::date::timestamp AT TIME ZONE 'Asia/Kolkata'
      )
      SELECT items.owner_id,
        count(*) FILTER (WHERE action = 'approved' AND next_action IS DISTINCT FROM 'approval_undone')::int AS approved,

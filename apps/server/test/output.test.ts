@@ -137,6 +137,44 @@ async function readOutput(query: string) {
   };
 }
 
+// Reads today's Output (India day) by person; the routes write their lines at the test transaction's now().
+async function readTodayOutput() {
+  const today = (await client.query("SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date::text AS today")).rows[0].today;
+  return readOutput(`from=${today}&to=${today}&by=person`);
+}
+
+// The test transaction's now() as text, the moment every route of the test writes its history lines.
+async function readNow(): Promise<string> {
+  return (await client.query("SELECT now()::text AS now")).rows[0].now;
+}
+
+// Creates a task owned by the member through POST /api/items as the admin and returns its id.
+async function createMemberTaskAsAdmin(): Promise<number> {
+  await client.query(
+    "INSERT INTO list_values (list, code, name) VALUES ('activityTypes', 'c_case', 'Case study') ON CONFLICT (list, code) DO NOTHING",
+  );
+  const created = await buildApp({ db, devAuth: true, storage }).inject({
+    method: "POST",
+    url: "/api/items",
+    payload: { kind: "task", title: "Write the case study", goalId: "_adhoc", actType: "c_case", owner: team.member.member },
+    headers: { "x-dev-user-id": String(team.admin.user) },
+  });
+  expect(created.statusCode).toBe(201);
+  return Number(created.json().id);
+}
+
+// Changes an item through PATCH /api/items/:id as the admin (an undo when expectedUpdatedAt is sent) and returns it.
+async function patchItemAsAdmin(id: number, payload: Record<string, unknown>) {
+  const response = await buildApp({ db, devAuth: true, storage }).inject({
+    method: "PATCH",
+    url: `/api/items/${id}`,
+    payload,
+    headers: { "x-dev-user-id": String(team.admin.user) },
+  });
+  expect(response.statusCode).toBe(200);
+  return response.json() as { updatedAt: string; history: { action: string }[] };
+}
+
 // The rows of one key, by activity type.
 function rowsOf(output: Awaited<ReturnType<typeof readOutput>>, key: string) {
   return output.rows.filter((row) => row.key === key);
@@ -224,6 +262,14 @@ describe("GET /api/output counting", () => {
     expect(personOf(output, team.member.member)).toMatchObject({ activities: 5, approvedItems: 0, routineTicks: 4, onTimePct: null });
   });
 
+  it("counts the ticks of a routine with no owner for the person who ticked", async () => {
+    await insertRoutine({ "W2003-04-07": "done" }, { owner: null });
+    const output = await readOutput(`${april}&by=person`);
+    expect(rowsOf(output, String(team.admin.member))).toEqual([{ key: String(team.admin.member), actType: "c_case", count: 1 }]);
+    expect(rowsOf(output, "none")).toEqual([]);
+    expect(personOf(output, team.admin.member)).toMatchObject({ activities: 1, routineTicks: 1 });
+  });
+
   it("leaves out ticks whose period key is not a real day, instead of failing", async () => {
     const badKeys = ["2003-04-31", "W2003-02-30", "2003-13", "0000-04", "0000-Q2", "2003-Q5", "W", "April"];
     await insertRoutine(Object.fromEntries([...badKeys, "2003-04-30"].map((key) => [key, "done"])), { cadence: "daily" });
@@ -292,44 +338,44 @@ describe("GET /api/output approval rate", () => {
     expect(personOf(output, team.member.member)?.approvalRatePct).toBe(67);
   });
 
-  it("counts a status change to Done as an approval, once when an approved line has the same moment, not when undone", async () => {
+  it("counts a status change to Done as an approval and no other status change", async () => {
     const patched = await insertItem({});
     await insertStatusChange(patched, "2003-04-02T06:00:00Z", "doing", "done");
-    const approvedTogether = await insertItem({});
-    await insertHistory(approvedTogether, "2003-04-03T06:00:00Z", "approved");
-    await insertStatusChange(approvedTogether, "2003-04-03T06:00:00Z", "review", "done");
-    const undone = await insertItem({ status: "review", approvedAt: null });
-    await insertStatusChange(undone, "2003-04-04T06:00:00Z", "doing", "done");
-    await insertHistory(undone, "2003-04-04T07:00:00Z", "approval_undone");
     const otherStatus = await insertItem({ status: "doing", approvedAt: null });
     await insertStatusChange(otherStatus, "2003-04-05T06:00:00Z", "todo", "doing");
     const sentBack = await insertItem({});
     await insertHistory(sentBack, "2003-04-06T06:00:00Z", "sent_back");
     const output = await readOutput(`${april}&by=person`);
-    expect(personOf(output, team.member.member)?.approvalRatePct).toBe(67);
+    expect(personOf(output, team.member.member)?.approvalRatePct).toBe(50);
   });
 
   it("counts an approver's Mark done through PATCH /api/items/:id as an approval today", async () => {
-    await client.query(
-      "INSERT INTO list_values (list, code, name) VALUES ('activityTypes', 'c_case', 'Case study') ON CONFLICT (list, code) DO NOTHING",
-    );
-    const created = await buildApp({ db, devAuth: true, storage }).inject({
-      method: "POST",
-      url: "/api/items",
-      payload: { kind: "task", title: "Write the case study", goalId: "_adhoc", actType: "c_case", owner: team.member.member },
-      headers: { "x-dev-user-id": String(team.admin.user) },
-    });
-    expect(created.statusCode).toBe(201);
-    const done = await buildApp({ db, devAuth: true, storage }).inject({
-      method: "PATCH",
-      url: `/api/items/${created.json().id}`,
-      payload: { status: "done" },
-      headers: { "x-dev-user-id": String(team.admin.user) },
-    });
-    expect(done.statusCode).toBe(200);
-    const today = (await client.query("SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date::text AS today")).rows[0].today;
-    const output = await readOutput(`from=${today}&to=${today}&by=person`);
+    const id = await createMemberTaskAsAdmin();
+    await patchItemAsAdmin(id, { status: "done" });
+    const output = await readTodayOutput();
     expect(personOf(output, team.member.member)).toMatchObject({ approvedItems: 1, approvalRatePct: 100 });
+  });
+
+  it("leaves out a Mark done taken back by the undo route, and keeps one that was not", async () => {
+    const undone = await createMemberTaskAsAdmin();
+    const done = await patchItemAsAdmin(undone, { status: "done" });
+    await patchItemAsAdmin(undone, { status: "doing", expectedUpdatedAt: done.updatedAt });
+    const kept = await createMemberTaskAsAdmin();
+    await patchItemAsAdmin(kept, { status: "done" });
+    await insertHistory(await insertItem({}), await readNow(), "sent_back");
+    const output = await readTodayOutput();
+    expect(personOf(output, team.member.member)?.approvalRatePct).toBe(50);
+  });
+
+  it("counts an undo into Done through the undo route as a new approval", async () => {
+    const id = await createMemberTaskAsAdmin();
+    await patchItemAsAdmin(id, { status: "done" });
+    const reopened = await patchItemAsAdmin(id, { status: "doing" });
+    const redone = await patchItemAsAdmin(id, { status: "done", expectedUpdatedAt: reopened.updatedAt });
+    expect(redone.history[0]).toMatchObject({ action: "undone" });
+    await insertHistory(await insertItem({}), await readNow(), "sent_back");
+    const output = await readTodayOutput();
+    expect(personOf(output, team.member.member)?.approvalRatePct).toBe(67);
   });
 
   it("answers null with no reviews, with only reviews on archived, DEMO or deleted items, or with unparsed history", async () => {
