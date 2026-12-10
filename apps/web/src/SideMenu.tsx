@@ -4,7 +4,7 @@ import { isOpenWorkOf } from "./itemFilters";
 import { findDetroitTime, findIndiaDay, findIndiaTime, findMinutesUntilDue, formatDueTime, isCheckedInToday, isWorkDay, needsCheckin } from "./dates";
 
 // One page in the left menu. id is the legacy page key, title the legacy menu name, icon the legacy SVG drawing.
-type MenuPage = { id: string; title: string; icon: ReactNode; adminOnly?: boolean };
+type MenuPage = { id: string; title: string; icon: ReactNode };
 
 // The open page and the menu section it sits in (the section is the page's kicker).
 export type OpenPage = { page: MenuPage; section: string };
@@ -134,7 +134,6 @@ const menuSections: { heading: string; pages: MenuPage[] }[] = [
         id: "perms",
         title: "Team & permissions",
         icon: <path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z" />,
-        adminOnly: true,
       },
     ],
   },
@@ -190,7 +189,7 @@ export function findOpenPage(pageId: string): OpenPage | null {
 }
 
 // The legacy left menu (the rail): the brand mark, the Launch pages in their groups, and who is signed in.
-// The pages show only for a linked account, and Team & permissions only for an admin.
+// The pages show only for a linked account. Team & permissions shows for everyone, read-only for non-admins.
 // Each page is a link to its address (#<page>), which the app follows.
 // The Inbox shows how many of my notifications are unread (legacy line 1497).
 // The Review queue shows how many items wait for review: plain for admins, amber for everyone else (legacy line 4995).
@@ -216,9 +215,6 @@ export function SideMenu({
   const [, setClockTick] = useState(0);
   const isLinked = me?.status === "linked";
   const isAdmin = isLinked && me.role === "admin";
-  const visibleSections = menuSections
-    .map((section) => ({ ...section, pages: section.pages.filter((page) => isAdmin || !page.adminOnly) }))
-    .filter((section) => section.pages.length > 0);
   const checkinBadge = isLinked && menuItems && checkinSettings ? findCheckinBadge(menuItems, me.memberId!, checkinSettings) : "";
   const myWorkCount = isLinked && menuItems ? menuItems.filter((item) => isOpenWorkOf(item, me.memberId!)).length : 0;
   const checkinClock = isLinked && checkinSettings && describeCheckinClock(checkinSettings);
@@ -254,7 +250,7 @@ export function SideMenu({
       </div>
       {isLinked && (
         <div className="side-menu-pages">
-          {visibleSections.map((section) => (
+          {menuSections.map((section) => (
             <div key={section.heading}>
               <p className="side-menu-heading">{section.heading}</p>
               {section.pages.map((page) => (

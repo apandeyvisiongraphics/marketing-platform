@@ -245,3 +245,21 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-10 | Notification.from for server jobs (blocker escalation sends with no sender). | `from: MemberId \| null`; the Inbox shows "Someone". | SPEC:440 says MemberId, but escalation rows already have none; a required number would make GET fail. Spec to be updated. |
 | 2026-12-10 | Imported team updates without an author. | Update.by stays a required member id (SPEC:443); the import must give every update an author. | Same as comments; the column allows NULL but the contract does not (Q18). |
 | 2026-12-10 | Should team_updates."by" be NOT NULL (7-3 review)? | Keep it nullable, like comments."by"; the contract keeps by required. | Same rule as comments; imported rows may lack a known author and the import must map them (Q18). |
+| 2026-12-10 | Refusal texts for admin writes. | Permissions: 403 "Only Amit can change permissions."; settings: 403 "Only Amit can change settings."; team and DEMO keep their existing texts. | Same voice as the legacy toasts (Q30). |
+| 2026-12-10 | Adding a member. | First word as name, full name or typed text, role member, next legacy palette colour, optional email; toast "<name> added.". | Legacy madd (L:3098); its sharing hint is Claude-specific. |
+| 2026-12-10 | Empty first name on edit. | 400 "name: Give a first name.". | Legacy silently ignores it; an answer is clearer. |
+| 2026-12-10 | Unlink button on Team. | Not built. | Accounts link by email (Q41); there is no Claude account to unlink. |
+| 2026-12-10 | Manager flag effects. | Stored and shown now; leaving managers out applies when workload (slice 9) and team tabs (Wave 2) are built. | Those screens do not exist yet. |
+| 2026-12-10 | Codes for new list values and templates. | Made in the browser as legacy (slug of the name, max 24; templates tp_<base36 time>); server accepts 1-40 of [A-Za-z0-9_-] and never renames. | Legacy ladd/tadd; ids never change (F44). |
+| 2026-12-10 | Reminder settings before Wave 2. | Only escDays can change; other keys answer 400 "Only escDays can change before Wave 2.". | Q46. |
+| 2026-12-10 | Where job run times are edited. | A "Server jobs" panel at the end of the Check-in tab. | New on our platform (Q16); legacy has no place for it. |
+| 2026-12-10 | Notifications in the JSON export. | Only the caller's own. | Other people's inboxes are private; legacy exported everyone's. |
+| 2026-12-10 | kpis.csv. | BLOCKED until slice 9; the route answers 404 and the button is hidden. | KPI group, unit, target and values do not exist yet (Q39). |
+| 2026-12-10 | Backups panel and For Vector tab. | Not built. | F47 dropped (Q15); For Vector is Wave 3. |
+| 2026-12-10 | CSV formula injection. | Cells starting with =, +, - or @ get a leading '. | Security; legacy did not guard it. |
+| 2026-12-10 | Theme preference. | Saved per person as pref "theme"; localStorage keeps a copy for the first paint. | F50, Q36; legacy P('theme'). |
+| 2026-12-10 | List value "area" (activity types). | One of content, creative, website, crm, seo, ads, other; anything else 400. | The database CHECK of migration 003 allows only these; free text would need a migration. |
+| 2026-12-10 | Limits on templates. | Up to 100 milestones, days 0 to 3650. | Every input needs a maximum; no legacy template comes near. |
+| 2026-12-10 | Team & permissions for non-admins. | Shown read-only (inputs disabled, admin buttons hidden); the identity e2e test "a member does not see the Team page link" is replaced by a read-only test. | Legacy shows the page to everyone read-only (ro(), L:3084, L:4090); slice 1 had made it admin only. The server still refuses every write. |
+| 2026-12-10 | Manager toast wording. | "<name> is now a manager: sees all work, no work of their own". | Legacy says "her own"; the app must not assume anyone's pronouns. |
+| 2026-12-10 | Move up / Move down for non-admins on Team. | Drawn disabled (other admin buttons stay hidden); the order is saved as list position + 1 like legacy mmove. | The read-only page keeps one row shape; legacy order numbering copied. |

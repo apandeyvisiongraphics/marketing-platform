@@ -1,0 +1,98 @@
+import { useEffect, useRef, useState } from "react";
+import type { Me, Settings } from "@platform/shared";
+import { fetchSettings } from "./api";
+import { PageHeader } from "./PageHeader";
+import { SettingsListsTab } from "./SettingsListsTab";
+import { SettingsQuartersTab } from "./SettingsQuartersTab";
+import { SettingsTemplatesTab } from "./SettingsTemplatesTab";
+import { Toast, type ToastMessage } from "./Toast";
+
+// The Settings tabs in the legacy order and with the legacy texts (legacy TABS, line 3077). For Vector is Wave 3 and not built.
+const settingsTabs = [
+  { value: "lists", label: "Lists" },
+  { value: "quarters", label: "Quarters" },
+  { value: "templates", label: "Project templates" },
+  { value: "checkin", label: "Check-in" },
+  { value: "reminders", label: "Reminders" },
+  { value: "data", label: "Data & backups" },
+];
+
+// The Settings page (F44, legacy VIEWR.setup, lines 3077-3083): the header with the help for admins or for everyone else,
+// the tabs (Lists first) and the open tab. Every save shows its toast or the server's refusal, then the settings are
+// fetched again. Check-in, Reminders and Data & backups come in later parts and show "Coming soon" for now.
+export function SettingsPage({ me }: { me: Me }) {
+  const [tab, setTab] = useState("lists");
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [toast, setToast] = useState<ToastMessage>(null);
+  const newestLoad = useRef(0);
+
+  // Fetches the settings and shows them, or the error. Only the newest answer counts, so an older one never wins.
+  async function loadSettings() {
+    const loadNumber = ++newestLoad.current;
+    try {
+      const loaded = await fetchSettings(me.user.id);
+      if (loadNumber !== newestLoad.current) return;
+      setSettings(loaded);
+      setLoadError("");
+    } catch (error) {
+      if (loadNumber === newestLoad.current) setLoadError((error as Error).message);
+    }
+  }
+
+  // Loads the settings when the page opens.
+  useEffect(() => {
+    loadSettings();
+  }, []);
+
+  // Runs one save, then shows its toast (with Undo when given) or the server's refusal, and fetches the settings again.
+  async function runSave(save: () => Promise<unknown>, message?: string, undo?: () => void) {
+    try {
+      await save();
+      if (message) setToast({ message, undo });
+    } catch (error) {
+      setToast({ message: (error as Error).message });
+    } finally {
+      await loadSettings();
+    }
+  }
+
+  // Draws the open tab once the settings are loaded.
+  function renderTab(loaded: Settings) {
+    if (tab === "lists") return <SettingsListsTab me={me} settings={loaded} onSave={runSave} />;
+    if (tab === "quarters") return <SettingsQuartersTab me={me} quarters={loaded.quarters} onSave={runSave} />;
+    if (tab === "templates") return <SettingsTemplatesTab me={me} settings={loaded} onSave={runSave} />;
+    return <p className="empty-state">Coming soon</p>;
+  }
+
+  return (
+    <section>
+      <PageHeader
+        kicker="Admin"
+        title="Settings"
+        subtitle={
+          me.role === "admin"
+            ? "Changes here apply to everyone. Team members and permissions are on Team & permissions."
+            : "Only Amit (admin) can change these settings. You can read them and export data."
+        }
+      />
+      <div className="chips toolbar">
+        <div className="segmented-control" role="group" aria-label="Settings tabs">
+          {settingsTabs.map((settingsTab) => (
+            <button key={settingsTab.value} type="button" aria-pressed={tab === settingsTab.value} onClick={() => setTab(settingsTab.value)}>
+              {settingsTab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {loadError && (
+        <p className="banner" role="alert">
+          {loadError}
+        </p>
+      )}
+      {!settings && !loadError && <p className="muted">Loading settings…</p>}
+      {settings && renderTab(settings)}
+      <Toast toast={toast} setToast={setToast} />
+    </section>
+  );
+}
