@@ -288,6 +288,82 @@ describe("GET /api/reports/:period sections", () => {
     expect(sectionOf(report, "requests").rows).toEqual([["Ravi", 1, 1, 0], ["Not set", 1, 0, 0]]);
   });
 
+  it("lists waiting on late work as a project risk and an issue", async () => {
+    const late = await addItem({ title: "Late copy", status: "doing", due_date: "2003-04-01", owner_id: admin.member });
+    const project = await addItem({ title: "Site launch", kind: "project", status: "doing" });
+    await client.query("INSERT INTO item_dependencies (item_id, depends_on_id) VALUES ($1, $2)", [project, late]);
+    const report = await readReport("/api/reports/month?date=2003-04-20");
+    expect(rowOf(report, "atrisk", "Site launch")).toEqual(["Site launch", "Reportworker", "Waiting on late work", "—"]);
+    expect(sectionOf(report, "issues").rows).toEqual([["Site launch", "Reportworker", "Waiting on: Late copy", "Reportadmin", "—", ""]]);
+  });
+
+  it("shows past due projects, passed milestones and the next milestone", async () => {
+    const project = await addItem({ title: "Catalogue", kind: "project", status: "doing", due_date: "2003-04-05" });
+    for (const [name, date, done] of [["Draft", "2003-04-02", true], ["Proofs", "2003-04-04", false], ["Print", "2003-05-01", false]] as const) {
+      await client.query("INSERT INTO milestones (item_id, name, date, done, sort_order) VALUES ($1, $2, $3, $4, 0)", [project, name, date, done]);
+    }
+    const report = await readReport("/api/reports/month?date=2003-04-20");
+    expect(rowOf(report, "projects", "Catalogue")).toEqual(["Catalogue", "Reportworker", "33%", "Proofs · Apr 4, 2003", "Apr 5, 2003"]);
+    expect(rowOf(report, "atrisk", "Catalogue")).toEqual(["Catalogue", "Reportworker", "Past due Apr 5, 2003; Milestone passed: Proofs", "Apr 5, 2003"]);
+  });
+
+  it("lists a date change request as a decision, with the dates joined by \"to\"", async () => {
+    const task = await addItem({ title: "Banner", status: "doing", due_date: "2003-04-10" });
+    await client.query(
+      `INSERT INTO date_change_requests (item_id, field, label, from_date, to_date, reason, "by", at)
+       VALUES ($1, 'due', NULL, '2003-04-10', '2003-04-17', 'Waiting for photos', $2, '2003-04-08T06:00:00Z')`,
+      [task, worker.member],
+    );
+    const report = await readReport("/api/reports/month?date=2003-04-20");
+    expect(sectionOf(report, "decisions").rows).toEqual([
+      ["Due date change", "Banner", "Reportworker", "Apr 8, 2003", "Apr 10, 2003 to Apr 17, 2003: Waiting for photos"],
+    ]);
+  });
+
+  it("adds a \"No owner\" Output column for counted work without an owner", async () => {
+    await addItem({ title: "Orphan", status: "done", approved_at: "2003-04-08T06:00:00Z", owner_id: null, quantity: 3 });
+    const output = sectionOf(await readReport("/api/reports/month?date=2003-04-20"), "output");
+    const noOwner = output.columns.indexOf("No owner");
+    expect(noOwner).toBe(output.columns.length - 2);
+    expect(output.rows.find((row) => row[1] === "Total")?.[noOwner]).toBe(3);
+  });
+
+  it("leaves hidden brands out of the Brand summary and removed members out of By person", async () => {
+    await client.query(
+      `INSERT INTO list_values (list, code, name, hidden, sort_order) VALUES ('brands', 'rpt_hidden', 'Hidden brand', true, 0)
+       ON CONFLICT (list, code) DO UPDATE SET hidden = true, name = EXCLUDED.name`,
+    );
+    await client.query("UPDATE team_members SET active = false WHERE id = $1", [admin.member]);
+    const report = await readReport("/api/reports/month?date=2003-04-20");
+    expect(rowOf(report, "brands", "Hidden brand")).toBeUndefined();
+    expect(rowOf(report, "people", "Reportadmin")).toBeUndefined();
+    expect(rowOf(report, "people", "Reportworker")).toBeDefined();
+  });
+
+  it("counts a whole year in the yearly report", async () => {
+    await addFixtures();
+    await addItem({ title: "Autumn task", status: "done", done_at: "2003-10-08T06:00:00Z", approved_at: "2003-10-08T06:00:00Z" });
+    const report = await readReport("/api/reports/year?date=2003-06-01");
+    expect(sectionOf(report, "summary").rows).toEqual([[3, 4, 1, 1, 0, 1, "50%", 1]]);
+    expect(rowOf(report, "people", "Reportworker")).toEqual(["Reportworker", 3, 5, 4, 1, "100%", null]);
+    expect(sectionOf(report, "requests").rows).toEqual([["Ravi", 1, 1, 0], ["Not set", 1, 0, 0]]);
+    expect(sectionOf(report, "content").rows).toHaveLength(1);
+    expect(report.sections.some((section) => section.id === "kpis")).toBe(false);
+  });
+
+  it("counts a quarterly routine tick by the quarter's first day", async () => {
+    const routine = await addItem({ title: "Quarterly audit", kind: "routine", status: "todo", cadence: "quarterly" });
+    for (const [periodKey, state] of [["2003-Q2", "done"], ["2003-Q3", "todo"]]) {
+      await client.query(
+        `INSERT INTO routine_log (item_id, period_key, state, "by", at, updated_at) VALUES ($1, $2, $3, $4, now(), now())`,
+        [routine, periodKey, state, worker.member],
+      );
+    }
+    expect(sectionOf(await readReport("/api/reports/month?date=2003-04-20"), "summary").rows[0][6]).toBe("100%");
+    expect(sectionOf(await readReport("/api/reports/month?date=2003-05-20"), "summary").rows[0][6]).toBe("—");
+    expect(sectionOf(await readReport("/api/reports/year?date=2003-05-20"), "summary").rows[0][6]).toBe("50%");
+  });
+
   it("answers empty period sections with no rows", async () => {
     await addFixtures();
     const report = await readReport("/api/reports/week?date=2003-06-04");
@@ -337,7 +413,7 @@ describe("GET /api/reports/:period refusals", () => {
 });
 
 describe("GET /api/reports/:period.xlsx and .pdf", () => {
-  it("downloads the Excel report with a Summary sheet and one sheet per section, guarding formulas", async () => {
+  it("downloads the Excel report with a Summary sheet and one sheet per section, text never a formula", async () => {
     await addFixtures();
     await addItem({ title: "=HYPERLINK(\"https://example.com\")", kind: "project", status: "doing" });
     const response = await getAs(worker.user, "/api/reports/month.xlsx?date=2003-04-20");
@@ -363,9 +439,10 @@ describe("GET /api/reports/:period.xlsx and .pdf", () => {
     const projects = workbook.getWorksheet("Projects in progress") as ExcelJS.Worksheet;
     expect(projects.getRow(1).font?.bold).toBe(true);
     expect(projects.autoFilter).toBeDefined();
-    const titles = projects.getColumn(1).values;
-    expect(titles).toContain("'=HYPERLINK(\"https://example.com\")");
-    expect(titles).not.toContain("=HYPERLINK(\"https://example.com\")");
+    const formulaLike = projects.getColumn(1).values.indexOf("=HYPERLINK(\"https://example.com\")");
+    expect(formulaLike).toBeGreaterThan(1);
+    expect(projects.getCell(formulaLike, 1).type).toBe(ExcelJS.ValueType.String);
+    expect(projects.getCell(formulaLike, 1).formula).toBeUndefined();
     const website = workbook.getWorksheet("Website health") as ExcelJS.Worksheet;
     expect(website.getRow(2).values).toEqual([undefined, "Not available yet."]);
   });
