@@ -36,9 +36,11 @@ export function ServerJobsPanel({
     onSave(() => saveJobSchedule(userId, job, changes), "Job times saved");
   }
 
-  // Saves a job's time when the field is left and the time changed.
+  // Saves a job's time when the field is left and the time changed. An emptied field puts the stored time back unsaved.
   function saveTime(job: JobName) {
-    if (draftJobs[job].time !== jobs[job].time) saveJob(job, { time: draftJobs[job].time });
+    const time = draftJobs[job].time;
+    if (!time) changeJob(job, { time: jobs[job].time });
+    else if (time !== jobs[job].time) saveJob(job, { time });
   }
 
   // Saves a job's days as soon as one is ticked or unticked.

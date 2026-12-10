@@ -30,6 +30,7 @@ export function SettingsPage({ me }: { me: Me }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loadError, setLoadError] = useState("");
   const [toast, setToast] = useState<ToastMessage>(null);
+  const [refusedSaveCount, setRefusedSaveCount] = useState(0);
   const newestLoad = useRef(0);
 
   // Fetches the settings and shows them, or the error. Only the newest answer counts, so an older one never wins.
@@ -51,12 +52,14 @@ export function SettingsPage({ me }: { me: Me }) {
   }, []);
 
   // Runs one save, then shows its toast (with Undo when given) or the server's refusal, and fetches the settings again.
+  // A refusal also counts up refusedSaveCount, so the check-in, jobs and reminders panels redraw the stored values.
   async function runSave(save: () => Promise<unknown>, message?: string, undo?: () => void) {
     try {
       await save();
       if (message) setToast({ message, undo });
     } catch (error) {
       setToast({ message: (error as Error).message });
+      setRefusedSaveCount((count) => count + 1);
     } finally {
       await loadSettings();
     }
@@ -70,14 +73,20 @@ export function SettingsPage({ me }: { me: Me }) {
     if (tab === "checkin") {
       return (
         <>
-          <CheckinSettingsPanel key={JSON.stringify(loaded.checkin)} userId={me.user.id} checkin={loaded.checkin} canEdit={isAdmin} onSave={runSave} />
-          <ServerJobsPanel key={JSON.stringify(loaded.jobs)} userId={me.user.id} jobs={loaded.jobs} canEdit={isAdmin} onSave={runSave} />
+          <CheckinSettingsPanel
+            key={`${refusedSaveCount} ${JSON.stringify(loaded.checkin)}`}
+            userId={me.user.id}
+            checkin={loaded.checkin}
+            canEdit={isAdmin}
+            onSave={runSave}
+          />
+          <ServerJobsPanel key={`${refusedSaveCount} ${JSON.stringify(loaded.jobs)}`} userId={me.user.id} jobs={loaded.jobs} canEdit={isAdmin} onSave={runSave} />
         </>
       );
     }
     if (tab === "reminders") {
       const escalationDays = loaded.reminders.escDays;
-      return <SettingsRemindersTab key={escalationDays} userId={me.user.id} escalationDays={escalationDays} canEdit={isAdmin} onSave={runSave} />;
+      return <SettingsRemindersTab key={`${refusedSaveCount} ${escalationDays}`} userId={me.user.id} escalationDays={escalationDays} canEdit={isAdmin} onSave={runSave} />;
     }
     return <p className="empty-state">Coming soon</p>;
   }
