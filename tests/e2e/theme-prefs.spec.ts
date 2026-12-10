@@ -10,7 +10,10 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
  * - Dark presses "Dark" and sets data-theme="dark" on the page root (ACT.theme L:3912).
  * - The choice is the pref `theme` (setP L:1462): kept as {"theme":"dark"} and saved 1.5 s later with the person's
  *   own prefs (savePrefs L:1463), which are loaded again when that person opens the app (L:1730).
- *   The browser copy (store('theme')) only paints the first frame (L:3913).
+ *   The browser copy (store('theme')) only paints the first frame (L:3913), so after a reload Dark shows before
+ *   anyone signs in.
+ * - A saved theme that is not auto, light or dark is treated as Auto (brief decision 15 allows only those three);
+ *   the test starts with Dark in the browser copy so Auto can only come from the server value.
  *
  * Test data: Mira chooses the theme and Manu is the other person. Each test starts with neither of them having a
  * saved theme and puts both people's prefs back afterwards.
@@ -110,6 +113,29 @@ test.describe("Theme saved per person (F50)", () => {
     await page.getByLabel("Dev user").selectOption({ label: mira });
 
     await expectDarkTheme(page);
+  });
+
+  test("after a reload that keeps the browser store, Dark shows before anyone signs in", async ({ page }) => {
+    await signInAs(page, mira);
+    const prefsSave = waitForPrefsSave(page);
+    await themeButton(page, "Dark").click();
+    await prefsSave;
+
+    await page.reload();
+
+    await expect(page.getByLabel("Dev user")).toHaveValue("");
+    await expectDarkTheme(page);
+  });
+
+  test("a person whose saved theme is not a known choice sees Auto", async ({ page, request }) => {
+    await writePrefs(request, mira, { ...(await readPrefs(request, mira)), theme: "purple" });
+    await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+    await page.goto("/");
+    await expectDarkTheme(page);
+
+    await page.getByLabel("Dev user").selectOption({ label: mira });
+
+    await expectAutoTheme(page);
   });
 
   test("another person with no saved theme sees Auto, and switching back brings my Dark back", async ({ page, request }) => {
