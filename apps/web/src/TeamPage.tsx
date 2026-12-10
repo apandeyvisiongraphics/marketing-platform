@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { RoleSchema, type Member, type MemberUpdate } from "@platform/shared";
+import { AddMemberRow } from "./AddMemberRow";
 import { fetchAllMembers, updateMember } from "./api";
 import { PageHeader } from "./PageHeader";
 import { findInitials } from "./ReviewQueueCard";
@@ -236,6 +237,7 @@ export function TeamPage({ userId, ownMemberId, isAdmin }: { userId: number; own
               ))}
             </tbody>
           </table>
+          {isAdmin && <AddMemberRow userId={userId} onAdded={reloadMembers} setToast={setToast} />}
         </section>
       )}
       <Toast toast={toast} setToast={setToast} />

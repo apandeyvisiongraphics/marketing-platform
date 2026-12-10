@@ -24,6 +24,7 @@ import type {
   LinkCreate,
   Me,
   Member,
+  MemberCreate,
   MemberUpdate,
   Milestone,
   MilestoneCreate,
@@ -80,6 +81,16 @@ export async function fetchMe(userId: number): Promise<Me> {
 // Gets every team member, including those removed from the team, for the Team page.
 export async function fetchAllMembers(userId: number): Promise<Member[]> {
   const response = await fetch("/api/members?all=true", { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Adds a team member (admin only, legacy madd): role Member, the next palette colour, last in the order.
+export async function createMember(userId: number, member: MemberCreate): Promise<Member> {
+  const response = await fetch("/api/members", {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(member),
+  });
   return readResponse(response);
 }
 
