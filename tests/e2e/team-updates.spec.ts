@@ -20,8 +20,11 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
  * Our platform adds (decision 7, Q24, Q30): the server refuses pinning by a non-admin with 403 "Only Amit can pin
  * updates." and deleting another person's update with 403 "Only the author or an admin can delete this update.".
  *
- * Not tested here: the mention notification row (GET /api/notifications is not on this branch), the cut-off at 12 and
- * the "since last Monday" filter (no route can post an update with an older time).
+ * - Inbox (L:2174-2191, brief section 7): a mention on an update shows "mentioned you on" and the record button
+ *   "a team update"; clicking it marks it read and opens Home (SPEC F18).
+ *
+ * Not tested here: the cut-off at 12 and the "since last Monday" filter (no route can post an update with an older
+ * time).
  *
  * Test data: every update gets a unique text, so each test passes alone on an empty database. The empty-panel test
  * first deletes every update as the admin; tests run one at a time (playwright.config.ts, workers: 1).
@@ -32,6 +35,9 @@ const labels = {
   devUserPicker: "Dev user",
   mainMenu: "Main menu",
   homeLink: /^Home/,
+  inboxLink: /^Inbox/,
+  inboxTitle: "Notifications",
+  teamUpdateButton: "a team update",
   panelHeading: /^Key updates this week/,
   updateField: "Update",
   pinCheckbox: "Pin to the top",
@@ -59,6 +65,7 @@ const asha = { userName: "Asha Admin", memberName: "Asha" };
 const mira = { userName: "Mira Member", memberName: "Mira" };
 
 type StoredUpdate = { id: number; text: string; by: number; pinned: boolean; at: string };
+type StoredNotification = { id: number; kind: string; ref: { type: string; id: number }; read: boolean };
 
 // Makes an update text no other test or run uses, so tests never touch each other's updates.
 function uniqueText(what: string) {
@@ -118,6 +125,22 @@ function formatThisMonday(): string {
     day: "numeric",
     ...(monday.getUTCFullYear() !== year && { year: "numeric" }),
   });
+}
+
+// Finds the given user's notification about one update, through the API.
+async function findNotificationAbout(request: APIRequestContext, userName: string, updateId: number): Promise<StoredNotification | undefined> {
+  const response = await request.get("/api/notifications", { headers: await headersFor(request, userName) });
+  expect(response.status(), await response.text()).toBe(200);
+  const notifications: StoredNotification[] = await response.json();
+  return notifications.find((notification) => notification.ref.type === "updates" && notification.ref.id === updateId);
+}
+
+// Opens the app, signs in with the dev login as a seeded user and opens the Inbox from the main menu.
+async function openInboxAs(page: Page, userName: string) {
+  await page.goto("/");
+  await page.getByLabel(labels.devUserPicker).selectOption({ label: userName });
+  await page.getByRole("navigation", { name: labels.mainMenu }).getByRole("link", { name: labels.inboxLink }).click();
+  await expect(page.getByRole("heading", { name: labels.inboxTitle, exact: true })).toBeVisible();
 }
 
 // Opens the app, signs in with the dev login as a seeded user and opens Home from the main menu.
@@ -226,6 +249,26 @@ test.describe("Posting an update (F23)", () => {
     await expect(updateRow(page, marker)).not.toContainText("@{");
     const stored = (await listUpdates(request)).find((update) => update.text.startsWith(marker));
     expect(stored?.text.trimEnd()).toBe(`${marker} thanks @{${miraId}}`);
+  });
+
+  test("the mentioned member gets a mention in the Inbox that opens Home and is marked read", async ({ page, request }) => {
+    const marker = uniqueText("inbox mention");
+    await openHomeAs(page, asha.userName);
+    await updateField(page).click();
+    await page.keyboard.type(`${marker} well done @Mi`);
+    await page.getByRole("listbox", { name: labels.mentionPicker }).getByRole("option", { name: mira.memberName }).click();
+    expect(await waitForUpdatesCall(page, "POST", () => panel(page).getByRole("button", { name: labels.postButton }).click())).toBe(201);
+    const update = (await listUpdates(request)).find((stored) => stored.text.startsWith(marker))!;
+
+    await openInboxAs(page, mira.userName);
+    const row = page.getByRole("listitem").filter({ hasText: marker });
+    await expect(row).toContainText("mentioned you on");
+    await row.getByRole("button", { name: labels.teamUpdateButton }).click();
+
+    await expect(updateRow(page, marker)).toBeVisible();
+    const notification = await findNotificationAbout(request, mira.userName, update.id);
+    expect(notification?.kind).toBe("mention");
+    expect(notification?.read).toBe(true);
   });
 });
 
