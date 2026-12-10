@@ -188,9 +188,9 @@ async function openHomeAs(page: Page, userName: string) {
   await expect(page.getByRole("main").getByRole("heading", { name: labels.title, exact: true })).toBeVisible();
 }
 
-// The stat button with the given label: its name is the number followed by the label.
+// The stat button with the given label: its name is the label, with or without the number before it.
 function statButton(page: Page, label: StatLabel) {
-  return page.getByRole("main").getByRole("button", { name: new RegExp(`^\\S+?\\s*${label}$`) });
+  return page.getByRole("main").getByRole("button", { name: new RegExp(`^(\\S+?\\s*)?${label}$`) });
 }
 
 // Reads the number a stat button shows (the text before its label).
