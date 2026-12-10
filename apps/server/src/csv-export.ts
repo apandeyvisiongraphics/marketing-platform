@@ -3,6 +3,8 @@ import {
   type Checkin,
   type Goal,
   type Item,
+  type Kpi,
+  type KpiValue,
   type ListValue,
   type Request,
   type Settings,
@@ -11,6 +13,7 @@ import { listAllCheckins } from "./checkins";
 import type { Db } from "./db";
 import { listGoals } from "./goals";
 import { listItems } from "./items";
+import { listKpis, listKpiValuesForExport } from "./kpis";
 import { listMembers } from "./members";
 import { listRequests } from "./requests";
 import { readSettings } from "./settings";
@@ -35,6 +38,7 @@ const csvColumns = {
     "source", "createdAt",
   ],
   checkins: ["date", "member", "item", "status", "note"],
+  kpis: ["kpi", "group", "month", "value", "target", "unit"],
 } as const satisfies Record<CsvCollection, readonly string[]>;
 
 // One CSV row of a collection: a value for each of its columns.
@@ -47,6 +51,10 @@ type CsvContext = { memberNames: Map<number, string>; settings: Settings; items:
 // Builds one CSV download (F46, legacy expcsv) of the records that are not deleted: the artifact's columns and values,
 // RFC 4180 quoting, UTF-8 text.
 export async function buildCsvExport(db: Db, collection: CsvCollection): Promise<string> {
+  if (collection === "kpis") {
+    const kpis = await listKpis(db);
+    return writeCsv(csvColumns.kpis, toKpiRows(kpis, await listKpiValuesForExport(db, kpis)));
+  }
   const context = await readCsvContext(db);
   if (collection === "items") return writeCsv(csvColumns.items, context.items.map((item) => toItemRow(item, context)));
   if (collection === "goals") return writeCsv(csvColumns.goals, context.goals.map((goal) => toGoalRow(goal, context)));
@@ -147,6 +155,17 @@ function toCheckinRows(checkin: Checkin, context: CsvContext): CsvRow<"checkins"
     status: entry.h,
     note: showMentions(entry.note, context.memberNames),
   }));
+}
+
+// One row per KPI and month with a value (legacy expcsv kpis, slice 9 brief decision 15), typed or automatic, in the
+// KPIs' order then by month: the KPI's name, group, target and unit.
+function toKpiRows(kpis: Kpi[], values: KpiValue[]): CsvRow<"kpis">[] {
+  return kpis.flatMap((kpi) =>
+    values
+      .filter((value) => value.kpiId === kpi.id && value.v !== null)
+      .sort((first, second) => first.month.localeCompare(second.month))
+      .map((value) => ({ kpi: kpi.name, group: kpi.group, month: value.month, value: value.v, target: kpi.target, unit: kpi.unit })),
+  );
 }
 
 // A member's first name, or "" when none is set (legacy mname(id, '')).

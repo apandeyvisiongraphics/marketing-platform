@@ -154,8 +154,8 @@ function comparable(field: GoalField, value: unknown): unknown {
 }
 
 // Checks the references a goal write sets: the quarter must be in the quarters list, the owner an active team member,
-// the brand in the brands list, and each newly linked KPI an existing KPI that is not archived (decision 2).
-// Returns the 400 message for the first one that is not, or null when all are known.
+// the brand in the brands list, and each newly linked KPI an existing KPI that is not deleted or archived (decision 2,
+// DEC:205). Returns the 400 message for the first one that is not, or null when all are known.
 async function findUnknownGoalReference(
   db: Db,
   fields: { quarter?: unknown; owner?: unknown; brand?: unknown; kpiIds?: number[] },
@@ -171,7 +171,10 @@ async function findUnknownGoalReference(
     return "brand: This code is not in the brands list.";
   }
   if (fields.kpiIds && fields.kpiIds.length > 0) {
-    const kpis = await db.query("SELECT count(*)::int AS total FROM kpis WHERE id = ANY($1::int[]) AND NOT archived", [fields.kpiIds]);
+    const kpis = await db.query(
+      "SELECT count(*)::int AS total FROM kpis WHERE id = ANY($1::int[]) AND NOT archived AND deleted_at IS NULL",
+      [fields.kpiIds],
+    );
     if (Number(kpis.rows[0].total) !== fields.kpiIds.length) return "kpiIds: Each KPI must exist and not be archived.";
   }
   return null;

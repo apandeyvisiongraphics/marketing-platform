@@ -23,6 +23,10 @@ import {
   ItemListQuerySchema,
   ItemUpdateSchema,
   JobNameSchema,
+  KpiCreateSchema,
+  KpiUpdateSchema,
+  KpiValueListQuerySchema,
+  KpiValueUpdateSchema,
   JobScheduleUpdateSchema,
   LegacyLookupParamsSchema,
   LinkCreateSchema,
@@ -35,6 +39,7 @@ import {
   MemberUpdateSchema,
   MilestoneCreateSchema,
   MilestoneUpdateSchema,
+  MonthSchema,
   NotificationListQuerySchema,
   NotificationReadSchema,
   PermissionCellUpdateSchema,
@@ -99,6 +104,7 @@ import {
   type Actor,
   type ItemRefusal,
 } from "./items";
+import { createKpi, kpiRefusals, listKpis, listKpiValues, saveKpiValue, updateKpi } from "./kpis";
 import { resolveMe } from "./me";
 import { createMember, listMembers, updateMember } from "./members";
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from "./notifications";
@@ -590,16 +596,13 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     return sendDownload(reply, file.fileName, "application/json; charset=utf-8", JSON.stringify(file.data, null, 2));
   });
 
-  // Sends the CSV of items, goals, requests or check-ins (F46) to any linked member, with the artifact's columns.
-  // kpis.csv waits for KPIs (slice 9); any other name is unknown.
+  // Sends the CSV of items, goals, requests, check-ins or KPI values (F46) to any linked member, with the artifact's
+  // columns. Any other name is unknown.
   app.get<{ Params: { fileName: string } }>(
     "/api/export/:fileName",
     { preHandler: requireUser(options.db, options.devAuth) },
     async (request, reply) => {
       const { fileName } = request.params;
-      if (fileName === "kpis.csv") {
-        return reply.code(404).send({ error: "kpis.csv comes with KPIs in slice 9." });
-      }
       const collection = ExportCsvCollectionSchema.safeParse(fileName.replace(/\.csv$/, ""));
       if (!fileName.endsWith(".csv") || !collection.success) {
         return reply.code(404).send({ error: "No such export." });
@@ -1072,6 +1075,72 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         return reply.code(400).send({ error: "The goal id must be a whole number." });
       }
       return sendItemResult(reply, await deleteGoal(options.db, id, toActor(request.me!)), 200);
+    },
+  );
+
+  // Lists the KPIs that are not deleted, archived ones too, in their saved order (F34), for any linked member.
+  app.get("/api/kpis", { preHandler: requireUser(options.db, options.devAuth) }, async () => listKpis(options.db));
+
+  // Adds a KPI (F34) with the "New KPI" form. Admin only, with the artifact's refusal; history in the same transaction.
+  app.post(
+    "/api/kpis",
+    { preHandler: requireAdmin(options.db, options.devAuth, kpiRefusals.definitions.error) },
+    async (request, reply) => {
+      const body = KpiCreateSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await createKpi(options.db, body.data, toActor(request.me!)), 201);
+    },
+  );
+
+  // Changes only the sent fields of a KPI (F34), archiving included; there is no delete. Admin only, with the
+  // artifact's refusal; history in the same transaction.
+  app.patch<{ Params: { id: string } }>(
+    "/api/kpis/:id",
+    { preHandler: requireAdmin(options.db, options.devAuth, kpiRefusals.definitions.error) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The KPI id must be a whole number." });
+      }
+      const changes = KpiUpdateSchema.safeParse(request.body);
+      if (!changes.success) {
+        return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
+      }
+      return sendItemResult(reply, await updateKpi(options.db, id, changes.data, toActor(request.me!)), 200);
+    },
+  );
+
+  // Lists the KPI values from one month to another (F34), for any linked member: typed values and the automatic
+  // KPIs' values computed now. `?from=&to=` are both required, at most 36 months.
+  app.get("/api/kpi-values", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const query = KpiValueListQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
+    }
+    return listKpiValues(options.db, query.data.from, query.data.to);
+  });
+
+  // Saves or clears (v null) one month's value of a KPI (F34). Needs `numbers`, with the artifact's refusal;
+  // an automatic KPI is refused.
+  app.put<{ Params: { kpiId: string; month: string } }>(
+    "/api/kpi-values/:kpiId/:month",
+    { preHandler: requirePermission(options.db, options.devAuth, "numbers", kpiRefusals.numbers.error) },
+    async (request, reply) => {
+      const kpiId = readRecordId(request.params.kpiId);
+      if (kpiId === null) {
+        return reply.code(400).send({ error: "The KPI id must be a whole number." });
+      }
+      const month = MonthSchema.safeParse(request.params.month);
+      if (!month.success) {
+        return reply.code(400).send({ error: describeInvalidInput(month.error.issues) });
+      }
+      const body = KpiValueUpdateSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await saveKpiValue(options.db, kpiId, month.data, body.data.v, toActor(request.me!)), 200);
     },
   );
 
