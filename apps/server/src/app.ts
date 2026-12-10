@@ -37,6 +37,7 @@ import {
   MilestoneUpdateSchema,
   NotificationListQuerySchema,
   NotificationReadSchema,
+  OutputQuerySchema,
   PermissionCellUpdateSchema,
   PermissionSchema,
   PrefsSchema,
@@ -103,6 +104,7 @@ import {
 import { resolveMe } from "./me";
 import { createMember, listMembers, updateMember } from "./members";
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from "./notifications";
+import { readOutput } from "./output";
 import { readPrefs, savePrefs } from "./prefs";
 import { convertRequest } from "./request-convert";
 import { readRequestHistoryFeed } from "./request-history";
@@ -917,6 +919,16 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
       return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
     }
     return listCheckins(options.db, query.data);
+  });
+
+  // Counts the approved work and done routine ticks of a period of India days (F31, Output dashboard), by person or
+  // by brand, with the people table, for any linked member. from, to and by are required; at most 366 days.
+  app.get("/api/output", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const query = OutputQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
+    }
+    return readOutput(options.db, query.data);
   });
 
   // Saves the caller's check-in for today, India time (F6, F7): 1 to 200 open projects and tasks, each under the

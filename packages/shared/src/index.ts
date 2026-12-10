@@ -751,6 +751,39 @@ export const CheckinListQuerySchema = z
   );
 export type CheckinListQuery = z.infer<typeof CheckinListQuerySchema>;
 
+// The longest period GET /api/output counts, in days, both ends included (a leap year).
+const maximumOutputPeriodDays = 366;
+
+// The query of GET /api/output (F31): the India days the period starts and ends on, both included, at most 366 days,
+// and whether the counts are grouped by person or by brand. All three are required.
+export const OutputQuerySchema = z
+  .object({ from: DaySchema, to: DaySchema, by: z.enum(["person", "brand"]) })
+  .refine((query) => query.from <= query.to, "from must be on or before to.")
+  .refine(
+    (query) => Date.parse(query.to) - Date.parse(query.from) < maximumOutputPeriodDays * 24 * 60 * 60 * 1000,
+    `The period can be at most ${maximumOutputPeriodDays} days.`,
+  );
+export type OutputQuery = z.infer<typeof OutputQuerySchema>;
+
+// The answer of GET /api/output (F31, computed on the server, Q31). Each row is the sum of quantities of the approved
+// work and done routine ticks of one key (a member id or brand code, "none" when there is no owner or brand) and one
+// activity type ("" when the card has none). Each person row is one active member, or another member with counted
+// work; the percentages are whole numbers and null means "no data" (Q42).
+export const OutputSchema = z.object({
+  rows: z.array(z.object({ key: z.string(), actType: z.string(), count: z.number().int() })),
+  people: z.array(
+    z.object({
+      member: z.number().int(),
+      activities: z.number().int(),
+      approvedItems: z.number().int(),
+      routineTicks: z.number().int(),
+      onTimePct: z.number().int().nullable(),
+      approvalRatePct: z.number().int().nullable(),
+    }),
+  ),
+});
+export type Output = z.infer<typeof OutputSchema>;
+
 // One item's light in POST /api/checkins. A note is required unless the light is On track, and Blocked uses the
 // blocker or else the note; the server checks both, with the artifact's message naming the light.
 const CheckinEntryInputSchema = z.strictObject({

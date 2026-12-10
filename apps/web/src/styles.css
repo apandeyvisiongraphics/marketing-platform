@@ -675,6 +675,34 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .settings-row-text a { color: inherit; font-weight: 700; text-decoration: none; }
 .settings-row-text a:hover { text-decoration: underline; }
 
+/* Output dashboard (legacy .tb-label, .tb-sep, button.stat, .o-tbl, .o-q and .o-note, lines 291, 312, 318 and 742-755):
+   the toolbar's labels and separator, the clickable stat, the People table and matrix with area, total and untagged
+   rows, the count buttons and the drill-down entries. */
+.toolbar-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.toolbar-separator { width: 1px; align-self: stretch; background: var(--line); }
+.output-period-label { min-width: 120px; text-align: center; }
+.stat-button { display: grid; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; }
+.stat:has(.stat-button):hover { border-color: var(--ink-3); }
+.output-panel { margin-bottom: 12px; }
+.output-table-frame { border: 0; }
+.output-table td, .output-table th { white-space: nowrap; }
+.output-table .number { text-align: right; font-variant-numeric: tabular-nums; }
+.output-table tbody tr { cursor: default; }
+.output-matrix td:first-child, .output-matrix th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+.output-matrix th:first-child { z-index: 2; }
+.output-matrix tr.output-area td { background: var(--col); font: 400 8.5px/1.6 var(--font-brand); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-2); padding-top: 6px; padding-bottom: 6px; }
+.output-matrix tr.output-sub td { font-weight: 700; background: var(--accent-soft); }
+.output-matrix tr.output-total td { font-weight: 800; background: var(--col-2); border-top: 2px solid var(--ink-3); }
+.output-matrix tr.output-untagged td:first-child { color: var(--bad); font-weight: 700; }
+.output-count button { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: inherit; }
+.output-count button:hover { color: var(--accent); text-decoration: underline; }
+.output-count.selected { outline: 2px solid var(--accent); outline-offset: -2px; }
+.output-zero { color: var(--ink-3); }
+.output-empty { margin: 0; font-size: 13px; }
+.output-page-note { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-3); }
+.output-quantity { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.modal.output-drill { width: min(720px, calc(100vw - 32px)); }
+
 /* Home: stat buttons, the panel heading with a link on the right, goal rows, and bar rows with a label, a track and a
    value (legacy "button.stat", "h2 .sp", "hbar" and goalsPanel, lines 290-291, 372-376 and 2150). */
 button.stat { text-align: left; color: inherit; }
