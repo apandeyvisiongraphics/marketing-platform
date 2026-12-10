@@ -233,7 +233,7 @@ function findRoutinePercent(routines: Item[], periodDay: string): number | null 
 }
 
 // A routine's state in the period of its cadence that holds the given day; "todo" when not ticked (legacy rState).
-function findRoutineState(routine: Item, periodDay: string): Item["log"][number]["s"] {
+export function findRoutineState(routine: Item, periodDay: string): Item["log"][number]["s"] {
   const periodKey = findPeriodKey(routine.cadence ?? "daily", periodDay);
   return routine.log.find((entry) => entry.periodKey === periodKey)?.s ?? "todo";
 }
@@ -263,7 +263,7 @@ function isInWeek(day: string, monday: string): boolean {
 }
 
 // Writes `@{memberId}` mentions as "@<name>", or "@someone" for an unknown member (legacy toDisplay).
-function showMentions(text: string, memberNames: Map<number, string>): string {
+export function showMentions(text: string, memberNames: Map<number, string>): string {
   return text.replace(/@\{(\d{1,9})\}/g, (_mention, id: string) => `@${memberNames.get(Number(id)) ?? "someone"}`);
 }
 
@@ -285,7 +285,7 @@ function addDays(day: string, days: number): string {
 }
 
 // The India day of a moment, as "YYYY-MM-DD".
-function indiaDay(timestamp: string): string {
+export function indiaDay(timestamp: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(timestamp));
 }
 

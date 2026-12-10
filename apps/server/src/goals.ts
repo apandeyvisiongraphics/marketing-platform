@@ -196,7 +196,7 @@ async function replaceGoalKpis(db: Db, goalId: number, kpiIds: number[]) {
 }
 
 // Records one line of a goal's history: who, what action, and for a change the field, old and new value.
-async function writeGoalHistory(
+export async function writeGoalHistory(
   db: Db,
   goalId: number,
   by: number,

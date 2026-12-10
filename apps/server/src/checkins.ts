@@ -39,6 +39,16 @@ type PreparedEntry = { item: Item; h: Health; note: string; blocker: string };
 // Lists every member's check-ins from one India day to another, both included, oldest day first (F6).
 // Entries of deleted items are left out.
 export async function listCheckins(db: Db, query: CheckinListQuery): Promise<Checkin[]> {
+  return readCheckins(db, query.from, query.to);
+}
+
+// Lists every check-in of every day, oldest day first (the data export, F46). Entries of deleted items are left out.
+export async function listAllCheckins(db: Db): Promise<Checkin[]> {
+  return readCheckins(db, null, null);
+}
+
+// Reads the check-ins from one India day to another, both included; a null day leaves that end open.
+async function readCheckins(db: Db, from: string | null, to: string | null): Promise<Checkin[]> {
   const result = await db.query(
     `SELECT daily.date::text AS date, daily.member_id, daily."by", daily.at,
        COALESCE(json_agg(json_build_object('itemId', entry.item_id, 'h', entry.health, 'note', entry.note,
@@ -47,10 +57,10 @@ export async function listCheckins(db: Db, query: CheckinListQuery): Promise<Che
      FROM daily_checkins AS daily
      LEFT JOIN (checkin_entries AS entry JOIN items ON items.id = entry.item_id AND items.deleted_at IS NULL)
        ON entry.date = daily.date AND entry.member_id = daily.member_id
-     WHERE daily.date BETWEEN $1::date AND $2::date
+     WHERE ($1::date IS NULL OR daily.date >= $1::date) AND ($2::date IS NULL OR daily.date <= $2::date)
      GROUP BY daily.date, daily.member_id
      ORDER BY daily.date, daily.member_id`,
-    [query.from, query.to],
+    [from, to],
   );
   return result.rows.map((row) =>
     CheckinSchema.parse({
