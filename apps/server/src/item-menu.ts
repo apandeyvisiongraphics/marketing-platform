@@ -1,9 +1,6 @@
-import { TrashEntrySchema, type ItemDetail, type OkResult, type TrashEntry } from "@platform/shared";
+import type { ItemDetail, OkResult } from "@platform/shared";
 import { runInTransaction, type Db, type DbWithTransactions } from "./db";
 import { findItemDetail, lockItemById, lockOwnItem, refusals, writeHistory, type Actor, type ItemRefusal } from "./items";
-
-// The refusal of the restore route for an item that is not in the trash. The artifact has no such message, so it is ours.
-const notInTrash = { statusCode: 404, error: "This is not in the trash." } satisfies ItemRefusal;
 
 // Duplicates an item (F28, legacy dup) under the owner rule of the original, in one transaction. The copy is a fresh
 // to-do: see copyItemRow for what is reset. Its live sub-tasks and milestones are copied not done, its live links and
@@ -88,41 +85,4 @@ export async function deleteItem(db: DbWithTransactions, id: number, actor: Acto
     await writeHistory(transaction, id, actor.memberId, "deleted", null, null, null);
     return { ok: true } as const;
   });
-}
-
-// Restores an item from the trash (F28, legacy restoreTrash); the route checks `delete`, as for deleting.
-// It clears deletedAt and deletedBy, marks it changed and writes "Restored from trash", in one transaction.
-// Only the deletion is undone, so no later change is overwritten (spec: restore from trash).
-// Items deleted more than 30 days ago are refused, as the trash list does not show them.
-export async function restoreItem(db: DbWithTransactions, id: number, actor: Actor): Promise<OkResult | ItemRefusal> {
-  return runInTransaction(db, async (transaction) => {
-    if (!(await lockItemInTrash(transaction, id))) return notInTrash;
-    await transaction.query(
-      "UPDATE items SET deleted_at = NULL, deleted_by = NULL, updated_at = now(), updated_by = $2 WHERE id = $1",
-      [id, actor.memberId],
-    );
-    await writeHistory(transaction, id, actor.memberId, "restored", null, null, null);
-    return { ok: true } as const;
-  });
-}
-
-// Locks an item's row whether it is deleted or not, then tells whether it is in the trash: deleted in the last
-// 30 days. The lock waits for a purge or another restore of the same item, so each happens once.
-async function lockItemInTrash(db: Db, id: number): Promise<boolean> {
-  const result = await db.query(
-    "SELECT deleted_at > now() - interval '30 days' AS in_trash FROM items WHERE id = $1 FOR UPDATE",
-    [id],
-  );
-  return result.rows[0]?.in_trash === true;
-}
-
-// Lists the trash (F28, GET /api/trash): the items deleted in the last 30 days, the newest deletion first.
-export async function listTrash(db: Db): Promise<TrashEntry[]> {
-  const result = await db.query(
-    `SELECT id, title, deleted_at, deleted_by FROM items
-     WHERE deleted_at > now() - interval '30 days' ORDER BY deleted_at DESC, id DESC`,
-  );
-  return result.rows.map((row) =>
-    TrashEntrySchema.parse({ type: "items", id: row.id, title: row.title, at: (row.deleted_at as Date).toISOString(), by: row.deleted_by }),
-  );
 }

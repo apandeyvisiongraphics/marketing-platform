@@ -42,6 +42,18 @@ export async function listComments(db: Db, query: CommentListQuery): Promise<Com
   return result.rows.map(toComment);
 }
 
+// Lists the comments of every item, goal and request that is not deleted, oldest first (the data export, F46).
+export async function listAllComments(db: Db): Promise<Comment[]> {
+  const result = await db.query(
+    `SELECT id, record_type, record_id, "by", text, mentions, kind, health, at FROM comments
+     WHERE (record_type = 'items' AND record_id IN (SELECT id FROM items WHERE deleted_at IS NULL))
+       OR (record_type = 'goals' AND record_id IN (SELECT id FROM goals WHERE deleted_at IS NULL))
+       OR (record_type = 'requests' AND record_id IN (SELECT id FROM requests WHERE deleted_at IS NULL))
+     ORDER BY at, id`,
+  );
+  return result.rows.map(toComment);
+}
+
 // Adds a comment (F17) in one transaction with its notifications, as legacy addComment: each active member @named
 // gets a "mention"; the record's owner or assignee gets a "comment" unless they were @named. notify leaves out the
 // author and inactive members. A deleted or unknown record answers its "not found".

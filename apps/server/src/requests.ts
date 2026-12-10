@@ -300,15 +300,16 @@ export async function markRequestChanged(db: Db, requestId: number, memberId: nu
 
 // Records one line of a request's history: who, what action, and for a change the field, old and new value.
 // "converted" is the convert to work (F14), "delivered" the move to Delivered when its work becomes Done (F5),
-// and the link and file actions are the ones items write (F25).
+// and the link and file actions are the ones items write (F25). `by` is null for a server job (the trash purge).
 export async function writeRequestHistory(
   db: Db,
   requestId: number,
-  by: number,
+  by: number | null,
   action:
     | "created"
     | "updated"
     | "deleted"
+    | "restored"
     | "converted"
     | "delivered"
     | "link_added"

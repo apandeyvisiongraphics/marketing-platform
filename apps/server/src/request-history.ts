@@ -20,6 +20,7 @@ const fieldLabels: Record<string, string> = {
   brief: "Creative brief",
   deliverableUrl: "Deliverable link",
   completedOn: "Completed on",
+  convertedTo: "Converted to",
 };
 
 // The artifact's labels of the request stages (legacy RSTAGE).
@@ -53,6 +54,7 @@ function describeRequestHistoryRow(row: Record<string, unknown>, names: Names): 
   if (row.legacy_text !== null) return String(row.legacy_text);
   if (row.action === "created") return "Request added";
   if (row.action === "deleted") return "Moved to trash";
+  if (row.action === "restored") return "Restored from trash";
   if (row.action === "converted") return "Converted to work";
   if (row.action === "delivered") return "Delivered: the linked work was approved";
   const attachmentText = describeAttachmentAction(String(row.action), row.new_value);

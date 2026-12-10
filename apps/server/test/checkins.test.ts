@@ -492,7 +492,7 @@ describe("trash purge", () => {
     await checkIn(team.member.user, [{ itemId: id, h: "on" }]);
     await client.query("UPDATE items SET deleted_at = now() - interval '31 days' WHERE id = $1", [id]);
     const purged = await purgeTrash(db, storage, { error: () => {} });
-    expect(purged).toContain(id);
+    expect(purged.items).toContain(id);
     expect(await selectRows("SELECT count(*)::int AS total FROM checkin_entries WHERE item_id = $1", [id])).toEqual([{ total: 0 }]);
     expect(await selectRows("SELECT count(*)::int AS total FROM daily_checkins WHERE member_id = $1", [team.member.member])).toEqual([
       { total: 1 },

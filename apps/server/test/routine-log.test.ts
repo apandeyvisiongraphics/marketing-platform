@@ -287,7 +287,7 @@ describe("trash purge", () => {
     const id = await createOldItem();
     await tick(team.member.user, id, `W${findMonday(today)}`, "done");
     await client.query("UPDATE items SET deleted_at = now() - interval '31 days' WHERE id = $1", [id]);
-    expect(await purgeTrash(db, storage, { error: () => {} })).toContain(id);
+    expect((await purgeTrash(db, storage, { error: () => {} })).items).toContain(id);
     expect(await selectRows("SELECT count(*)::int AS total FROM routine_log WHERE item_id = $1", [id])).toEqual([{ total: 0 }]);
   });
 });

@@ -3,6 +3,7 @@ import type { Me, Settings } from "@platform/shared";
 import { fetchSettings } from "./api";
 import { CheckinSettingsPanel } from "./CheckinSettingsPanel";
 import { PageHeader } from "./PageHeader";
+import { SettingsDataTab } from "./SettingsDataTab";
 import { ServerJobsPanel } from "./ServerJobsPanel";
 import { SettingsListsTab } from "./SettingsListsTab";
 import { SettingsQuartersTab } from "./SettingsQuartersTab";
@@ -22,8 +23,7 @@ const settingsTabs = [
 
 // The Settings page (F44, legacy VIEWR.setup, lines 3077-3083): the header with the help for admins or for everyone else,
 // the tabs (Lists first) and the open tab. Every save shows its toast or the server's refusal, then the settings are
-// fetched again; a saved panel starts again from the saved values. Data & backups comes in a later part and shows
-// "Coming soon" for now.
+// fetched again; a saved panel starts again from the saved values.
 export function SettingsPage({ me }: { me: Me }) {
   const isAdmin = me.role === "admin";
   const [tab, setTab] = useState("lists");
@@ -88,7 +88,7 @@ export function SettingsPage({ me }: { me: Me }) {
       const escalationDays = loaded.reminders.escDays;
       return <SettingsRemindersTab key={`${refusedSaveCount} ${escalationDays}`} userId={me.user.id} escalationDays={escalationDays} canEdit={isAdmin} onSave={runSave} />;
     }
-    return <p className="empty-state">Coming soon</p>;
+    return <SettingsDataTab me={me} showToast={(message) => setToast({ message })} />;
   }
 
   return (

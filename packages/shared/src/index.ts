@@ -690,10 +690,10 @@ export type ItemBulkResult = { updated: number[] };
 // The body of POST /api/items/:id/duplicate (F28): nothing to send. The answer is the new copy, an ItemDetail.
 export const ItemDuplicateSchema = z.strictObject({});
 
-// One record in the trash (F28): deleted in the last 30 days and not purged yet. Only items can be deleted
-// until requests and goals come (slices 5 and 6), so `type` is "items". `at` and `by` say when and by whom.
+// One record in the trash (F28, F46): an item, goal or request deleted in the last 30 days and not purged yet.
+// `at` and `by` say when and by whom.
 export const TrashEntrySchema = z.object({
-  type: z.literal("items"),
+  type: z.enum(["items", "goals", "requests"]),
   id: z.number().int(),
   title: z.string(),
   at: TimestampSchema,
@@ -706,6 +706,15 @@ export const TrashRestoreSchema = z.strictObject({});
 
 // The answer of DELETE /api/items/:id (moved to the trash) and POST /api/trash/:type/:id/restore.
 export type OkResult = { ok: true };
+
+// The body of POST /api/demo/trash-all (F46, admin only): nothing to send.
+export const DemoTrashAllSchema = z.strictObject({});
+
+// The answer of POST /api/demo/trash-all: how many DEMO items, goals and requests were moved to the trash.
+export type DemoTrashAllResult = { trashed: number };
+
+// The collections GET /api/export/:collection.csv sends (F46). kpis.csv comes with KPIs in slice 9 (Q39).
+export const ExportCsvCollectionSchema = z.enum(["items", "goals", "requests", "checkins"]);
 
 // One item's check-in on a day (F6): its light, note, blocker, kind and when it was saved.
 export const CheckinEntrySchema = z.object({
@@ -1233,6 +1242,33 @@ export const LegacyLookupParamsSchema = z.object({
 
 // The answer of GET /api/legacy/:type/:legacyId: the record's new id.
 export type LegacyLookup = { type: z.infer<typeof LegacyLookupParamsSchema>["type"]; id: number };
+
+// The answer of GET /api/export.json (F46, slice 8 brief decision 10), downloaded as marketing-desk-<India day>.json.
+// exportedBy is the caller's member id. dictionary says, per collection, what it holds and what each field means
+// (legacy DICT). collections hold the records that are not deleted, in their API shapes: every member (removed ones
+// too), only the caller's own notifications, the KPIs as the minimal table holds them until slice 9 (Q39), and the
+// GET /api/trash entries.
+export type DataExport = {
+  app: "Marketing Desk";
+  schemaVersion: 1;
+  exportedAt: string;
+  exportedBy: number;
+  timezone: "Asia/Kolkata";
+  settings: Settings;
+  dictionary: Record<string, { desc: string; fields: Record<string, string> }>;
+  collections: {
+    members: Member[];
+    goals: Goal[];
+    items: Item[];
+    requests: Request[];
+    comments: Comment[];
+    notifs: Notification[];
+    checkins: Checkin[];
+    updates: Update[];
+    kpis: { id: number; name: string; archived: boolean; order: number | null }[];
+    trash: TrashEntry[];
+  };
+};
 
 // Every error answer: 400 bad input, 401 not signed in, 403 not allowed,
 // 404 not found, 409 conflict (for example an undo after someone else changed the record).

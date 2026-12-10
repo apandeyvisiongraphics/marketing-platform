@@ -12,6 +12,8 @@ import {
   DateChangeSchema,
   DateRequestApproveSchema,
   DateRequestDeclineSchema,
+  DemoTrashAllSchema,
+  ExportCsvCollectionSchema,
   GoalCreateSchema,
   GoalUpdateSchema,
   HistoryQuerySchema,
@@ -66,6 +68,9 @@ import type { DbWithTransactions } from "./db";
 import { requireAdmin, requirePermission, requireSignedIn, requireUser } from "./auth";
 import { copyYesterdayCheckins, listCheckins, saveCheckins } from "./checkins";
 import { addComment, deleteComment, listComments } from "./comments";
+import { buildCsvExport } from "./csv-export";
+import { buildDataExport } from "./data-export";
+import { trashAllDemoRecords } from "./demo-trash";
 import type { FileStorage } from "./file-storage";
 import { createGoal, deleteGoal, findGoalIdByLegacyId, goalRefusals, listGoals, updateGoal } from "./goals";
 import {
@@ -80,7 +85,7 @@ import { bulkUpdateItems } from "./item-bulk";
 import { approveDateRequest, changeItemDate, declineDateRequest } from "./item-dates";
 import { readGoalHistoryFeed } from "./goal-history";
 import { readItemHistoryFeed } from "./item-history";
-import { deleteItem, duplicateItem, listTrash, restoreItem } from "./item-menu";
+import { deleteItem, duplicateItem } from "./item-menu";
 import { addMilestones, updateMilestone } from "./item-milestones";
 import { approveItem, sendItemBack, submitItemForReview } from "./item-review";
 import { addSubtasks, reorderSubtasks, updateSubtask } from "./item-subtasks";
@@ -122,6 +127,7 @@ import {
   saveTemplate,
 } from "./settings";
 import { addUpdate, deleteUpdate, listUpdates, pinUpdate } from "./team-updates";
+import { listTrash, restoreFromTrash } from "./trash";
 import { listUsers } from "./users";
 import { buildWeeklySheet } from "./weekly-sheet";
 
@@ -543,21 +549,62 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
   // Lists what was deleted in the last 30 days, newest first, for any linked member (F28, F46).
   app.get("/api/trash", { preHandler: requireUser(options.db, options.devAuth) }, async () => listTrash(options.db));
 
-  // Restores a record from the trash (F28), with the same permission as deleting it. Only items can be deleted yet.
+  // Restores an item, goal or request from the trash (F28, F46), with the same permission as deleting it: `delete`,
+  // `goals` or `pipeline`, checked in restoreFromTrash.
   app.post<{ Params: { type: string; id: string } }>(
     "/api/trash/:type/:id/restore",
-    { preHandler: requirePermission(options.db, options.devAuth, "delete", "Only Priyanka or Amit can restore deleted work.") },
+    { preHandler: requireUser(options.db, options.devAuth) },
     async (request, reply) => {
       const type = TrashEntrySchema.shape.type.safeParse(request.params.type);
       const id = readRecordId(request.params.id);
       if (!type.success || id === null) {
-        return reply.code(400).send({ error: 'The type must be "items" and the id a whole number.' });
+        return reply.code(400).send({ error: "The type must be items, goals or requests and the id a whole number." });
       }
       const body = TrashRestoreSchema.safeParse(request.body);
       if (!body.success) {
         return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
       }
-      return sendItemResult(reply, await restoreItem(options.db, id, toActor(request.me!)), 200);
+      return sendItemResult(reply, await restoreFromTrash(options.db, type.data, id, toActor(request.me!)), 200);
+    },
+  );
+
+  // Moves every DEMO item, goal and request to the trash in one transaction (F46). Admin only (Q8), with the
+  // artifact's DEMO refusal.
+  app.post(
+    "/api/demo/trash-all",
+    { preHandler: requireAdmin(options.db, options.devAuth, refusals.demoLabel.error) },
+    async (request, reply) => {
+      const body = DemoTrashAllSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return trashAllDemoRecords(options.db, request.me!.memberId!);
+    },
+  );
+
+  // Sends "Download everything (JSON)" (F46) to any linked member: settings, data dictionary and every collection
+  // without deleted records, with only the caller's own notifications. It always downloads and is never kept in a
+  // shared cache.
+  app.get("/api/export.json", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const file = await buildDataExport(options.db, request.me!.memberId!);
+    return sendDownload(reply, file.fileName, "application/json; charset=utf-8", JSON.stringify(file.data, null, 2));
+  });
+
+  // Sends the CSV of items, goals, requests or check-ins (F46) to any linked member, with the artifact's columns.
+  // kpis.csv waits for KPIs (slice 9); any other name is unknown.
+  app.get<{ Params: { fileName: string } }>(
+    "/api/export/:fileName",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const { fileName } = request.params;
+      if (fileName === "kpis.csv") {
+        return reply.code(404).send({ error: "kpis.csv comes with KPIs in slice 9." });
+      }
+      const collection = ExportCsvCollectionSchema.safeParse(fileName.replace(/\.csv$/, ""));
+      if (!fileName.endsWith(".csv") || !collection.success) {
+        return reply.code(404).send({ error: "No such export." });
+      }
+      return sendDownload(reply, fileName, "text/csv; charset=utf-8", await buildCsvExport(options.db, collection.data));
     },
   );
 
@@ -1215,6 +1262,18 @@ async function readUploadedFilePart(request: FastifyRequest): Promise<MultipartF
 // Tells whether an error is the multipart plugin refusing a text field (the limits allow none).
 function isFieldsLimitError(error: unknown): boolean {
   return error instanceof Object && "code" in error && error.code === "FST_FIELDS_LIMIT";
+}
+
+// Answers with a file the browser saves under the given name: a safe content type, nosniff and a sandbox policy,
+// so it never runs inside the app, and never kept in a shared cache.
+function sendDownload(reply: FastifyReply, fileName: string, contentType: string, content: string) {
+  return reply
+    .header("Content-Type", contentType)
+    .header("Content-Disposition", describeDownload(fileName))
+    .header("X-Content-Type-Options", "nosniff")
+    .header("Content-Security-Policy", "sandbox; default-src 'none'")
+    .header("Cache-Control", "private, no-store")
+    .send(content);
 }
 
 // The Content-Disposition header that makes the browser save a file under its name: a plain ASCII name
