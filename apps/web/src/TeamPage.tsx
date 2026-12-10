@@ -4,6 +4,7 @@ import { AddMemberRow } from "./AddMemberRow";
 import { fetchAllMembers, updateMember } from "./api";
 import { ManagersPanel } from "./ManagersPanel";
 import { PageHeader } from "./PageHeader";
+import { PermissionMatrix } from "./PermissionMatrix";
 import { findInitials } from "./ReviewQueueCard";
 import { roleLabels } from "./roleLabels";
 import { Toast, type ToastMessage } from "./Toast";
@@ -242,6 +243,7 @@ export function TeamPage({ userId, ownMemberId, isAdmin }: { userId: number; own
         </section>
       )}
       {members && <ManagersPanel userId={userId} members={members} isAdmin={isAdmin} onSaved={reloadMembers} setToast={setToast} />}
+      <PermissionMatrix userId={userId} isAdmin={isAdmin} setToast={setToast} />
       <Toast toast={toast} setToast={setToast} />
     </section>
   );

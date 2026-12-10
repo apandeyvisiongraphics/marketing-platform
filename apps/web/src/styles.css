@@ -120,6 +120,11 @@ select, input[type="email"], input[type="url"], input[type="text"], input[type="
 .manager-list { display: grid; gap: 6px; }
 .manager-row { display: flex; align-items: center; gap: 8px; background: var(--col); border-radius: 8px; padding: 6px 8px; }
 .manager-name { flex: 1; }
+.permission-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.permission-table th { text-align: left; font: 400 8.5px/1.4 var(--font-brand); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); padding: 9px 10px; border-bottom: 1px solid var(--line); }
+.permission-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.permission-table tr:last-child td { border-bottom: 0; }
+.permission-table th:not(:first-child), .permission-table td:not(:first-child) { text-align: center; width: 90px; }
 .team-list input.team-colour-field { width: 36px; height: 30px; padding: 0; border: 0; background: none; }
 .removed-member { opacity: 0.55; }
 .team-member-name { font-weight: 600; }

@@ -22,6 +22,7 @@ import type {
   ItemUpdate,
   LegacyLookup,
   LinkCreate,
+  MatrixRole,
   Me,
   Member,
   MemberCreate,
@@ -32,6 +33,7 @@ import type {
   Notification,
   NotificationReadAllResult,
   OkResult,
+  Permission,
   Prefs,
   QuarterSetting,
   QuarterUpdate,
@@ -124,6 +126,16 @@ export async function savePrefs(userId: number, prefs: Prefs["prefs"]): Promise<
 // Gets the settings lists (work types, brands, activity types, content types…) for the item screens.
 export async function fetchSettings(userId: number): Promise<Settings> {
   const response = await fetch("/api/settings", { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Ticks or unticks one cell of the permission matrix for Operations or Member (admin only) and returns the whole matrix.
+export async function savePermission(userId: number, permission: Permission, role: MatrixRole, allowed: boolean): Promise<Settings["perms"]> {
+  const response = await fetch(`/api/settings/perms/${permission}/${role}`, {
+    method: "PUT",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify({ allowed }),
+  });
   return readResponse(response);
 }
 
