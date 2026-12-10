@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import type { Prefs } from "@platform/shared";
 
 type Theme = "auto" | "light" | "dark";
@@ -44,7 +44,8 @@ export function ThemeSwitch({ prefs, prefsError, setPref }: ThemeSwitchProps) {
   }, [savedTheme]);
 
   // Sets data-theme on the page root like the legacy page (none for Auto) and keeps the copy in this browser.
-  useEffect(() => {
+  // It runs before the browser paints, so a dark theme never shows one light frame first.
+  useLayoutEffect(() => {
     if (theme === "auto") document.documentElement.removeAttribute("data-theme");
     else document.documentElement.setAttribute("data-theme", theme);
     try {
