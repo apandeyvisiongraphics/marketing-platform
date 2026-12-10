@@ -244,20 +244,18 @@ export function App() {
   const chosenBrand = prefsState ? readTextPref(prefsState, "gBrand", "") : "";
   const brand = brands.some((value) => value.id === chosenBrand) ? chosenBrand : "";
 
-  // Draws the open page for a linked account. Team & permissions is for admins only; others see Home instead.
+  // Draws the open page for a linked account. Team & permissions is read-only for non-admins (slice 8, decision 16).
   // Home shows only its Key updates panel for now (slice 7, decision 9).
   function renderPage(me: Me, prefs: Prefs["prefs"]) {
-    const isAdmin = me.role === "admin";
-    const shownPage = openPage.page.adminOnly && !isAdmin ? homeOpenPage : openPage;
-    if (shownPage.page.id === "perms") return <TeamPage userId={me.user.id} ownMemberId={me.memberId!} />;
-    if (shownPage.page.id === "home") return <HomePage key={me.user.id} me={me} />;
-    if (shownPage.page.id === "check-in") {
+    if (openPage.page.id === "perms") return <TeamPage userId={me.user.id} ownMemberId={me.memberId!} isAdmin={me.role === "admin"} />;
+    if (openPage.page.id === "home") return <HomePage key={me.user.id} me={me} />;
+    if (openPage.page.id === "check-in") {
       return <CheckinPage key={me.user.id} me={me} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
     }
-    if (shownPage.page.id === "my-work") {
+    if (openPage.page.id === "my-work") {
       return <MyWorkPage key={me.user.id} me={me} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} prefs={prefs} setPref={setPref} />;
     }
-    if (shownPage.page.id === "inbox") {
+    if (openPage.page.id === "inbox") {
       return (
         <InboxPage
           key={me.user.id}
@@ -273,10 +271,10 @@ export function App() {
         />
       );
     }
-    if (shownPage.page.id === "review") {
+    if (openPage.page.id === "review") {
       return <ReviewQueuePage key={me.user.id} me={me} brand={brand} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
     }
-    if (shownPage.page.id === "goals") {
+    if (openPage.page.id === "goals") {
       return (
         <GoalsPage
           key={me.user.id}
@@ -291,7 +289,7 @@ export function App() {
         />
       );
     }
-    if (shownPage.page.id === "pipeline") {
+    if (openPage.page.id === "pipeline") {
       return (
         <PipelinePage
           key={me.user.id}
@@ -307,12 +305,12 @@ export function App() {
         />
       );
     }
-    if (itemListPageIds.includes(shownPage.page.id)) {
+    if (itemListPageIds.includes(openPage.page.id)) {
       return (
         <ItemListPage
-          key={`${me.user.id}-${shownPage.page.id}`}
+          key={`${me.user.id}-${openPage.page.id}`}
           me={me}
-          isProjects={shownPage.page.id === "projects"}
+          isProjects={openPage.page.id === "projects"}
           openItemId={openItemId}
           onOpenItem={openItem}
           onCloseItem={closeItem}
@@ -324,7 +322,7 @@ export function App() {
     }
     return (
       <section>
-        <PageHeader kicker={shownPage.section} title={shownPage.page.title} />
+        <PageHeader kicker={openPage.section} title={openPage.page.title} />
         <p className="empty-state">Coming soon</p>
       </section>
     );

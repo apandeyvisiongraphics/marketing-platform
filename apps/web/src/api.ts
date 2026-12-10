@@ -83,7 +83,8 @@ export async function fetchAllMembers(userId: number): Promise<Member[]> {
   return readResponse(response);
 }
 
-// Changes a team member's email or active flag (admin only) and returns the saved member.
+// Changes a team member's names, email, role, colour, manager flag, order or active flag (admin only)
+// and returns the saved member.
 export async function updateMember(userId: number, memberId: number, update: MemberUpdate): Promise<Member> {
   const response = await fetch(`/api/members/${memberId}`, {
     method: "PATCH",

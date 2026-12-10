@@ -113,6 +113,8 @@ select, input[type="email"], input[type="url"], input[type="text"], input[type="
 .team-list td:first-child { border-radius: 8px 0 0 8px; }
 .team-list td:last-child { border-radius: 0 8px 8px 0; }
 .team-list input { width: 280px; max-width: 100%; }
+.team-list input.team-name-field { width: 140px; }
+.team-list input.team-colour-field { width: 36px; height: 30px; padding: 0; border: 0; background: none; }
 .removed-member { opacity: 0.55; }
 .team-member-name { font-weight: 600; }
 .team-member-actions { text-align: right; white-space: nowrap; }
