@@ -75,7 +75,7 @@ import { bulkUpdateItems } from "./item-bulk";
 import { approveDateRequest, changeItemDate, declineDateRequest } from "./item-dates";
 import { readGoalHistoryFeed } from "./goal-history";
 import { readItemHistoryFeed } from "./item-history";
-import { deleteItem, duplicateItem, listTrash, restoreItem } from "./item-menu";
+import { deleteItem, duplicateItem } from "./item-menu";
 import { addMilestones, updateMilestone } from "./item-milestones";
 import { approveItem, sendItemBack, submitItemForReview } from "./item-review";
 import { addSubtasks, reorderSubtasks, updateSubtask } from "./item-subtasks";
@@ -106,6 +106,7 @@ import {
 import { setRoutineState } from "./routine-log";
 import { readSettings, savePermission, saveQuarter } from "./settings";
 import { addUpdate, deleteUpdate, listUpdates, pinUpdate } from "./team-updates";
+import { listTrash, restoreFromTrash } from "./trash";
 import { listUsers } from "./users";
 import { buildWeeklySheet } from "./weekly-sheet";
 
@@ -421,21 +422,22 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
   // Lists what was deleted in the last 30 days, newest first, for any linked member (F28, F46).
   app.get("/api/trash", { preHandler: requireUser(options.db, options.devAuth) }, async () => listTrash(options.db));
 
-  // Restores a record from the trash (F28), with the same permission as deleting it. Only items can be deleted yet.
+  // Restores an item, goal or request from the trash (F28, F46), with the same permission as deleting it: `delete`,
+  // `goals` or `pipeline`, checked in restoreFromTrash.
   app.post<{ Params: { type: string; id: string } }>(
     "/api/trash/:type/:id/restore",
-    { preHandler: requirePermission(options.db, options.devAuth, "delete", "Only Priyanka or Amit can restore deleted work.") },
+    { preHandler: requireUser(options.db, options.devAuth) },
     async (request, reply) => {
       const type = TrashEntrySchema.shape.type.safeParse(request.params.type);
       const id = readRecordId(request.params.id);
       if (!type.success || id === null) {
-        return reply.code(400).send({ error: 'The type must be "items" and the id a whole number.' });
+        return reply.code(400).send({ error: "The type must be items, goals or requests and the id a whole number." });
       }
       const body = TrashRestoreSchema.safeParse(request.body);
       if (!body.success) {
         return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
       }
-      return sendItemResult(reply, await restoreItem(options.db, id, toActor(request.me!)), 200);
+      return sendItemResult(reply, await restoreFromTrash(options.db, type.data, id, toActor(request.me!)), 200);
     },
   );
 

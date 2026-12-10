@@ -200,7 +200,7 @@ export async function writeGoalHistory(
   db: Db,
   goalId: number,
   by: number,
-  action: "created" | "updated" | "deleted",
+  action: "created" | "updated" | "deleted" | "restored",
   field: GoalField | null,
   oldValue: unknown,
   newValue: unknown,

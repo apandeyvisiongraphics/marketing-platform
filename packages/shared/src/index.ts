@@ -595,10 +595,10 @@ export type ItemBulkResult = { updated: number[] };
 // The body of POST /api/items/:id/duplicate (F28): nothing to send. The answer is the new copy, an ItemDetail.
 export const ItemDuplicateSchema = z.strictObject({});
 
-// One record in the trash (F28): deleted in the last 30 days and not purged yet. Only items can be deleted
-// until requests and goals come (slices 5 and 6), so `type` is "items". `at` and `by` say when and by whom.
+// One record in the trash (F28, F46): an item, goal or request deleted in the last 30 days and not purged yet.
+// `at` and `by` say when and by whom.
 export const TrashEntrySchema = z.object({
-  type: z.literal("items"),
+  type: z.enum(["items", "goals", "requests"]),
   id: z.number().int(),
   title: z.string(),
   at: TimestampSchema,

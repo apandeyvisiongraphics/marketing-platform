@@ -47,6 +47,7 @@ function describeGoalHistoryRow(row: Record<string, unknown>, names: GoalNames):
   if (row.legacy_text !== null) return String(row.legacy_text);
   if (row.action === "created") return "Created";
   if (row.action === "deleted") return "Moved to trash";
+  if (row.action === "restored") return "Restored from trash";
   const field = String(row.field);
   if (field === "archived" || field === "demo") return describeMenuChange(field, row.new_value);
   if (field === "order") return "Re-ordered";

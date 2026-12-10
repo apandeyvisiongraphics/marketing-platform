@@ -526,11 +526,11 @@ describe("POST /api/trash/:type/:id/restore", () => {
     expect((await requestAs(team.member.user, "GET", `/api/items/${id}`)).statusCode).toBe(404);
   });
 
-  // Only items can be restored yet; ids must be positive 32-bit numbers; the body must be empty.
+  // Only items, goals and requests can be restored; ids must be positive 32-bit numbers; the body must be empty.
   it.each([
-    ["another type", "goals", "1", {}, 'The type must be "items" and the id a whole number.'],
-    ["a malformed id", "items", "abc", {}, 'The type must be "items" and the id a whole number.'],
-    ["an id too large for the database", "items", "99999999999", {}, 'The type must be "items" and the id a whole number.'],
+    ["another type", "members", "1", {}, "The type must be items, goals or requests and the id a whole number."],
+    ["a malformed id", "items", "abc", {}, "The type must be items, goals or requests and the id a whole number."],
+    ["an id too large for the database", "items", "99999999999", {}, "The type must be items, goals or requests and the id a whole number."],
     ["a body with fields", "items", "1", { expectedUpdatedAt: "2026-12-08T10:00:00.000Z" }, 'Unrecognized key: "expectedUpdatedAt"'],
   ])("refuses %s with 400", async (_, type, idText, payload, error) => {
     const response = await requestAs(team.ops.user, "POST", `/api/trash/${type}/${idText}/restore`, payload);
@@ -577,7 +577,7 @@ describe("trash purge job", () => {
     await setDeletedDaysAgo(recent, 29);
 
     const log = createRecordingLog();
-    const purged = await purgeTrash(db, storage, log);
+    const purged = (await purgeTrash(db, storage, log)).items;
     expect(purged).toContain(id);
     expect(purged).not.toContain(recent);
     expect(await countRows("items", "id", [id])).toBe(0);
@@ -600,7 +600,7 @@ describe("trash purge job", () => {
     expect((await requestAs(team.ops.user, "GET", `/api/items/${recent}`)).statusCode).toBe(404);
     expect(await countRows("items", "id", [recent])).toBe(1);
 
-    expect(await purgeTrash(db, storage, log)).toEqual([]);
+    expect(await purgeTrash(db, storage, log)).toEqual({ items: [], goals: [], requests: [] });
     expect(existsSync(join(storageFolder, sharedFile.storageKey))).toBe(true);
     expect(log.errors).toEqual([]);
   });
@@ -620,7 +620,7 @@ describe("trash purge job", () => {
     };
     const log = createRecordingLog();
 
-    expect(await purgeTrash(db, flakyStorage, log)).toContain(id);
+    expect((await purgeTrash(db, flakyStorage, log)).items).toContain(id);
     expect(log.errors).toEqual([{ err: failure, storageKey: failing }]);
     expect(existsSync(join(storageFolder, files[0].storageKey))).toBe(false);
     expect(existsSync(join(storageFolder, files[1].storageKey))).toBe(true);

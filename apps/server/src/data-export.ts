@@ -3,13 +3,13 @@ import { listAllCheckins } from "./checkins";
 import { listAllComments } from "./comments";
 import type { Db } from "./db";
 import { listGoals } from "./goals";
-import { listTrash } from "./item-menu";
 import { listItems } from "./items";
 import { listMembers } from "./members";
 import { listNotifications } from "./notifications";
 import { listRequests } from "./requests";
 import { readSettings } from "./settings";
 import { listUpdates } from "./team-updates";
+import { listTrash } from "./trash";
 import { indiaDay } from "./weekly-sheet";
 
 // The JSON download and the name it is saved under.
