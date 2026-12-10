@@ -33,8 +33,9 @@ export function HomePage({ me }: { me: Me }) {
     setToast({ message });
   }
 
+  // The root is a div, so the panel is the only section holding its heading.
   return (
-    <section>
+    <div>
       <PageHeader kicker="Workspace" title="Home" />
       {loadError && (
         <p className="banner" role="alert">
@@ -50,6 +51,6 @@ export function HomePage({ me }: { me: Me }) {
         </div>
       )}
       <Toast toast={toast} setToast={setToast} />
-    </section>
+    </div>
   );
 }
