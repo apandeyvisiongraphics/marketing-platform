@@ -2,6 +2,7 @@ import type pg from "pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
 import { createPool, type Db, type DbWithTransactions } from "../src/db";
+import { defaultAppSettings } from "../src/defaults";
 import { cleanUpNotifications } from "../src/notifications";
 import { createTestStorage } from "./test-storage";
 
@@ -82,11 +83,18 @@ async function listMyNotificationIds(query: string): Promise<number[]> {
   return response.json().map((notification: { id: number }) => notification.id);
 }
 
-// Opens the test transaction and adds the two members.
+// Opens the test transaction and adds the default app settings, which signing in reads (an empty database has
+// none), and the two members.
 beforeEach(async () => {
   client = await pool.connect();
   await client.query("BEGIN");
   db = wrapForTransactions(client);
+  for (const key of ["perms", "checkin", "reminders", "jobs"] as const) {
+    await client.query(
+      "INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+      [key, JSON.stringify(defaultAppSettings[key])],
+    );
+  }
   team.me = await addPerson("Inboxme");
   team.other = await addPerson("Inboxother");
 });
