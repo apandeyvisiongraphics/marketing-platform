@@ -38,7 +38,8 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
  *   "Your access is turned off. Please contact an admin." (Q52).
  * - Legacy: a member opens Team & permissions read-only: every field is disabled and the admin buttons
  *   are not drawn (ro(), line 3084); the heading says "Only Amit changes these." (line 4090).
- *   Our platform: the Team page is admin only; the server refuses a member with 403.
+ *   Our platform: slice 1 made the page admin only; slice 8 copies legacy again (brief 8-admin decision 16):
+ *   a member opens it read-only (tests/e2e/team-admin.spec.ts). The server refuses a member with 403.
  *
  * Refused writes (F20)
  * - Legacy: denied() (line 3653) returns a toast that says who may do it, for example
@@ -248,15 +249,6 @@ test("a removed member drops out of the team list but stays in the full list", a
   const activeList = await (await request.get("/api/members", { headers: { "x-dev-user-id": String(ashaId) } })).json();
   expect(activeList.map((member: { fullName: string }) => member.fullName)).not.toContain(manu.fullName);
   expect((await listAllMembers(request)).map((member) => member.fullName)).toContain(manu.fullName);
-});
-
-test("a member does not see the Team page link", async ({ page }) => {
-  await signInAs(page, asha.userName);
-  await expect(page.getByRole("link", { name: labels.teamPageLink })).toBeVisible();
-
-  await signInAs(page, mira.userName);
-  await expect(page.getByText(`Signed in as ${mira.userName}`, { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: labels.teamPageLink })).toHaveCount(0);
 });
 
 test("the server refuses a member who tries to change an email", async ({ request }) => {

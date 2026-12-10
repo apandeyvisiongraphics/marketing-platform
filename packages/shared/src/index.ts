@@ -63,16 +63,48 @@ export const MemberListQuerySchema = z.object({
   all: z.literal("true").optional(),
 });
 
-// An email address: spaces around it are removed first, then the format is checked.
+// An email address: spaces around it are removed first, then the format is checked (at most 254 characters).
 // The server compares emails without regard to capital letters.
-const EmailSchema = z.string().trim().pipe(z.email("Enter a valid email address."));
+const EmailSchema = z
+  .string()
+  .trim()
+  .pipe(z.email("Enter a valid email address.").max(254, describeTooLong(254)));
 
-// The body of PATCH /api/members/:id in slice 1: only email and active (spec section 5, Q52).
-// email is trimmed and null clears it; active false = Remove from team, true = Reactivate.
-// Any other field is refused until it is built (slice 8).
+// A member's first name: trimmed, required, at most 200 characters (slice 8 brief, decisions 2 and 3).
+const MemberNameSchema = z
+  .string({ error: "Give a first name." })
+  .trim()
+  .min(1, "Give a first name.")
+  .max(200, describeTooLong(200));
+
+// A member's full name as typed: trimmed, at most 200 characters.
+const MemberFullNameSchema = z.string().trim().max(200, describeTooLong(200));
+
+// A colour written "#rrggbb", as the colour input sends it.
+const ColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Write the colour as #rrggbb.");
+
+// The body of POST /api/members (F21, legacy `madd`). The server keeps the first word of `name` as the first name,
+// and uses `fullName`, or the whole typed name when it is empty, as the full name. The member starts with role
+// member, the next colour of the legacy palette, active, and last in the order. `email` follows the PATCH rules.
+export const MemberCreateSchema = z.strictObject({
+  name: MemberNameSchema,
+  fullName: MemberFullNameSchema.optional(),
+  email: EmailSchema.optional(),
+});
+export type MemberCreate = z.infer<typeof MemberCreateSchema>;
+
+// The body of PATCH /api/members/:id (spec section 5, Q52, slice 8 brief decision 3). Only the sent fields change.
+// email is trimmed and null clears it; active false = Remove from team, true = Reactivate; an empty fullName
+// is saved as null (the full name then shows the first name); order places the member (smallest first).
 export const MemberUpdateSchema = z.strictObject({
+  name: MemberNameSchema.optional(),
+  fullName: MemberFullNameSchema.transform((fullName) => fullName || null).optional(),
   email: EmailSchema.nullable().optional(),
+  role: RoleSchema.optional(),
+  color: ColorSchema.optional(),
   active: z.boolean().optional(),
+  mgr: z.boolean().optional(),
+  order: z.number().int().min(-2147483648).max(2147483647).optional(),
 });
 export type MemberUpdate = z.infer<typeof MemberUpdateSchema>;
 
@@ -192,6 +224,14 @@ const PermissionCellSchema = z.object({
   ops: z.union([z.literal(0), z.literal(1)]),
   member: z.union([z.literal(0), z.literal(1)]),
 });
+
+// The roles whose column of the permission matrix an admin may change (`:role` of PUT /api/settings/perms/...).
+// The admin column is fixed: admin may do everything.
+export const MatrixRoleSchema = PermissionCellSchema.keyof();
+export type MatrixRole = z.infer<typeof MatrixRoleSchema>;
+
+// The body of PUT /api/settings/perms/:permission/:role (F21): whether that role now has that permission.
+export const PermissionCellUpdateSchema = z.strictObject({ allowed: z.boolean() });
 
 // One goal quarter column in settings (F15): its code, and whether it is hidden or archived.
 // It is also the answer of PUT /api/settings/quarters/:id.
