@@ -3,8 +3,8 @@ import { isKnownActivityType, type OutputEvent } from "./outputEvents";
 
 // The stats row of the Output dashboard (legacy VIEWR.output head, line 4426), over everyone's output of the period:
 // Activities (the server's total), Approved work items, Routine ticks, On time (approved work with a due date finished
-// by it) and "Approved, no activity type", counted from the same events as the drill-down (decision 8). The route
-// gives approval rates per person only, without the counts behind them, so the team's Approval rate shows "—".
+// by it) and "Approved, no activity type", counted from the same events as the drill-down (decision 8). Legacy's team
+// Approval rate is left out: the route gives approval rates per person only, without the counts behind them.
 // "Approved, no activity type" is red and opens its work when it is not zero.
 export function OutputStats({
   activities,
@@ -26,7 +26,6 @@ export function OutputStats({
     { label: "Approved work items", value: String(work.length), tone: "" },
     { label: "Routine ticks", value: String(events.length - work.length), tone: "" },
     { label: "On time", value: withDueDate.length ? `${Math.round((onTimeCount / withDueDate.length) * 100)}%` : "—", tone: "" },
-    { label: "Approval rate", value: "—", tone: "" },
   ];
   return (
     <ul className="stats" aria-label="Output stats">
