@@ -13,7 +13,8 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
  *   ("n/total"). Overdue opens My work for everyone, New requests the Pipeline, Needs review the Review queue.
  * - Needs attention (L:2124-2137): blocked, late, at risk, overdue, passed milestone; the first 10 rows, then
  *   "See all N". Milestones in the next 14 days (L:2138-2143): undone milestones of open projects, the first 12.
- * - Goals · <Qn YYYY> with "All goals" (L:2144-2147): the goals of this quarter.
+ * - Goals · <quarter> with "All goals" (L:2144-2147): the goals of this quarter. Legacy writes "Q4 2026"; our platform
+ *   shows the code "2026-Q4" (DECISIONS "Quarter label").
  * - Team workload (L:2148-2152): one row per member, "N open (M late) · K routines"; our platform leaves managers out
  *   (decision 10, DEC:252).
  * - Recent activity (L:2153-2160): the newest 14 history lines of items, goals and requests, each naming the record.
@@ -102,12 +103,8 @@ function formatLongDay(day: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric" }).format(new Date(Date.parse(day)));
 }
 
-// Gives the label of the quarter a date is in, as legacy qLabel does, for example "Q4 2026".
-function quarterLabel(day: string): string {
-  return `Q${Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1} ${day.slice(0, 4)}`;
-}
-
-// Gives the code of the quarter a date is in, for example "2026-Q4".
+// Gives the code of the quarter a date is in, for example "2026-Q4". Screens show the code, not legacy qLabel's
+// "Q4 2026" (DECISIONS "Quarter label", the person's answer to Q48).
 function quarterCode(day: string): string {
   return `${day.slice(0, 4)}-Q${Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1}`;
 }
@@ -221,6 +218,11 @@ function panel(page: Page, heading: RegExp) {
   return page.locator("section").filter({ has: page.getByRole("heading", { name: heading }) });
 }
 
+// A member's Team workload row: a button named "<first name> N open (M late) · K routines".
+function workloadRow(page: Page, memberName: string) {
+  return panel(page, labels.workload).getByRole("button", { name: new RegExp(`^${memberName} \\d+ open`) });
+}
+
 // The dialog with the given name.
 function dialog(page: Page, name: string) {
   return page.getByRole("dialog", { name });
@@ -274,7 +276,7 @@ test.describe("Home stats (F22)", () => {
     const before = await readStatNumber(page, "Overdue");
 
     await createItem(request, { title: uniqueTitle("overdue stat"), due: addDays(todayInIndia(), -2) });
-    await page.reload();
+    await openHomeAs(page, asha.userName);
 
     await expect(statButton(page, "Overdue")).toHaveText(new RegExp(`^\\s*${before + 1}\\s*Overdue\\s*$`));
   });
@@ -348,7 +350,7 @@ test.describe("Home panels (F22)", () => {
 
     await openHomeAs(page, asha.userName);
 
-    await expect(panel(page, labels.workload).getByText(new RegExp(`${member.name}.*(?<!\\d)1 open`))).toBeVisible();
+    await expect(workloadRow(page, member.name)).toHaveAccessibleName(`${member.name} 1 open · 0 routines`);
   });
 
   test("Team workload leaves out a manager", async ({ page, request }) => {
@@ -359,9 +361,8 @@ test.describe("Home panels (F22)", () => {
 
     await openHomeAs(page, asha.userName);
 
-    const workload = panel(page, labels.workload);
-    await expect(workload.getByText(mira.memberName)).toBeVisible();
-    await expect(workload.getByText(manager.name)).toHaveCount(0);
+    await expect(workloadRow(page, mira.memberName)).toBeVisible();
+    await expect(workloadRow(page, manager.name)).toHaveCount(0);
   });
 
   test("the Goals panel lists a goal of the current quarter", async ({ page, request }) => {
@@ -376,7 +377,7 @@ test.describe("Home panels (F22)", () => {
     await openHomeAs(page, asha.userName);
 
     const goals = panel(page, labels.goals);
-    await expect(goals.getByRole("heading", { name: new RegExp(`^Goals · ${quarterLabel(today)}`) })).toBeVisible();
+    await expect(goals.getByRole("heading", { name: new RegExp(`^Goals · ${quarterCode(today)}`) })).toBeVisible();
     await expect(goals.getByRole("button", { name: labels.allGoals })).toBeVisible();
     await expect(goals.getByText(title)).toBeVisible();
   });
