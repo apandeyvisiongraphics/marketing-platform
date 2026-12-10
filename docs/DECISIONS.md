@@ -283,3 +283,8 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-10 | DEMO records on Home. | Counted, as legacy. | Legacy does not leave them out on Home (Output and KPIs do). |
 | 2026-12-10 | Output approval rate: what counts as an approval. | The `approved` action and a structured change of status to done (PATCH or bulk Mark done), not counted twice; vs `sent_back`. | Legacy AP_RE counts "Status: Done" lines too. |
 | 2026-12-10 | Output untagged rows and keys. | actType "" for no activity type; key "none" for no owner or brand; unparsed history makes that person's approval rate null. | Spec type `actType: string`; Q42 per the records involved. |
+| 2026-12-10 | Automatic KPI "published". | Content published in the month (stage published, or done with no stage), by publish date else done day; no manual "done" overrides. | Overrides are F35 (Wave 2) and have no table. |
+| 2026-12-10 | kpis.csv months for automatic KPIs. | From the month of the first non-DEMO item or request (at most 36 months back) to this month, non-null values only. | Brief asks for automatic values; legacy exported typed values only. |
+| 2026-12-10 | DEMO KPIs and "Move all DEMO records to the trash". | Not moved; KPIs are archived, never deleted. | No KPI trash, delete or restore in the spec. |
+| 2026-12-10 | Extra CHECKs on kpis dir, auto, freq. | Added to match the contract types. | The import maps legacy values to these. |
+| 2026-12-10 | KPI form fields on create. | Every field sent (archived false, source null when empty). | Strict contract Omit<Kpi, …>. |
