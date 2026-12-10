@@ -2,6 +2,7 @@ import type pg from "pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
 import { createPool, type Db, type DbWithTransactions } from "../src/db";
+import { defaultAppSettings } from "../src/defaults";
 import { createTestStorage } from "./test-storage";
 
 // The file storage of the app under test: a new empty temporary folder. These tests upload no files.
@@ -78,11 +79,18 @@ async function updateExists(updateId: number): Promise<boolean> {
   return result.rows.length > 0;
 }
 
-// Opens the test transaction, clears the updates so the list holds only this test's, and adds the team.
+// Opens the test transaction, adds the default app settings, clears the updates so the list holds only this test's,
+// and adds the team.
 beforeEach(async () => {
   client = await pool.connect();
   await client.query("BEGIN");
   db = wrapForTransactions(client);
+  for (const key of ["perms", "checkin", "reminders", "jobs"] as const) {
+    await client.query(
+      "INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+      [key, JSON.stringify(defaultAppSettings[key])],
+    );
+  }
   await client.query("DELETE FROM team_updates");
   team.admin = await addPerson("Updateadmin", "admin");
   team.member = await addPerson("Updatemember", "member");
