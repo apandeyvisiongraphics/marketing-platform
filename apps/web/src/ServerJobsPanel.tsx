@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { JobName, Settings } from "@platform/shared";
+import type { JobName, JobScheduleUpdate, Settings } from "@platform/shared";
 import { saveJobSchedule } from "./api";
 import { WeekdayChoice } from "./WeekdayChoice";
 
@@ -10,9 +10,9 @@ const serverJobs: { job: JobName; label: string }[] = [
   { job: "notificationCleanup", label: "Notification cleanup" },
 ];
 
-// The "Server jobs" panel at the end of the Check-in tab (Q16, brief decision 9; legacy has none): a row per job with its
-// run time (India) and the seven day checkboxes. "Save job times" saves every job, one after the other. Someone who is
-// not the admin sees the fields disabled and no button (brief decision 16).
+// The "Server jobs" panel at the end of the Check-in tab (Q16, brief decision 9; legacy has none): a row per job, named
+// after the job, with its run time (India) and the seven day checkboxes. As on the check-in panel, a ticked day saves at
+// once and a time saves when the field is left. Someone who is not the admin sees the fields disabled (decision 16).
 export function ServerJobsPanel({
   userId,
   jobs,
@@ -26,42 +26,47 @@ export function ServerJobsPanel({
 }) {
   const [draftJobs, setDraftJobs] = useState(jobs);
 
-  // Changes the time or the days of one job in the draft.
-  function changeJob(job: JobName, changes: Partial<Settings["jobs"][JobName]>) {
+  // Changes the time or the days of one job on screen.
+  function changeJob(job: JobName, changes: JobScheduleUpdate) {
     setDraftJobs((current) => ({ ...current, [job]: { ...current[job], ...changes } }));
   }
 
-  // Sends each job's time and days; the first refusal stops the rest and shows as the toast.
-  async function saveEveryJob() {
-    for (const { job } of serverJobs) await saveJobSchedule(userId, job, draftJobs[job]);
+  // Saves one job's time or days.
+  function saveJob(job: JobName, changes: JobScheduleUpdate) {
+    onSave(() => saveJobSchedule(userId, job, changes), "Job times saved");
+  }
+
+  // Saves a job's time when the field is left and the time changed.
+  function saveTime(job: JobName) {
+    if (draftJobs[job].time !== jobs[job].time) saveJob(job, { time: draftJobs[job].time });
+  }
+
+  // Saves a job's days as soon as one is ticked or unticked.
+  function saveDays(job: JobName, days: number[]) {
+    changeJob(job, { days });
+    saveJob(job, { days });
   }
 
   return (
-    <section className="panel settings-panel" aria-label="Server jobs">
+    <section className="panel settings-panel">
       <h3 className="panel-heading">Server jobs</h3>
       <ul className="settings-list">
         {serverJobs.map(({ job, label }) => (
-          <li key={job} className="settings-row">
+          <li key={job} className="settings-row" role="group" aria-label={label}>
             <b className="settings-job">{label}</b>
             <input
               type="time"
-              aria-label={`${label} time`}
+              aria-label="Time (India time)"
               value={draftJobs[job].time}
               disabled={!canEdit}
               onChange={(event) => changeJob(job, { time: event.target.value })}
+              onBlur={() => saveTime(job)}
             />
-            <WeekdayChoice label={`${label} days`} days={draftJobs[job].days} disabled={!canEdit} onChange={(days) => changeJob(job, { days })} />
+            <WeekdayChoice label="Run days" days={draftJobs[job].days} disabled={!canEdit} onChange={(days) => saveDays(job, days)} />
           </li>
         ))}
       </ul>
       <p className="muted settings-note">Times are India time. The jobs run inside the server once a day.</p>
-      {canEdit && (
-        <div className="settings-add-row">
-          <button type="button" className="btn primary" onClick={() => onSave(saveEveryJob, "Job times saved")}>
-            Save job times
-          </button>
-        </div>
-      )}
     </section>
   );
 }
