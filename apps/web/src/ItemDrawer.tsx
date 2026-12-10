@@ -16,7 +16,7 @@ import {
   saveRoutineLog,
   sendItemBack,
   submitItemForReview,
-  restoreDeletedItem,
+  restoreTrashedRecord,
   updateAttachment,
   updateItem,
   updateMilestone,
@@ -418,7 +418,7 @@ export function ItemDrawer({
   // which has no Undo, then puts the item back in the list. A refusal shows the server's message.
   async function restoreFromTrash(item: Item) {
     try {
-      await restoreDeletedItem(userId, itemId);
+      await restoreTrashedRecord(userId, "items", itemId);
       showToast(`Restored ${item.title}`);
       onSaved(await fetchItem(userId, itemId));
     } catch (error) {

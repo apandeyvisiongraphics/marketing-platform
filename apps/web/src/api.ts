@@ -7,8 +7,11 @@ import type {
   CheckinResult,
   Comment,
   CommentCreate,
+  DataExport,
   DateChange,
   DateChangeResult,
+  DemoTrashAllResult,
+  ExportCsvCollectionSchema,
   Goal,
   GoalCreate,
   GoalUpdate,
@@ -53,6 +56,7 @@ import type {
   SubtaskUpdate,
   Template,
   TemplateUpdate,
+  TrashEntry,
   Update,
   UpdateCreate,
   User,
@@ -239,14 +243,50 @@ export async function deleteItem(userId: number, itemId: number): Promise<OkResu
   return readResponse(response);
 }
 
-// Takes a deleted item back out of the trash (F28, the Undo of Delete, F48). The server needs the `delete` permission.
-export async function restoreDeletedItem(userId: number, itemId: number): Promise<OkResult> {
-  const response = await fetch(`/api/trash/items/${itemId}/restore`, {
+// Takes a deleted item, goal or request back out of the trash (F28, the Undo of Delete F48, the trash list F46).
+// The server checks the permission that deletes that type: `delete`, `goals` or `pipeline`.
+export async function restoreTrashedRecord(userId: number, type: TrashEntry["type"], id: number): Promise<OkResult> {
+  const response = await fetch(`/api/trash/${type}/${id}/restore`, {
     method: "POST",
     headers: { ...devUserHeaders(userId), "content-type": "application/json" },
     body: JSON.stringify({}),
   });
   return readResponse(response);
+}
+
+// Lists what was deleted in the last 30 days, newest first (F46), for the trash panel of Settings → Data & backups.
+export async function fetchTrash(userId: number): Promise<TrashEntry[]> {
+  const response = await fetch("/api/trash", { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Moves every DEMO item, goal and request to the trash (F46, admin only) and returns how many moved.
+export async function moveDemoRecordsToTrash(userId: number): Promise<DemoTrashAllResult> {
+  const response = await fetch("/api/demo/trash-all", {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  return readResponse(response);
+}
+
+// Reads the whole data export (F46) to count each collection and list the DEMO records on Settings → Data & backups.
+export async function fetchDataExport(userId: number): Promise<DataExport> {
+  const response = await fetch("/api/export.json", { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Downloads "Download everything (JSON)" (F46). Like files, it is fetched so the dev login header goes with it.
+export async function downloadDataExport(userId: number): Promise<{ content: Blob; fileName: string | null }> {
+  return downloadFile(userId, "/api/export.json");
+}
+
+// Downloads the CSV of items, goals, requests or check-ins (F46), fetched so the dev login header goes with it.
+export async function downloadCsvExport(
+  userId: number,
+  collection: (typeof ExportCsvCollectionSchema)["options"][number],
+): Promise<{ content: Blob; fileName: string | null }> {
+  return downloadFile(userId, `/api/export/${collection}.csv`);
 }
 
 // Sends a JSON body to an item action route (duplicate, review and date changes) and reads the answer.
