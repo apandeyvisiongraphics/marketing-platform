@@ -81,6 +81,6 @@ Slice 8 end check on main (2026-12-10): full `scripts/e2e-fresh.sh` on an empty 
 |---|---|---|---|---|---|
 | 9-0 Report libraries | F36 | chore/report-libraries | #49 | WAITING FOR PERSON | package.json, pnpm-lock.yaml (exceljs, pdfmake). |
 | 9-1 KPIs | F34 | feat/kpis | | IN PROGRESS | Migration 019; also kpis.csv and the goal KPI picker. |
-| 9-2 Output dashboard | F31 | feat/output | | IN PROGRESS | |
+| 9-2 Output dashboard | F31 | feat/output | #51 | IN PROGRESS | e2e 98 passed locally; auto-merge queued, waiting for CI. |
 | 9-3 Home dashboard | F22 | feat/home-dashboard | #50 | MERGED | e2e 59 passed locally; CI green. |
-| 9-4 Reports | F36 | feat/reports | | TODO | After 9-1 and 9-2; on chore/report-libraries. |
+| 9-4 Reports | F36 | feat/reports | | TODO | After 9-1 and 9-2; on chore/report-libraries. Waits until #49 and the 9-1 PR are merged (at most two stacked PRs may wait for the person). |
