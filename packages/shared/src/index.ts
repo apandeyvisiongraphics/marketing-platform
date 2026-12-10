@@ -10,10 +10,21 @@ export type Quarter = z.infer<typeof QuarterSchema>;
 const TimestampSchema = z.iso.datetime({ offset: true });
 
 // A time of day, written "HH:MM" (24-hour clock).
-const TimeOfDaySchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const TimeOfDaySchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Write the time as HH:MM, for example 18:00.");
 
 // A weekday number: 0 = Sunday … 6 = Saturday, as in the artifact.
-const WeekdaySchema = z.number().int().min(0).max(6);
+const WeekdaySchema = z
+  .number()
+  .int("Days are whole numbers from 0 (Sunday) to 6 (Saturday).")
+  .min(0, "Days are whole numbers from 0 (Sunday) to 6 (Saturday).")
+  .max(6, "Days are whole numbers from 0 (Sunday) to 6 (Saturday).");
+
+// The weekdays sent in a settings change (F44): each day once, stored from Sunday to Saturday.
+const WeekdayChoiceSchema = z
+  .array(WeekdaySchema)
+  .max(7, "Pick each day once.")
+  .refine((days) => new Set(days).size === days.length, "Pick each day once.")
+  .transform((days) => [...days].sort((first, second) => first - second));
 
 // The roles a team member can have. The server uses them to decide what a person may do.
 export const RoleSchema = z.enum(["admin", "ops", "member"]);
@@ -218,6 +229,39 @@ export const JobScheduleSchema = z.object({
   days: z.array(WeekdaySchema),
 });
 export type JobSchedule = z.infer<typeof JobScheduleSchema>;
+
+// The server jobs whose run times an admin may change (`:job` of PUT /api/settings/jobs/:job, Q16).
+export const JobNameSchema = z.enum(["escalation", "trashPurge", "notificationCleanup"]);
+export type JobName = z.infer<typeof JobNameSchema>;
+
+// The body of PUT /api/settings/jobs/:job (Q16): only the sent fields change. Days are stored sorted.
+export const JobScheduleUpdateSchema = z.strictObject({
+  time: TimeOfDaySchema.optional(),
+  days: WeekdayChoiceSchema.optional(),
+});
+export type JobScheduleUpdate = z.infer<typeof JobScheduleUpdateSchema>;
+
+// The body of PATCH /api/settings/checkin (F44): due time (India) and check-in weekdays; only the sent fields
+// change. Days are stored sorted.
+export const CheckinSettingsUpdateSchema = z.strictObject({
+  due: TimeOfDaySchema.optional(),
+  days: WeekdayChoiceSchema.optional(),
+});
+export type CheckinSettingsUpdate = z.infer<typeof CheckinSettingsUpdateSchema>;
+
+// The body of PATCH /api/settings/reminders (F44): only escDays, whole days from 1 to 30, until Wave 2 (Q46).
+export const RemindersUpdateSchema = z.strictObject(
+  {
+    escDays: z
+      .number()
+      .int("Escalation days are a whole number.")
+      .min(1, "Escalate after 1 to 30 days.")
+      .max(30, "Escalate after 1 to 30 days.")
+      .optional(),
+  },
+  { error: (issue) => (issue.code === "unrecognized_keys" ? "Only escDays can change before Wave 2." : undefined) },
+);
+export type RemindersUpdate = z.infer<typeof RemindersUpdateSchema>;
 
 // Whether ops and members have one permission: 1 = yes, 0 = no.
 const PermissionCellSchema = z.object({
