@@ -43,6 +43,8 @@ import type {
   Settings,
   Subtask,
   SubtaskUpdate,
+  Update,
+  UpdateCreate,
   User,
 } from "@platform/shared";
 
@@ -392,6 +394,38 @@ export async function createComment(userId: number, comment: CommentCreate): Pro
 // Deletes a comment for good (F17). The server allows only its author or an admin.
 export async function deleteComment(userId: number, commentId: number): Promise<OkResult> {
   const response = await fetch(`/api/comments/${commentId}`, { method: "DELETE", headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Gets every key update, pinned first, then newest first (F23), for the Home panel.
+export async function fetchUpdates(userId: number): Promise<Update[]> {
+  const response = await fetch("/api/updates", { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Posts a key update (F23) and returns it. Only an admin may pin it; the server notifies the people it names.
+export async function createUpdate(userId: number, update: UpdateCreate): Promise<Update> {
+  const response = await fetch("/api/updates", {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(update),
+  });
+  return readResponse(response);
+}
+
+// Pins or unpins a key update (F23). The server allows only an admin.
+export async function pinUpdate(userId: number, updateId: number, pinned: boolean): Promise<Update> {
+  const response = await fetch(`/api/updates/${updateId}`, {
+    method: "PATCH",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify({ pinned }),
+  });
+  return readResponse(response);
+}
+
+// Deletes a key update for good (F23). The server allows only its author or an admin.
+export async function deleteUpdate(userId: number, updateId: number): Promise<OkResult> {
+  const response = await fetch(`/api/updates/${updateId}`, { method: "DELETE", headers: devUserHeaders(userId) });
   return readResponse(response);
 }
 
