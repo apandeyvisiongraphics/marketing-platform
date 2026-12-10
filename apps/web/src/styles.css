@@ -115,6 +115,11 @@ select, input[type="email"], input[type="url"], input[type="text"], input[type="
 .team-list input { width: 280px; max-width: 100%; }
 .team-list input.team-name-field { width: 140px; }
 .team-add-row { margin-top: 10px; }
+.team-panel { margin-top: 14px; }
+.team-note { margin: 8px 0 0; font-size: 12.5px; }
+.manager-list { display: grid; gap: 6px; }
+.manager-row { display: flex; align-items: center; gap: 8px; background: var(--col); border-radius: 8px; padding: 6px 8px; }
+.manager-name { flex: 1; }
 .team-list input.team-colour-field { width: 36px; height: 30px; padding: 0; border: 0; background: none; }
 .removed-member { opacity: 0.55; }
 .team-member-name { font-weight: 600; }

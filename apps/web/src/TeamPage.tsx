@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { RoleSchema, type Member, type MemberUpdate } from "@platform/shared";
 import { AddMemberRow } from "./AddMemberRow";
 import { fetchAllMembers, updateMember } from "./api";
+import { ManagersPanel } from "./ManagersPanel";
 import { PageHeader } from "./PageHeader";
 import { findInitials } from "./ReviewQueueCard";
 import { roleLabels } from "./roleLabels";
@@ -240,6 +241,7 @@ export function TeamPage({ userId, ownMemberId, isAdmin }: { userId: number; own
           {isAdmin && <AddMemberRow userId={userId} onAdded={reloadMembers} setToast={setToast} />}
         </section>
       )}
+      {members && <ManagersPanel userId={userId} members={members} isAdmin={isAdmin} onSaved={reloadMembers} setToast={setToast} />}
       <Toast toast={toast} setToast={setToast} />
     </section>
   );
