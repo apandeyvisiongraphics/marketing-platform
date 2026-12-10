@@ -6,6 +6,7 @@
     "dev": "tsx watch --env-file=../../.env src/index.ts",
     "migrate": "tsx --env-file=../../.env src/migrate.ts",
     "seed": "tsx --env-file=../../.env src/seed.ts",
+    "import:legacy": "tsx --env-file=../../.env src/import-marketing-desk.ts",
     "typecheck": "tsc -p .",
     "test": "vitest run --no-file-parallelism"
   },
