@@ -180,7 +180,7 @@ function findListName(values: ListValue[], code: string | null): string {
 
 // An item's progress in whole percent (legacy progress): a project's milestones done, else its sub-tasks done,
 // else 100 when it is done; null when none of these applies.
-function findItemProgress(item: Item): number | null {
+export function findItemProgress(item: Item): number | null {
   if (item.kind === "project" && item.milestones.length > 0) return findDonePercent(item.milestones);
   if (item.subtasks.length > 0) return findDonePercent(item.subtasks);
   return item.status === "done" ? 100 : null;
@@ -218,11 +218,16 @@ function writeCsv<Column extends string>(columns: readonly Column[], rows: Recor
   return `${lines.join("\r\n")}\r\n`;
 }
 
-// Writes one cell. Text starting with =, +, -, @, a tab or a carriage return gets a leading ' so a spreadsheet never
-// runs it as a formula (decision 2026-12-10); numbers such as -5 stay numbers. A cell with a comma, quote or line
-// break is put in quotes, its quotes doubled.
+// Writes one cell. Text is guarded against formulas; numbers such as -5 stay numbers. A cell with a comma, quote or
+// line break is put in quotes, its quotes doubled.
 function writeCsvCell(value: CsvValue): string {
   const text = value === null || value === undefined ? "" : String(value);
-  const safeText = typeof value === "string" && /^[=+\-@\t\r]/.test(value) ? `'${text}` : text;
+  const safeText = typeof value === "string" ? guardFormulaText(value) : text;
   return /[",\r\n]/.test(safeText) ? `"${safeText.replace(/"/g, '""')}"` : safeText;
+}
+
+// Gives text starting with =, +, -, @, a tab or a carriage return a leading ' so a spreadsheet never runs it as a
+// formula (decision 2026-12-10). The CSV files and the Excel report use it.
+export function guardFormulaText(text: string): string {
+  return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
 }
