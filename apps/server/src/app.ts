@@ -143,7 +143,7 @@ import {
 import { addUpdate, deleteUpdate, listUpdates, pinUpdate } from "./team-updates";
 import { listTrash, restoreFromTrash } from "./trash";
 import { listUsers } from "./users";
-import { buildWeeklySheet } from "./weekly-sheet";
+import { buildWeeklySheet, indiaDay } from "./weekly-sheet";
 
 // Builds the web server with all its routes. It does not start listening,
 // so tests can call it directly and the real start-up lives in index.ts.
@@ -954,7 +954,8 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
       if (!query.success) {
         return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
       }
-      const report = await buildReport(options.db, findReportDays(period.data, query.data.date));
+      const today = indiaDay(new Date().toISOString());
+      const report = await buildReport(options.db, findReportDays(period.data, query.data.date, today), today);
       if (extension === "xlsx") {
         const contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
         return sendDownload(reply, findReportFileName(report, "xlsx"), contentType, await buildReportWorkbook(report));

@@ -130,9 +130,15 @@ export async function saveKpiValue(
 // or automatic, and every automatic KPI's value for each of those months up to this month (India), computed now
 // (decision 4). Sorted by KPI id, then month.
 export async function listKpiValues(db: Db, from: Month, to: Month): Promise<KpiValue[]> {
+  return listValuesOfKpis(db, await listKpis(db), from, to);
+}
+
+// Lists the values of GET /api/kpi-values for KPIs the caller has already read (listKpis), so a report that also
+// shows the KPIs reads them once.
+export async function listValuesOfKpis(db: Db, kpis: Kpi[], from: Month, to: Month): Promise<KpiValue[]> {
   const typed = await readTypedValues(db, from, to);
   const thisMonth = findThisMonth();
-  const computed = await computeAutomaticValues(db, await listKpis(db), listMonths(from, to < thisMonth ? to : thisMonth));
+  const computed = await computeAutomaticValues(db, kpis, listMonths(from, to < thisMonth ? to : thisMonth));
   return [...typed, ...computed].sort((first, second) => first.kpiId - second.kpiId || first.month.localeCompare(second.month));
 }
 

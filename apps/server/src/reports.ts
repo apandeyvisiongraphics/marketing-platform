@@ -13,7 +13,7 @@ import {
 import { findItemProgress } from "./csv-export";
 import type { Db } from "./db";
 import { isClosed, listItems } from "./items";
-import { listKpis, listKpiValues } from "./kpis";
+import { listKpis, listValuesOfKpis } from "./kpis";
 import { listMembers } from "./members";
 import { readOutput } from "./output";
 import { addDays } from "./project-templates";
@@ -27,13 +27,18 @@ type ReportSection = Report["sections"][number];
 type ReportCell = ReportSection["rows"][number][number];
 
 // The period a report covers: its kind and its first and last India day.
-type ReportDays =Pick<Report, "period" | "from" | "to">;
+type ReportDays = Pick<Report, "period" | "from" | "to">;
 
-// What the sections are built from: the period, India today, the items and requests that are not deleted or DEMO,
-// every member (removed ones too, for names), the settings and the Output counts of the period by person.
+// What the sections are built from: the period, India today, the items and requests that are not deleted or DEMO
+// (items also by id), the work lists several sections share, every member (removed ones too, for names), the
+// settings and the Output counts of the period by person.
 type ReportContext = ReportDays & {
   today: string;
   items: Item[];
+  itemsById: Map<number, Item>;
+  openWork: Item[];
+  doneWork: Item[];
+  overdueAtPeriodEnd: Item[];
   requests: Request[];
   members: Member[];
   settings: Settings;
@@ -69,9 +74,8 @@ const kpiStatusNames = { ok: "On target", risk: "Close", off: "Off target", none
 
 // Finds the days of a report (slice 9 brief, decision 13): the week (Monday to Sunday), month or year a day falls
 // in. Without a day it copies legacy rPeriod, India time: this week, or the previous week on a Monday; this month,
-// or the previous month on the 1st; this year.
-export function findReportDays(period: ReportPeriod, date: string | undefined): ReportDays {
-  const today = indiaDay(new Date().toISOString());
+// or the previous month on the 1st; this year. `today` is India today ("YYYY-MM-DD").
+export function findReportDays(period: ReportPeriod, date: string | undefined, today: string): ReportDays {
   if (period === "week") {
     const from = findMonday(date ?? (findMonday(today) === today ? addDays(today, -7) : today));
     return { period, from, to: addDays(from, 6) };
@@ -91,9 +95,10 @@ function findMonthEnd(month: string): string {
 }
 
 // Builds a report (F36, legacy reportData and RSECT): every section of the period in the artifact's order, computed
-// on the server (Q31). A monthly report adds the KPIs and the two Wave 2 sections, which are not available yet (Q38).
-export async function buildReport(db: Db, days: ReportDays): Promise<Report> {
-  const context = await readReportContext(db, days);
+// on the server (Q31) as of India today. A monthly report adds the KPIs and the two Wave 2 sections, which are not
+// available yet (Q38).
+export async function buildReport(db: Db, days: ReportDays, today: string): Promise<Report> {
+  const context = await readReportContext(db, days, today);
   const content = listPublishedContent(context);
   const moves = listDueDateChanges(context);
   const sections = [
@@ -121,12 +126,22 @@ export async function buildReport(db: Db, days: ReportDays): Promise<Report> {
 }
 
 // Reads what the sections are built from. DEMO items and requests are left out, as the Output dashboard and the
-// KPIs do; deleted records are never read.
-async function readReportContext(db: Db, days: ReportDays): Promise<ReportContext> {
+// KPIs do; deleted records are never read. The work lists follow legacy reportData: `work` is the projects and tasks
+// that are not archived, `done` the work done in the period (India day of doneAt), `od` the open work past its due
+// date at the period's end, or today when the period has not ended.
+async function readReportContext(db: Db, days: ReportDays, today: string): Promise<ReportContext> {
+  const items = (await listItems(db, {})).filter((item) => !item.demo);
+  const work = items.filter((item) => !item.archived && item.kind !== "routine");
+  const openWork = work.filter(isOpen);
+  const cutOff = days.to < today ? days.to : today;
   return {
     ...days,
-    today: indiaDay(new Date().toISOString()),
-    items: (await listItems(db, {})).filter((item) => !item.demo),
+    today,
+    items,
+    itemsById: new Map(items.map((item) => [item.id, item])),
+    openWork,
+    doneWork: work.filter((item) => isDoneInPeriod(item, days)),
+    overdueAtPeriodEnd: openWork.filter((item) => item.due !== null && item.due < cutOff),
     requests: (await listRequests(db)).filter((request) => !request.demo),
     members: await listMembers(db, true),
     settings: await readSettings(db),
@@ -145,8 +160,13 @@ function toUnavailableSection(id: string, title: string, columns: string[]): Rep
 }
 
 // Tells whether an India day is in the report's period; no day never is.
-function isInPeriod(day: string | null, context: ReportContext): boolean {
-  return day !== null && day >= context.from && day <= context.to;
+function isInPeriod(day: string | null, days: ReportDays): boolean {
+  return day !== null && day >= days.from && day <= days.to;
+}
+
+// Tells whether an item was done in the period, by the India day of doneAt.
+function isDoneInPeriod(item: Item, days: ReportDays): boolean {
+  return item.status === "done" && isInPeriod(findIndiaDay(item.doneAt), days);
 }
 
 // The India day of a moment, or null when there is none.
@@ -179,22 +199,6 @@ function isPublished(item: Item): boolean {
   return item.cstage === "published" || (item.cstage === null && item.status === "done");
 }
 
-// The projects and tasks that are not archived (legacy reportData `work`).
-function listWork(context: ReportContext): Item[] {
-  return context.items.filter((item) => !item.archived && item.kind !== "routine");
-}
-
-// The work done in the period, by the India day of doneAt (legacy reportData `done`).
-function listDoneWork(context: ReportContext): Item[] {
-  return listWork(context).filter((item) => item.status === "done" && isInPeriod(findIndiaDay(item.doneAt), context));
-}
-
-// The open work past its due date at the period's end, or today when the period has not ended (legacy `od`).
-function listOverdueAtPeriodEnd(context: ReportContext): Item[] {
-  const cutOff = context.to < context.today ? context.to : context.today;
-  return listWork(context).filter((item) => isOpen(item) && item.due !== null && item.due < cutOff);
-}
-
 // A member's first name, or the fallback when the member is unknown or not set (legacy mname).
 function findMemberName(memberId: number | null, context: ReportContext, fallback = "No owner"): string {
   return context.members.find((member) => member.id === memberId)?.name ?? fallback;
@@ -222,14 +226,14 @@ function formatPercent(part: number, whole: number): string {
 
 // The summary tiles (legacy reportData summary), one row under the tile names.
 function buildSummarySection(context: ReportContext, published: number, dueDateChanges: number): ReportSection {
-  const open = listWork(context).filter(isOpen);
+  const open = context.openWork;
   const columns = [
     "Completed", "Pending", "Overdue", "In review", "Revision required", "Content published", "Routines done", "Due dates moved",
   ];
   const row = [
-    listDoneWork(context).length,
+    context.doneWork.length,
     open.length,
-    listOverdueAtPeriodEnd(context).length,
+    context.overdueAtPeriodEnd.length,
     open.filter((item) => item.status === "review").length,
     open.filter((item) => item.status === "revise").length,
     published,
@@ -273,9 +277,7 @@ function buildPipelineSection(context: ReportContext): ReportSection {
 // "By person" (legacy reportData people and the Output report): each active member's work done in the period,
 // activities, open and overdue work (owned or helped on), on-time share and approval rate; null is "no data" (Q42).
 function buildPeopleSection(context: ReportContext): ReportSection {
-  const done = listDoneWork(context);
-  const open = listWork(context).filter(isOpen);
-  const overdue = listOverdueAtPeriodEnd(context);
+  const { doneWork: done, openWork: open, overdueAtPeriodEnd: overdue } = context;
   const rows = context.members
     .filter((member) => member.active)
     .map((member) => {
@@ -383,17 +385,15 @@ function listRiskReasons(project: Item, context: ReportContext): string[] {
 
 // The open items an item waits on that are overdue or due after it (legacy depRisk).
 function listLateDependencies(item: Item, context: ReportContext): Item[] {
-  return context.items.filter(
-    (other) =>
-      item.dependsOn.includes(other.id) &&
-      isOpen(other) &&
-      (isOverdue(other, context) || (item.due !== null && other.due !== null && other.due > item.due)),
-  );
+  return item.dependsOn
+    .map((id) => context.itemsById.get(id))
+    .filter((other): other is Item => other !== undefined)
+    .filter((other) => isOpen(other) && (isOverdue(other, context) || (item.due !== null && other.due !== null && other.due > item.due)));
 }
 
 // The open projects and tasks that are waiting or blocked (legacy blockedItems).
 function listBlockedWork(context: ReportContext): Item[] {
-  return listWork(context).filter((item) => isOpen(item) && isBlocked(item));
+  return context.openWork.filter(isBlocked);
 }
 
 // Why a blocker is escalated (legacy escInfo): its fix date passed, or it has been blocked longer than
@@ -455,7 +455,7 @@ function buildDecisionsSection(context: ReportContext): ReportSection {
     .filter((item) => isOpen(item) && item.dueReq !== null)
     .map((item) => {
       const request = item.dueReq as NonNullable<Item["dueReq"]>;
-      const detail = `${formatReportDay(request.from, context)} → ${formatReportDay(request.to, context)}: ${request.reason}`;
+      const detail = `${formatReportDay(request.from, context)} to ${formatReportDay(request.to, context)}: ${request.reason}`;
       return [`${request.label ?? "Due date"} change`, item.title, findMemberName(request.by, context), day(request.at), detail];
     });
   const escalationRows = listBlockedWork(context)
@@ -485,33 +485,32 @@ function buildDecisionsSection(context: ReportContext): ReportSection {
 // "Brand summary" (legacy brandRows): per brand that is not hidden, open and overdue work, work done and content
 // published in the period. Leads, CPL, conversion and the website check come with Wave 2 (Q38), so they are null.
 function buildBrandsSection(context: ReportContext): ReportSection {
+  const counts = countByBrand(context);
   const rows = context.settings.brands
     .filter((brand) => !brand.hidden)
-    .map((brand) => {
-      const work = listWork(context).filter((item) => item.brand === brand.id);
-      const open = work.filter(isOpen);
-      const published = context.items.filter(
-        (item) =>
-          !item.archived &&
-          item.brand === brand.id &&
-          item.contentType !== null &&
-          isPublished(item) &&
-          isInPeriod(item.publishedOn ?? item.publishDate ?? findIndiaDay(item.doneAt), context),
-      );
-      return [
-        brand.name,
-        open.length,
-        open.filter((item) => isOverdue(item, context)).length,
-        work.filter((item) => item.status === "done" && isInPeriod(findIndiaDay(item.doneAt), context)).length,
-        published.length,
-        null,
-        null,
-        null,
-        null,
-      ];
-    });
+    .map((brand) => [brand.name, ...(counts.get(brand.id) ?? [0, 0, 0, 0]), null, null, null, null]);
   const columns = ["Brand", "Open", "Overdue", "Completed", "Published", "Leads", "CPL", "Conversion", "Website check"];
   return toSection("brands", "Brand summary", columns, rows);
+}
+
+// Counts, per brand code in one pass over the items that are not archived, the Brand summary numbers: open work,
+// overdue work (today), work done in the period, and content published in the period by its published-on day, else
+// publish date, else done day.
+function countByBrand(context: ReportContext): Map<string, [number, number, number, number]> {
+  const counts = new Map<string, [number, number, number, number]>();
+  for (const item of context.items) {
+    if (item.archived || item.brand === null) continue;
+    const [open, overdue, completed, published] = counts.get(item.brand) ?? [0, 0, 0, 0];
+    const isWork = item.kind !== "routine";
+    const publishedDay = item.publishedOn ?? item.publishDate ?? findIndiaDay(item.doneAt);
+    counts.set(item.brand, [
+      open + (isWork && isOpen(item) ? 1 : 0),
+      overdue + (isOverdue(item, context) ? 1 : 0),
+      completed + (isWork && isDoneInPeriod(item, context) ? 1 : 0),
+      published + (item.contentType !== null && isPublished(item) && isInPeriod(publishedDay, context) ? 1 : 0),
+    ]);
+  }
+  return counts;
 }
 
 // The rows of "Content published" (legacy reportData content): content pieces that are not archived, published,
@@ -567,8 +566,9 @@ function buildRequestsSection(context: ReportContext): ReportSection {
 // with its level, target, the month's value (typed or automatic) and status.
 async function buildKpisSection(db: Db, context: ReportContext): Promise<ReportSection> {
   const month = context.from.slice(0, 7);
-  const values = await listKpiValues(db, month, month);
-  const rows = (await listKpis(db))
+  const kpis = await listKpis(db);
+  const values = await listValuesOfKpis(db, kpis, month, month);
+  const rows = kpis
     .filter((kpi) => !kpi.archived && !kpi.demo)
     .map((kpi) => {
       const value = values.find((entry) => entry.kpiId === kpi.id)?.v ?? null;
