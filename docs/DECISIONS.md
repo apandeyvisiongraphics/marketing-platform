@@ -289,3 +289,4 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-10 | Extra CHECKs on kpis dir, auto, freq. | Added to match the contract types. | The import maps legacy values to these. |
 | 2026-12-10 | KPI form fields on create. | Every field sent (archived false, source null when empty). | Strict contract Omit<Kpi, …>. |
 | 2026-12-10 | How an automatic KPI is made. | PATCH /api/kpis/:id may set `auto` (SPEC:536 allows it); the Edit KPI form has a "Calculated from Marketing Desk" select. | Legacy had automatic KPIs only from stored data, and the old-data import is blocked (Q18); without this "Team delivery" stays empty. |
+| 2026-12-10 | Output team "Approval rate" stat. | Not shown; the People table keeps each person's approval rate. Other stats are counted in the web from GET /api/items; the Person select under By brand counts in the web. | The route returns no team counts and no person query; never invent a field. |
