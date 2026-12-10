@@ -10,7 +10,8 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
  *   title "Marketing Desk", buttons "+ Request", "+ Task", "+ Project" opening the create modals.
  * - Stat buttons (stat L:1516, a button with the number then the label): "Active projects", "Open tasks",
  *   "Due in 7 days", "Overdue", "Routines done" ("—" or "n%"), "New requests", "Needs review", "Checked in today"
- *   ("n/total"). Overdue opens My work for everyone, New requests the Pipeline, Needs review the Review queue.
+ *   ("n/total"). Open tasks opens the Work plan with Kind set to one-off tasks (goTo, L:2090; legacy keeps that
+ *   filter on later visits, our platform drops it when another page opens, as the main session asked), Overdue opens My work for everyone, New requests the Pipeline, Needs review the Review queue.
  * - Needs attention (L:2124-2137): blocked, late, at risk, overdue, passed milestone; the first 10 rows, then
  *   "See all N". Milestones in the next 14 days (L:2138-2143): undone milestones of open projects, the first 12.
  * - Goals · <quarter> with "All goals" (L:2144-2147): the goals of this quarter. Legacy writes "Q4 2026"; our platform
@@ -47,7 +48,13 @@ const labels = {
   everyonesWork: "Everyone's work",
   reviewQueue: "Review queue",
   pipeline: "Pipeline",
+  workPlan: "Work plan",
+  workPlanLink: /^Work plan/,
+  kindFilter: "Kind",
 };
+
+// The values of the Work plan's Kind filter: "Routines + one-off" (no filter) and "One-off tasks only".
+const kindValues = { everyKind: "", oneOffTasks: "task" };
 
 // The eight stat buttons, in the header's order.
 const statLabels = ["Active projects", "Open tasks", "Due in 7 days", "Overdue", "Routines done", "New requests", "Needs review", "Checked in today"] as const;
@@ -223,6 +230,16 @@ function workloadRow(page: Page, memberName: string) {
   return panel(page, labels.workload).getByRole("button", { name: new RegExp(`^${memberName} \\d+ open`) });
 }
 
+// Opens a page from the main menu by its link name.
+async function openFromMenu(page: Page, linkName: RegExp) {
+  await page.getByRole("navigation", { name: labels.mainMenu }).getByRole("link", { name: linkName }).click();
+}
+
+// The Work plan's Kind filter (routines, one-off tasks or both).
+function kindFilter(page: Page) {
+  return page.getByRole("main").getByRole("combobox", { name: labels.kindFilter, exact: true });
+}
+
 // The dialog with the given name.
 function dialog(page: Page, name: string) {
   return page.getByRole("dialog", { name });
@@ -287,6 +304,21 @@ test.describe("Home stats (F22)", () => {
     await statButton(page, "Overdue").click();
 
     await expect(page.getByRole("main").getByRole("heading", { name: labels.everyonesWork, exact: true })).toBeVisible();
+  });
+
+  test("clicking Open tasks opens the Work plan showing one-off tasks only, and the menu's Work plan later shows every kind", async ({ page }) => {
+    await openHomeAs(page, asha.userName);
+
+    await statButton(page, "Open tasks").click();
+
+    await expect(page.getByRole("main").getByRole("heading", { name: labels.workPlan, exact: true })).toBeVisible();
+    await expect(kindFilter(page)).toHaveValue(kindValues.oneOffTasks);
+
+    await openFromMenu(page, labels.homeLink);
+    await openFromMenu(page, labels.workPlanLink);
+
+    await expect(page.getByRole("main").getByRole("heading", { name: labels.workPlan, exact: true })).toBeVisible();
+    await expect(kindFilter(page)).toHaveValue(kindValues.everyKind);
   });
 
   test("clicking Needs review opens the Review queue", async ({ page }) => {
