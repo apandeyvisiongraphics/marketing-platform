@@ -258,3 +258,5 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-10 | Backups panel and For Vector tab. | Not built. | F47 dropped (Q15); For Vector is Wave 3. |
 | 2026-12-10 | CSV formula injection. | Cells starting with =, +, - or @ get a leading '. | Security; legacy did not guard it. |
 | 2026-12-10 | Theme preference. | Saved per person as pref "theme"; localStorage keeps a copy for the first paint. | F50, Q36; legacy P('theme'). |
+| 2026-12-10 | List value "area" (activity types). | One of content, creative, website, crm, seo, ads, other; anything else 400. | The database CHECK of migration 003 allows only these; free text would need a migration. |
+| 2026-12-10 | Limits on templates. | Up to 100 milestones, days 0 to 3650. | Every input needs a maximum; no legacy template comes near. |
