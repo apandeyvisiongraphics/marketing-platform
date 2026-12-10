@@ -135,7 +135,7 @@ export function OutputPage({ me }: { me: Me }) {
   // Draws the panels and the drill-down once everything for the current choice is loaded.
   function renderPanels(members: Member[], settings: Settings, output: Output) {
     const matrixRows =
-      by === "brand" && personFilter ? countEventsByBrand(events.filter((event) => String(event.item.owner) === personFilter)) : output.rows;
+      by === "brand" && personFilter ? countEventsByBrand(events.filter((event) => String(event.owner) === personFilter)) : output.rows;
     const personName = members.find((member) => String(member.id) === personFilter)?.name;
     const selectedCell =
       selection && selection.by === by && selection.personFilter === (by === "brand" ? personFilter : "") ? `${selection.typeId}\n${selection.columnKey}` : "";

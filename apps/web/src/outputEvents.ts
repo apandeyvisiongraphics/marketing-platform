@@ -5,7 +5,8 @@ import type { OutputPeriod } from "./outputPeriod";
 
 // One counted piece of output (legacy outEvents, line 4345): approved work, or one routine period ticked done
 // (periodKey set). The day is the India day of approvedAt or else doneAt, or the first day of the routine period.
-export type OutputEvent = { item: Item; day: string; periodKey: string | null };
+// owner is the person it counts for: the item's owner, or for a routine with no owner the person who ticked it.
+export type OutputEvent = { item: Item; owner: number | null; day: string; periodKey: string | null };
 
 // What a drill-down shows (legacy S.outSel): an activity type id, "*" for every type, "_none" for no activity type or
 // "area:<code>" for an area total; a column key, "*" for every column; whether the columns are people or brands;
@@ -13,20 +14,23 @@ export type OutputEvent = { item: Item; day: string; periodKey: string | null };
 export type OutputSelection = { typeId: string; columnKey: string; by: OutputQuery["by"]; personFilter: string };
 
 // Gives the first day of a routine period key (legacy rKeyDate, line 4344): the Monday of "W<Monday>", the 1st of
-// "YYYY-MM", the first day of "YYYY-Qn", or the day itself; null when that is not a real calendar day, as the server
-// leaves such keys out.
+// "YYYY-MM", the first day of "YYYY-Qn", or the day itself; null when that is not a real calendar day or its year
+// starts with 0 (such as 0000), as the server's realDaySql leaves such keys out.
 function findPeriodStart(periodKey: string): string | null {
   let day = periodKey;
   if (periodKey.startsWith("W")) day = periodKey.slice(1);
   else if (/^\d{4}-\d{2}$/.test(periodKey)) day = `${periodKey}-01`;
   else if (/^\d{4}-Q[1-4]$/.test(periodKey)) day = `${periodKey.slice(0, 4)}-${String(Number(periodKey.slice(6)) * 3 - 2).padStart(2, "0")}-01`;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(day)) return null;
   const parsed = new Date(`${day}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day ? day : null;
 }
 
 // Lists the counted output of a period with the server's rules (decision 7, legacy outEvents): approved work that is
-// not a routine, and each routine period ticked done, leaving out archived and DEMO items.
+// not a routine, and each routine period ticked done, leaving out archived and DEMO items. A tick of a routine with
+// no owner counts for the person who ticked it (legacy `x.owner || l.by`).
+// These rules copy countedEventsSql in apps/server/src/output.ts and must change with it, so the drill-down lists
+// the same work the server counts.
 export function buildOutputEvents(items: Item[], period: OutputPeriod): OutputEvent[] {
   const events: OutputEvent[] = [];
   // Tells whether a day is inside the period.
@@ -36,14 +40,14 @@ export function buildOutputEvents(items: Item[], period: OutputPeriod): OutputEv
     if (item.kind === "routine") {
       for (const entry of item.log) {
         const day = entry.s === "done" ? findPeriodStart(entry.periodKey) : null;
-        if (day && isInPeriod(day)) events.push({ item, day, periodKey: entry.periodKey });
+        if (day && isInPeriod(day)) events.push({ item, owner: item.owner ?? entry.by, day, periodKey: entry.periodKey });
       }
       continue;
     }
     const finishedAt = item.approvedAt ?? item.doneAt;
     if (item.status !== "done" || !finishedAt) continue;
     const day = findIndiaDay(new Date(finishedAt));
-    if (isInPeriod(day)) events.push({ item, day, periodKey: null });
+    if (isInPeriod(day)) events.push({ item, owner: item.owner, day, periodKey: null });
   }
   return events;
 }
@@ -52,7 +56,7 @@ export function buildOutputEvents(items: Item[], period: OutputPeriod): OutputEv
 // when there is none.
 function findEventColumnKey(event: OutputEvent, by: OutputQuery["by"]): string {
   if (by === "brand") return event.item.brand || "none";
-  return event.item.owner === null ? "none" : String(event.item.owner);
+  return event.owner === null ? "none" : String(event.owner);
 }
 
 // Tells whether an activity type id names a type of the list (hidden ones too); otherwise the work is untagged.
@@ -87,7 +91,7 @@ function matchesSelection(event: OutputEvent, selection: OutputSelection, activi
 // Lists a drill-down's events, newest first (legacy outDrill, line 4456), limited to its person when it has one.
 export function findSelectedEvents(events: OutputEvent[], selection: OutputSelection, activityTypes: ListValue[]): OutputEvent[] {
   return events
-    .filter((event) => !selection.personFilter || String(event.item.owner) === selection.personFilter)
+    .filter((event) => !selection.personFilter || String(event.owner) === selection.personFilter)
     .filter((event) => matchesSelection(event, selection, activityTypes))
     .sort((first, second) => second.day.localeCompare(first.day));
 }

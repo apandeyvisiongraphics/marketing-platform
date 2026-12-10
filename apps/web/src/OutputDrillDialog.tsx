@@ -50,7 +50,7 @@ export function OutputDrillDialog({
     const isTagged = isKnownActivityType(item.actType, activityTypes);
     const details = [
       activityTypes.find((activityType) => activityType.id === item.actType)?.name ?? "No activity type",
-      members.find((member) => member.id === item.owner)?.name ?? "No owner",
+      members.find((member) => member.id === event.owner)?.name ?? "No owner",
       ...(item.brand ? [brands.find((brand) => brand.id === item.brand)?.name ?? item.brand] : []),
       event.periodKey === null ? `approved ${formatDay(event.day)}` : `routine ticked · ${formatPeriod(item.cadence ?? "daily", event.periodKey, true)}`,
     ];
