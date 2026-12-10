@@ -49,6 +49,8 @@ import {
   QuarterSchema,
   QuarterUpdateSchema,
   RemindersUpdateSchema,
+  ReportPeriodSchema,
+  ReportQuerySchema,
   RequestConvertSchema,
   RequestCreateSchema,
   RequestUpdateSchema,
@@ -112,6 +114,8 @@ import { createMember, listMembers, updateMember } from "./members";
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from "./notifications";
 import { readOutput } from "./output";
 import { readPrefs, savePrefs } from "./prefs";
+import { buildReportPdf, buildReportWorkbook, findReportFileName } from "./report-files";
+import { buildReport, findReportDays } from "./reports";
 import { convertRequest } from "./request-convert";
 import { readRequestHistoryFeed } from "./request-history";
 import {
@@ -934,6 +938,34 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     return readOutput(options.db, query.data);
   });
 
+  // Sends a weekly, monthly or yearly report (F36) to any linked member: its sections as JSON, or the Excel or PDF
+  // file built on the server from the same sections (`/api/reports/month.xlsx`, `.pdf`), always as a download.
+  // `?date=` is any day of the period; without it the server picks the period as the artifact does.
+  app.get<{ Params: { name: string } }>(
+    "/api/reports/:name",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const [periodName, extension, ...rest] = request.params.name.split(".");
+      const period = ReportPeriodSchema.safeParse(periodName);
+      if (!period.success || rest.length > 0 || (extension !== undefined && extension !== "xlsx" && extension !== "pdf")) {
+        return reply.code(404).send({ error: "No such report." });
+      }
+      const query = ReportQuerySchema.safeParse(request.query);
+      if (!query.success) {
+        return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
+      }
+      const report = await buildReport(options.db, findReportDays(period.data, query.data.date));
+      if (extension === "xlsx") {
+        const contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        return sendDownload(reply, findReportFileName(report, "xlsx"), contentType, await buildReportWorkbook(report));
+      }
+      if (extension === "pdf") {
+        return sendDownload(reply, findReportFileName(report, "pdf"), "application/pdf", await buildReportPdf(report));
+      }
+      return report;
+    },
+  );
+
   // Saves the caller's check-in for today, India time (F6, F7): 1 to 200 open projects and tasks, each under the
   // owner rule (helpers are refused). All or nothing: the first refused entry is the answer and nothing is saved.
   app.post("/api/checkins", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
@@ -1356,7 +1388,7 @@ function isFieldsLimitError(error: unknown): boolean {
 
 // Answers with a file the browser saves under the given name: a safe content type, nosniff and a sandbox policy,
 // so it never runs inside the app, and never kept in a shared cache.
-function sendDownload(reply: FastifyReply, fileName: string, contentType: string, content: string) {
+function sendDownload(reply: FastifyReply, fileName: string, contentType: string, content: string | Buffer) {
   return reply
     .header("Content-Type", contentType)
     .header("Content-Disposition", describeDownload(fileName))
