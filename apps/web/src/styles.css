@@ -650,6 +650,7 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .settings-row input[type="color"] { width: 36px; height: 30px; padding: 0; border: 0; background: none; }
 .settings-row.hidden-value { opacity: 0.55; }
 .settings-code { font-size: 11px; color: var(--ink-3); }
+.settings-quarter { flex: 1; }
 .settings-group-heading { font: 400 8.5px/1.6 var(--font-brand); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); margin: 10px 0 4px; }
 .settings-add-row { margin-top: 8px; }
 .settings-note { margin: 8px 0 0; font-size: 12.5px; }

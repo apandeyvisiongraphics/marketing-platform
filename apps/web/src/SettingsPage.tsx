@@ -3,6 +3,7 @@ import type { Me, Settings } from "@platform/shared";
 import { fetchSettings } from "./api";
 import { PageHeader } from "./PageHeader";
 import { SettingsListsTab } from "./SettingsListsTab";
+import { SettingsQuartersTab } from "./SettingsQuartersTab";
 import { Toast, type ToastMessage } from "./Toast";
 
 // The Settings tabs in the legacy order and with the legacy texts (legacy TABS, line 3077). For Vector is Wave 3 and not built.
@@ -43,11 +44,11 @@ export function SettingsPage({ me }: { me: Me }) {
     loadSettings();
   }, []);
 
-  // Runs one save, then shows its toast or the server's refusal, and fetches the settings again.
-  async function runSave(save: () => Promise<unknown>, message?: string) {
+  // Runs one save, then shows its toast (with Undo when given) or the server's refusal, and fetches the settings again.
+  async function runSave(save: () => Promise<unknown>, message?: string, undo?: () => void) {
     try {
       await save();
-      if (message) setToast({ message });
+      if (message) setToast({ message, undo });
     } catch (error) {
       setToast({ message: (error as Error).message });
     } finally {
@@ -58,6 +59,7 @@ export function SettingsPage({ me }: { me: Me }) {
   // Draws the open tab once the settings are loaded.
   function renderTab(loaded: Settings) {
     if (tab === "lists") return <SettingsListsTab me={me} settings={loaded} onSave={runSave} />;
+    if (tab === "quarters") return <SettingsQuartersTab me={me} quarters={loaded.quarters} onSave={runSave} />;
     return <p className="empty-state">Coming soon</p>;
   }
 
