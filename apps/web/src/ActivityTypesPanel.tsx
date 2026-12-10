@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ListValue, ListValueUpdate } from "@platform/shared";
 import { saveListValue } from "./api";
 import { makeListValueCode } from "./listValueCode";
@@ -37,11 +37,22 @@ export function ActivityTypesPanel({
 }) {
   const [newName, setNewName] = useState("");
   const [newArea, setNewArea] = useState<Area>("content");
+  const nameFields = useRef<Record<string, HTMLInputElement | null>>({});
   const inUse = activityTypes.filter((activityType) => !activityType.hidden).length;
 
-  // Saves one change of a type; the name always goes along, as the server needs it.
+  // Reads the name in a row's Name field, so a rename not yet reloaded is never sent back as the old name.
+  function readCurrentName(activityType: ListValue): string {
+    return nameFields.current[activityType.id]?.value.trim() || activityType.name;
+  }
+
+  // Saves one change of a type; the row's current name always goes along, as the server needs it.
   function saveType(activityType: ListValue, changes: Partial<ListValueUpdate>, message?: string) {
-    onSave(() => saveListValue(userId, "activityTypes", activityType.id, { name: activityType.name, ...changes }), message);
+    onSave(() => saveListValue(userId, "activityTypes", activityType.id, { name: readCurrentName(activityType), ...changes }), message);
+  }
+
+  // Hides a type or brings it back, with the legacy toast.
+  function toggleHidden(activityType: ListValue) {
+    saveType(activityType, { hidden: !activityType.hidden }, `${readCurrentName(activityType)} ${activityType.hidden ? "back in use" : "hidden"}`);
   }
 
   // Saves the name typed in a row when the field is left. An empty name puts the saved one back (legacy atset).
@@ -54,7 +65,7 @@ export function ActivityTypesPanel({
   // Moves a type to another area, with the legacy toast "<name> moved to <area>".
   function saveArea(activityType: ListValue, area: Area) {
     const areaLabel = activityAreas.find((each) => each.code === area)!.label;
-    saveType(activityType, { area }, `${activityType.name} moved to ${areaLabel}`);
+    saveType(activityType, { area }, `${readCurrentName(activityType)} moved to ${areaLabel}`);
   }
 
   // Adds the typed name in the chosen area with an "at_" code made from it, and empties the field (legacy atadd).
@@ -85,6 +96,9 @@ export function ActivityTypesPanel({
                   <li key={activityType.id} className={activityType.hidden ? "settings-row hidden-value" : "settings-row"}>
                     <input
                       key={activityType.name}
+                      ref={(field) => {
+                        nameFields.current[activityType.id] = field;
+                      }}
                       type="text"
                       aria-label="Name"
                       defaultValue={activityType.name}
@@ -96,11 +110,7 @@ export function ActivityTypesPanel({
                     </select>
                     <span className="settings-code">id: {activityType.id}</span>
                     {canEdit && (
-                      <button
-                        type="button"
-                        className="link-button"
-                        onClick={() => saveType(activityType, { hidden: !activityType.hidden }, `${activityType.name} ${activityType.hidden ? "back in use" : "hidden"}`)}
-                      >
+                      <button type="button" className="link-button" onClick={() => toggleHidden(activityType)}>
                         {activityType.hidden ? "Use again" : "Hide"}
                       </button>
                     )}

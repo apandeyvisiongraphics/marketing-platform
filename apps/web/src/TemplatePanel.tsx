@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { ListValue, Template, TemplateUpdate } from "@platform/shared";
 import { listOptions, readCode } from "./options";
 
@@ -30,18 +31,29 @@ export function TemplatePanel({
   onChange: (changes: TemplateUpdate) => void;
 }) {
   const savedMilestones = formatMilestones(template.ms);
+  const nameField = useRef<HTMLInputElement>(null);
+  const typeField = useRef<HTMLSelectElement>(null);
+  const milestonesField = useRef<HTMLTextAreaElement>(null);
+
+  // Reads the three fields as they are now, so saving one field never sends back an older value of another that was
+  // changed but not reloaded yet. An empty name counts as the saved name.
+  function readCurrentTemplate(): TemplateUpdate {
+    return {
+      name: nameField.current!.value.trim() || template.name,
+      type: readCode(typeField.current!.value),
+      ms: parseMilestones(milestonesField.current!.value),
+    };
+  }
 
   // Saves the name when the field is left and it changed. An empty name puts the saved one back.
-  function saveName(nameField: HTMLInputElement) {
-    const name = nameField.value.trim();
-    if (!name) nameField.value = template.name;
-    if (name && name !== template.name) onChange({ name, type: template.type, ms: template.ms });
+  function saveName() {
+    if (!nameField.current!.value.trim()) nameField.current!.value = template.name;
+    if (nameField.current!.value.trim() !== template.name) onChange(readCurrentTemplate());
   }
 
   // Saves the milestone lines when the field is left and they read differently from the saved ones.
-  function saveMilestones(text: string) {
-    const milestones = parseMilestones(text);
-    if (formatMilestones(milestones) !== savedMilestones) onChange({ name: template.name, type: template.type, ms: milestones });
+  function saveMilestones() {
+    if (formatMilestones(parseMilestones(milestonesField.current!.value)) !== savedMilestones) onChange(readCurrentTemplate());
   }
 
   return (
@@ -52,14 +64,16 @@ export function TemplatePanel({
       <div className="field-grid two">
         <label className="field">
           Name
-          <input key={template.name} type="text" defaultValue={template.name} disabled={!canEdit} onBlur={(event) => saveName(event.target)} />
+          <input key={template.name} ref={nameField} type="text" defaultValue={template.name} disabled={!canEdit} onBlur={saveName} />
         </label>
         <label className="field">
           Default work type
           <select
-            value={template.type ?? ""}
+            key={template.type ?? ""}
+            ref={typeField}
+            defaultValue={template.type ?? ""}
             disabled={!canEdit}
-            onChange={(event) => onChange({ name: template.name, type: readCode(event.target.value), ms: template.ms })}
+            onChange={() => onChange(readCurrentTemplate())}
           >
             <option value="">None</option>
             {listOptions(workTypes, template.type)}
@@ -69,10 +83,11 @@ export function TemplatePanel({
           Milestones · one per line as "Name | days after start"
           <textarea
             key={savedMilestones}
+            ref={milestonesField}
             rows={Math.max(3, template.ms.length)}
             defaultValue={savedMilestones}
             disabled={!canEdit}
-            onBlur={(event) => saveMilestones(event.target.value)}
+            onBlur={saveMilestones}
           />
         </label>
       </div>

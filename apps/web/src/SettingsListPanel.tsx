@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ListName, ListValue, ListValueUpdate } from "@platform/shared";
 import { saveListValue } from "./api";
 import { makeListValueCode } from "./listValueCode";
@@ -29,11 +29,22 @@ export function SettingsListPanel({
   onSave: (save: () => Promise<unknown>, message?: string) => void;
 }) {
   const [newName, setNewName] = useState("");
+  const nameFields = useRef<Record<string, HTMLInputElement | null>>({});
   const addLabel = `Add to ${label.toLowerCase()}`;
 
-  // Saves one change of a value; the name always goes along, as the server needs it.
+  // Reads the name in a row's Name field, so a rename not yet reloaded is never sent back as the old name.
+  function readCurrentName(value: ListValue): string {
+    return nameFields.current[value.id]?.value.trim() || value.name;
+  }
+
+  // Saves one change of a value; the row's current name always goes along, as the server needs it.
   function saveValue(value: ListValue, changes: Partial<ListValueUpdate>, message?: string) {
-    onSave(() => saveListValue(userId, list, value.id, { name: value.name, ...changes }), message);
+    onSave(() => saveListValue(userId, list, value.id, { name: readCurrentName(value), ...changes }), message);
+  }
+
+  // Hides a value or brings it back, with the legacy toast.
+  function toggleHidden(value: ListValue) {
+    saveValue(value, { hidden: !value.hidden }, `${readCurrentName(value)} ${value.hidden ? "back in use" : "hidden"}`);
   }
 
   // Saves the name typed in a row when the field is left. An empty name puts the saved one back (legacy atset).
@@ -70,7 +81,17 @@ export function SettingsListPanel({
       <ul className="settings-list">
         {values.map((value) => (
           <li key={value.id} className={value.hidden ? "settings-row hidden-value" : "settings-row"}>
-            <input key={value.name} type="text" aria-label="Name" defaultValue={value.name} disabled={!canEdit} onBlur={(event) => saveName(value, event.target)} />
+            <input
+              key={value.name}
+              ref={(field) => {
+                nameFields.current[value.id] = field;
+              }}
+              type="text"
+              aria-label="Name"
+              defaultValue={value.name}
+              disabled={!canEdit}
+              onBlur={(event) => saveName(value, event.target)}
+            />
             {hasColour && (
               <input
                 key={value.color}
@@ -95,7 +116,7 @@ export function SettingsListPanel({
             )}
             <span className="settings-code">id: {value.id}</span>
             {canEdit && (
-              <button type="button" className="link-button" onClick={() => saveValue(value, { hidden: !value.hidden }, `${value.name} ${value.hidden ? "back in use" : "hidden"}`)}>
+              <button type="button" className="link-button" onClick={() => toggleHidden(value)}>
                 {value.hidden ? "Use again" : "Hide"}
               </button>
             )}
