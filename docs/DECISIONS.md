@@ -260,3 +260,5 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-10 | Theme preference. | Saved per person as pref "theme"; localStorage keeps a copy for the first paint. | F50, Q36; legacy P('theme'). |
 | 2026-12-10 | List value "area" (activity types). | One of content, creative, website, crm, seo, ads, other; anything else 400. | The database CHECK of migration 003 allows only these; free text would need a migration. |
 | 2026-12-10 | Limits on templates. | Up to 100 milestones, days 0 to 3650. | Every input needs a maximum; no legacy template comes near. |
+| 2026-12-10 | Team & permissions for non-admins. | Shown read-only (inputs disabled, admin buttons hidden); the identity e2e test "a member does not see the Team page link" is replaced by a read-only test. | Legacy shows the page to everyone read-only (ro(), L:3084, L:4090); slice 1 had made it admin only. The server still refuses every write. |
+| 2026-12-10 | Manager toast wording. | "<name> is now a manager: sees all work, no work of their own". | Legacy says "her own"; the app must not assume anyone's pronouns. |
