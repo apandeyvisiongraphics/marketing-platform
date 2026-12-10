@@ -4,8 +4,8 @@ import { downloadCsvExport, downloadDataExport, fetchDataExport, fetchTrash, mov
 import { DemoDataPanel } from "./DemoDataPanel";
 import { TrashPanel } from "./TrashPanel";
 
-// The CSV buttons in the legacy order. kpis.csv waits for KPIs in slice 9 (brief decision 11), so it has no button.
-const csvCollections = ["items", "goals", "requests", "checkins"] as const;
+// The CSV buttons in the legacy order.
+const csvCollections = ["items", "goals", "requests", "checkins", "kpis"] as const;
 
 // The Data & backups tab of Settings (F46, legacy setData, lines 3160-3166, and the DEMO panel, lines 4108-4120): the
 // DEMO panel, Export with "Download everything (JSON)" and the CSVs, Trash and Database use. Legacy Backups is not built
