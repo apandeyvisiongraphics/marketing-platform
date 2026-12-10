@@ -374,7 +374,7 @@ export function App() {
               ))}
             </select>
           </label>
-          <ThemeSwitch />
+          <ThemeSwitch prefs={prefsState} prefsError={prefsError} setPref={setPref} />
         </div>
         {signInError && (
           <p className="banner" role="alert">
