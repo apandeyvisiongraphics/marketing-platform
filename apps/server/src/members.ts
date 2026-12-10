@@ -36,6 +36,9 @@ export async function listMembers(db: Db, includeInactive: boolean): Promise<Mem
 // The member is active with role member, the next palette colour by team size, and goes last in the order.
 export async function createMember(db: DbWithTransactions, body: MemberCreate, createdBy: number): Promise<Member> {
   return runInTransaction(db, async (transaction) => {
+    // Two admins adding at once would read the same size and last order and get the same colour and place.
+    // This lock lets one add (or member change) at a time through until the transaction ends; reads still run.
+    await transaction.query("LOCK TABLE team_members IN SHARE ROW EXCLUSIVE MODE");
     const team = await transaction.query(
       "SELECT count(*)::int AS size, COALESCE(max(sort_order), 0) AS last_order FROM team_members",
     );
