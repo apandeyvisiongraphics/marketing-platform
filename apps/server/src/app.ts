@@ -42,6 +42,8 @@ import {
   SubtaskUpdateSchema,
   TrashEntrySchema,
   TrashRestoreSchema,
+  UpdateCreateSchema,
+  UpdatePinSchema,
   WeeklySheetQuerySchema,
   type LegacyLookup,
   type Me,
@@ -94,6 +96,7 @@ import {
 } from "./requests";
 import { setRoutineState } from "./routine-log";
 import { readSettings, saveQuarter } from "./settings";
+import { addUpdate, deleteUpdate, listUpdates, pinUpdate } from "./team-updates";
 import { listUsers } from "./users";
 import { buildWeeklySheet } from "./weekly-sheet";
 
@@ -916,6 +919,51 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
       }
       return sendItemResult(reply, await markNotificationRead(options.db, id, request.me!.memberId!), 200);
+    },
+  );
+
+  // Lists every key update, pinned first, then newest first (F23), for any linked member.
+  app.get("/api/updates", { preHandler: requireUser(options.db, options.devAuth) }, async () => {
+    return listUpdates(options.db);
+  });
+
+  // Posts a key update (F23) for any linked member, with its mention notifications in the same transaction.
+  // Posting it pinned is admin only, checked on the server.
+  app.post("/api/updates", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const body = UpdateCreateSchema.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+    }
+    return sendItemResult(reply, await addUpdate(options.db, body.data, toActor(request.me!)), 201);
+  });
+
+  // Pins or unpins a key update (F23). Admin only, checked on the server.
+  app.patch<{ Params: { id: string } }>(
+    "/api/updates/:id",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The update id must be a whole number." });
+      }
+      const body = UpdatePinSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await pinUpdate(options.db, id, body.data, toActor(request.me!)), 200);
+    },
+  );
+
+  // Deletes a key update for good (F23). Only its author or an admin may (Q24); the server checks it in the transaction.
+  app.delete<{ Params: { id: string } }>(
+    "/api/updates/:id",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The update id must be a whole number." });
+      }
+      return sendItemResult(reply, await deleteUpdate(options.db, id, toActor(request.me!)), 200);
     },
   );
 

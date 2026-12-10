@@ -1061,6 +1061,31 @@ export const NotificationReadSchema = z.strictObject({});
 // The answer of POST /api/notifications/read-all: how many unread notifications were marked read.
 export type NotificationReadAllResult = { marked: number };
 
+// One key update on Home (F23, spec section 5). People are @named as `@{memberId}` in the text.
+export const UpdateSchema = z.object({
+  id: z.number().int(),
+  text: z.string(),
+  by: z.number().int(),
+  pinned: z.boolean(),
+  at: TimestampSchema,
+});
+export type Update = z.infer<typeof UpdateSchema>;
+
+// The body of POST /api/updates: the text, trimmed, 1 to 20000 characters, and whether to pin it (admin only).
+export const UpdateCreateSchema = z.strictObject({
+  text: z
+    .string({ error: "Write an update first." })
+    .trim()
+    .min(1, "Write an update first.")
+    .max(20000, describeTooLong(20000)),
+  pinned: z.boolean().optional(),
+});
+export type UpdateCreate = z.infer<typeof UpdateCreateSchema>;
+
+// The body of PATCH /api/updates/:id: pin or unpin the update (admin only).
+export const UpdatePinSchema = z.strictObject({ pinned: z.boolean() });
+export type UpdatePin = z.infer<typeof UpdatePinSchema>;
+
 // One line of GET /api/history: a history line with the record it belongs to.
 const HistoryFeedEntrySchema = HistoryEntrySchema.extend({ ref: RecordRefSchema });
 export type HistoryFeedEntry = z.infer<typeof HistoryFeedEntrySchema>;

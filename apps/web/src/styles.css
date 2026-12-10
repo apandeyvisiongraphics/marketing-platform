@@ -242,6 +242,11 @@ select, input[type="email"], input[type="url"], input[type="text"], input[type="
 .comment-delete { margin-left: auto; }
 .ai-mark { border-radius: 6px; background: var(--green); display: inline-grid; place-items: center; color: #0e0d0f; }
 
+/* Home's Key updates: the green Pinned tag, Pin and Delete on the right, the box below the list (legacy lines 2117-2121). */
+.tag.accent { background: var(--accent-soft); color: var(--accent); }
+.update-actions { margin-left: auto; display: flex; gap: 10px; }
+.update-composer { margin-top: 10px; }
+
 /* Sub-tasks: count, progress bar, rows with a ≡ handle and a tick, and the open sub-task (lines 877-878 and 901-912). */
 .section-count { font: 600 12px var(--font-body); letter-spacing: 0; text-transform: none; }
 .section-note { margin: 0; font-size: 13px; }

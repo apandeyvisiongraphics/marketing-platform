@@ -60,5 +60,5 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 | Part | Features | Branch | PR | Status | Notes |
 |---|---|---|---|---|---|
 | 7-1 Discussion | F17 | feat/discussion | #37 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. |
-| 7-2 Inbox | F18, F58 inbox badge | feat/inbox | | IN PROGRESS | |
-| 7-3 Key updates | F23 | feat/team-updates | | TODO | Has migration 018: waits for the person. |
+| 7-2 Inbox | F18, F58 inbox badge | feat/inbox | #38 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. SPEC:440 still says `from: MemberId`; the contract allows null (DECISIONS). |
+| 7-3 Key updates | F23 | feat/team-updates | #39 | WAITING FOR PERSON | Migration 018 (new table team_updates only). |

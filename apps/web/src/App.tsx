@@ -3,6 +3,7 @@ import type { Item, ListValue, Me, Notification, Prefs, Settings, User } from "@
 import { fetchDevUsers, fetchItems, fetchMe, fetchNotifications, fetchRequests, fetchSettings, findIdByLegacyId } from "./api";
 import { CheckinPage } from "./CheckinPage";
 import { GoalsPage } from "./GoalsPage";
+import { HomePage } from "./HomePage";
 import { InboxPage } from "./InboxPage";
 import { listOptions } from "./options";
 import { ItemListPage } from "./ItemListPage";
@@ -244,10 +245,12 @@ export function App() {
   const brand = brands.some((value) => value.id === chosenBrand) ? chosenBrand : "";
 
   // Draws the open page for a linked account. Team & permissions is for admins only; others see Home instead.
+  // Home shows only its Key updates panel for now (slice 7, decision 9).
   function renderPage(me: Me, prefs: Prefs["prefs"]) {
     const isAdmin = me.role === "admin";
     const shownPage = openPage.page.adminOnly && !isAdmin ? homeOpenPage : openPage;
     if (shownPage.page.id === "perms") return <TeamPage userId={me.user.id} ownMemberId={me.memberId!} />;
+    if (shownPage.page.id === "home") return <HomePage key={me.user.id} me={me} />;
     if (shownPage.page.id === "check-in") {
       return <CheckinPage key={me.user.id} me={me} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
     }

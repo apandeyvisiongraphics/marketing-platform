@@ -820,15 +820,15 @@ export function findMentionedMemberIds(text: string): number[] {
   return [...text.matchAll(/@\{(\d{1,9})\}/g)].map((match) => Number(match[1]));
 }
 
-// Writes one notification about an item, goal or request to each listed member, leaving out the sender and anyone
-// who is not an active team member, as the artifact's `notify` does. The text is cut to 600 characters like the
-// artifact's. A server job sends with no sender (null).
+// Writes one notification about an item, goal, request or team update to each listed member, leaving out the sender
+// and anyone who is not an active team member, as the artifact's `notify` does. The text is cut to 600 characters like
+// the artifact's. A server job sends with no sender (null).
 export async function notify(
   db: Db,
   to: number[],
   from: number | null,
   kind: "assigned" | "mention" | "review" | "comment" | "request",
-  refType: "items" | "goals" | "requests",
+  refType: "items" | "goals" | "requests" | "updates",
   refId: number,
   text: string,
 ) {
