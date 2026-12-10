@@ -4,6 +4,7 @@ import { fetchSettings } from "./api";
 import { PageHeader } from "./PageHeader";
 import { SettingsListsTab } from "./SettingsListsTab";
 import { SettingsQuartersTab } from "./SettingsQuartersTab";
+import { SettingsTemplatesTab } from "./SettingsTemplatesTab";
 import { Toast, type ToastMessage } from "./Toast";
 
 // The Settings tabs in the legacy order and with the legacy texts (legacy TABS, line 3077). For Vector is Wave 3 and not built.
@@ -60,6 +61,7 @@ export function SettingsPage({ me }: { me: Me }) {
   function renderTab(loaded: Settings) {
     if (tab === "lists") return <SettingsListsTab me={me} settings={loaded} onSave={runSave} />;
     if (tab === "quarters") return <SettingsQuartersTab me={me} quarters={loaded.quarters} onSave={runSave} />;
+    if (tab === "templates") return <SettingsTemplatesTab me={me} settings={loaded} onSave={runSave} />;
     return <p className="empty-state">Coming soon</p>;
   }
 
