@@ -245,3 +245,16 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-10 | Notification.from for server jobs (blocker escalation sends with no sender). | `from: MemberId \| null`; the Inbox shows "Someone". | SPEC:440 says MemberId, but escalation rows already have none; a required number would make GET fail. Spec to be updated. |
 | 2026-12-10 | Imported team updates without an author. | Update.by stays a required member id (SPEC:443); the import must give every update an author. | Same as comments; the column allows NULL but the contract does not (Q18). |
 | 2026-12-10 | Should team_updates."by" be NOT NULL (7-3 review)? | Keep it nullable, like comments."by"; the contract keeps by required. | Same rule as comments; imported rows may lack a known author and the import must map them (Q18). |
+| 2026-12-10 | Refusal texts for admin writes. | Permissions: 403 "Only Amit can change permissions."; settings: 403 "Only Amit can change settings."; team and DEMO keep their existing texts. | Same voice as the legacy toasts (Q30). |
+| 2026-12-10 | Adding a member. | First word as name, full name or typed text, role member, next legacy palette colour, optional email; toast "<name> added.". | Legacy madd (L:3098); its sharing hint is Claude-specific. |
+| 2026-12-10 | Empty first name on edit. | 400 "name: Give a first name.". | Legacy silently ignores it; an answer is clearer. |
+| 2026-12-10 | Unlink button on Team. | Not built. | Accounts link by email (Q41); there is no Claude account to unlink. |
+| 2026-12-10 | Manager flag effects. | Stored and shown now; leaving managers out applies when workload (slice 9) and team tabs (Wave 2) are built. | Those screens do not exist yet. |
+| 2026-12-10 | Codes for new list values and templates. | Made in the browser as legacy (slug of the name, max 24; templates tp_<base36 time>); server accepts 1-40 of [A-Za-z0-9_-] and never renames. | Legacy ladd/tadd; ids never change (F44). |
+| 2026-12-10 | Reminder settings before Wave 2. | Only escDays can change; other keys answer 400 "Only escDays can change before Wave 2.". | Q46. |
+| 2026-12-10 | Where job run times are edited. | A "Server jobs" panel at the end of the Check-in tab. | New on our platform (Q16); legacy has no place for it. |
+| 2026-12-10 | Notifications in the JSON export. | Only the caller's own. | Other people's inboxes are private; legacy exported everyone's. |
+| 2026-12-10 | kpis.csv. | BLOCKED until slice 9; the route answers 404 and the button is hidden. | KPI group, unit, target and values do not exist yet (Q39). |
+| 2026-12-10 | Backups panel and For Vector tab. | Not built. | F47 dropped (Q15); For Vector is Wave 3. |
+| 2026-12-10 | CSV formula injection. | Cells starting with =, +, - or @ get a leading '. | Security; legacy did not guard it. |
+| 2026-12-10 | Theme preference. | Saved per person as pref "theme"; localStorage keeps a copy for the first paint. | F50, Q36; legacy P('theme'). |

@@ -62,3 +62,13 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 | 7-1 Discussion | F17 | feat/discussion | #37 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. |
 | 7-2 Inbox | F18, F58 inbox badge | feat/inbox | #38 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. SPEC:440 still says `from: MemberId`; the contract allows null (DECISIONS). |
 | 7-3 Key updates | F23 | feat/team-updates | #39 | WAITING FOR PERSON | Migration 018 (new table team_updates only). |
+
+## Slice 8: admin
+
+| Part | Features | Branch | PR | Status | Notes |
+|---|---|---|---|---|---|
+| 8-1 Team admin | F21 | feat/team-admin | | IN PROGRESS | |
+| 8-2 Settings lists, quarters, templates | F44 | feat/settings-lists | | TODO | |
+| 8-3 Check-in, reminders, job times | F44 | feat/settings-checkin-jobs | | TODO | |
+| 8-4 Data & backups | F46 | feat/data-backups | | TODO | kpis.csv BLOCKED until slice 9 (Q39). |
+| 8-5 View preferences | F50 | feat/view-prefs | | TODO | |
