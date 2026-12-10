@@ -13,7 +13,7 @@ Check, in this order:
 3. Contract: do the routes and screens match `docs/SPEC.md` and the schemas in `packages/shared`?
 4. Security: is every protected route behind `requireUser`? Is the role checked on the server? Is input validated? Any secret in code or in git?
 5. Database: new numbered migration only, old migrations untouched, queries use `$1` placeholders and never string-joined values.
-6. Tests: do not run `pnpm typecheck`, `pnpm test` or `pnpm e2e`; the main session runs them before the review, pastes their output in your prompt, and CI runs them on a clean database. Read that output. Is there a test for success, bad input and a forbidden caller? Is an end-to-end test present for the feature?
+6. Tests: do not run `pnpm typecheck`, `pnpm test` or `pnpm e2e`; the main session runs them while you review and sends their output in your prompt or in a later message (if it has not arrived when you finish, say so in the report), and CI runs them on a clean database. Read that output. Is there a test for success, bad input and a forbidden caller? Is an end-to-end test present for the feature?
 7. Size: is the change small enough to review in one sitting? If not, say how to split it.
 
 Report as a list: Must fix, Should fix, Fine. Give the file and line for each problem. Say plainly if you could not verify something.
