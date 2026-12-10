@@ -22,8 +22,10 @@ import type {
   ItemUpdate,
   LegacyLookup,
   LinkCreate,
+  MatrixRole,
   Me,
   Member,
+  MemberCreate,
   MemberUpdate,
   Milestone,
   MilestoneCreate,
@@ -31,6 +33,7 @@ import type {
   Notification,
   NotificationReadAllResult,
   OkResult,
+  Permission,
   Prefs,
   QuarterSetting,
   QuarterUpdate,
@@ -83,7 +86,18 @@ export async function fetchAllMembers(userId: number): Promise<Member[]> {
   return readResponse(response);
 }
 
-// Changes a team member's email or active flag (admin only) and returns the saved member.
+// Adds a team member (admin only, legacy madd): role Member, the next palette colour, last in the order.
+export async function createMember(userId: number, member: MemberCreate): Promise<Member> {
+  const response = await fetch("/api/members", {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(member),
+  });
+  return readResponse(response);
+}
+
+// Changes a team member's names, email, role, colour, manager flag, order or active flag (admin only)
+// and returns the saved member.
 export async function updateMember(userId: number, memberId: number, update: MemberUpdate): Promise<Member> {
   const response = await fetch(`/api/members/${memberId}`, {
     method: "PATCH",
@@ -112,6 +126,16 @@ export async function savePrefs(userId: number, prefs: Prefs["prefs"]): Promise<
 // Gets the settings lists (work types, brands, activity types, content types…) for the item screens.
 export async function fetchSettings(userId: number): Promise<Settings> {
   const response = await fetch("/api/settings", { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Ticks or unticks one cell of the permission matrix for Operations or Member (admin only) and returns the whole matrix.
+export async function savePermission(userId: number, permission: Permission, role: MatrixRole, allowed: boolean): Promise<Settings["perms"]> {
+  const response = await fetch(`/api/settings/perms/${permission}/${role}`, {
+    method: "PUT",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify({ allowed }),
+  });
   return readResponse(response);
 }
 

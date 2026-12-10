@@ -21,12 +21,16 @@ import {
   ItemUpdateSchema,
   LegacyLookupParamsSchema,
   LinkCreateSchema,
+  MatrixRoleSchema,
+  MemberCreateSchema,
   MemberListQuerySchema,
   MemberUpdateSchema,
   MilestoneCreateSchema,
   MilestoneUpdateSchema,
   NotificationListQuerySchema,
   NotificationReadSchema,
+  PermissionCellUpdateSchema,
+  PermissionSchema,
   PrefsSchema,
   QuarterSchema,
   QuarterUpdateSchema,
@@ -81,7 +85,7 @@ import {
   type ItemRefusal,
 } from "./items";
 import { resolveMe } from "./me";
-import { listMembers, updateMember } from "./members";
+import { createMember, listMembers, updateMember } from "./members";
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from "./notifications";
 import { readPrefs, savePrefs } from "./prefs";
 import { convertRequest } from "./request-convert";
@@ -95,7 +99,7 @@ import {
   updateRequest,
 } from "./requests";
 import { setRoutineState } from "./routine-log";
-import { readSettings, saveQuarter } from "./settings";
+import { readSettings, savePermission, saveQuarter } from "./settings";
 import { addUpdate, deleteUpdate, listUpdates, pinUpdate } from "./team-updates";
 import { listUsers } from "./users";
 import { buildWeeklySheet } from "./weekly-sheet";
@@ -173,6 +177,28 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     },
   );
 
+  // Admin only: ticks or unticks one cell of the permission matrix (F21) for Operations or Member, and answers the
+  // whole matrix. The admin column is fixed, so `:role` admin is not a cell. Everyone's next request uses the change.
+  app.put<{ Params: { permission: string; role: string } }>(
+    "/api/settings/perms/:permission/:role",
+    { preHandler: requireAdmin(options.db, options.devAuth, "Only Amit can change permissions.") },
+    async (request, reply) => {
+      const permission = PermissionSchema.safeParse(request.params.permission);
+      if (!permission.success) {
+        return reply.code(404).send({ error: "No such permission." });
+      }
+      const role = MatrixRoleSchema.safeParse(request.params.role);
+      if (!role.success) {
+        return reply.code(404).send({ error: "No such role." });
+      }
+      const body = PermissionCellUpdateSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return savePermission(options.db, permission.data, role.data, body.data.allowed);
+    },
+  );
+
   // Lists the team for any linked member. `?all=true` also lists members removed from the team.
   app.get("/api/members", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
     const query = MemberListQuerySchema.safeParse(request.query);
@@ -211,9 +237,30 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
     },
   );
 
-  // Admin only: changes or clears a member's email, or removes them from the team or reactivates them.
-  // An admin may not remove themselves or change their own email, and no change may leave the team
-  // without an active admin who has an email, so the team cannot lock itself out.
+  // Admin only: adds a member to the team (F21, legacy `madd`), with an optional email that links their login.
+  // An email another member already has, in any capitals, is refused with 409.
+  app.post(
+    "/api/members",
+    { preHandler: requireAdmin(options.db, options.devAuth, "Only Amit can change team members.") },
+    async (request, reply) => {
+      const body = MemberCreateSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      try {
+        return reply.code(201).send(await createMember(options.db, body.data, request.me!.memberId!));
+      } catch (error) {
+        if (isDuplicateEmailError(error)) {
+          return reply.code(409).send({ error: "Another team member already has this email." });
+        }
+        throw error;
+      }
+    },
+  );
+
+  // Admin only: changes a member's first name, full name, role, colour, manager flag, order or email, or removes
+  // them from the team or reactivates them. An admin may not remove themselves or change their own email, and no
+  // change may leave the team without an active admin who has an email, so the team cannot lock itself out.
   app.patch<{ Params: { id: string } }>(
     "/api/members/:id",
     { preHandler: requireAdmin(options.db, options.devAuth, "Only Amit can change team members.") },

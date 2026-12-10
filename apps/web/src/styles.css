@@ -113,6 +113,19 @@ select, input[type="email"], input[type="url"], input[type="text"], input[type="
 .team-list td:first-child { border-radius: 8px 0 0 8px; }
 .team-list td:last-child { border-radius: 0 8px 8px 0; }
 .team-list input { width: 280px; max-width: 100%; }
+.team-list input.team-name-field { width: 140px; }
+.team-add-row { margin-top: 10px; }
+.team-panel { margin-top: 14px; }
+.team-note { margin: 8px 0 0; font-size: 12.5px; }
+.manager-list { display: grid; gap: 6px; }
+.manager-row { display: flex; align-items: center; gap: 8px; background: var(--col); border-radius: 8px; padding: 6px 8px; }
+.manager-name { flex: 1; }
+.permission-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.permission-table th { text-align: left; font: 400 8.5px/1.4 var(--font-brand); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); padding: 9px 10px; border-bottom: 1px solid var(--line); }
+.permission-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.permission-table tr:last-child td { border-bottom: 0; }
+.permission-table th:not(:first-child), .permission-table td:not(:first-child) { text-align: center; width: 90px; }
+.team-list input.team-colour-field { width: 36px; height: 30px; padding: 0; border: 0; background: none; }
 .removed-member { opacity: 0.55; }
 .team-member-name { font-weight: 600; }
 .team-member-actions { text-align: right; white-space: nowrap; }
@@ -120,6 +133,7 @@ select, input[type="email"], input[type="url"], input[type="text"], input[type="
 .link-button { border: 0; background: none; font-weight: 600; font-size: 12.5px; padding: 2px 0; }
 .link-button:hover { text-decoration: underline; }
 .link-button.danger { color: var(--bad); }
+.link-button:disabled { opacity: 0.35; cursor: default; text-decoration: none; }
 
 /* Buttons, chips and tags (lines 296-303, 319-321, 336 and 777). */
 .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 13px; min-height: 36px; font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
