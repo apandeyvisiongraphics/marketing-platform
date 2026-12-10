@@ -713,8 +713,8 @@ export const DemoTrashAllSchema = z.strictObject({});
 // The answer of POST /api/demo/trash-all: how many DEMO items, goals and requests were moved to the trash.
 export type DemoTrashAllResult = { trashed: number };
 
-// The collections GET /api/export/:collection.csv sends (F46). kpis.csv comes with KPIs in slice 9 (Q39).
-export const ExportCsvCollectionSchema = z.enum(["items", "goals", "requests", "checkins"]);
+// The collections GET /api/export/:collection.csv sends (F46).
+export const ExportCsvCollectionSchema = z.enum(["items", "goals", "requests", "checkins", "kpis"]);
 
 // One item's check-in on a day (F6): its light, note, blocker, kind and when it was saved.
 export const CheckinEntrySchema = z.object({
@@ -1129,6 +1129,134 @@ export const GoalUpdateSchema = z
   .refine((body) => Object.keys(body).length > 0, "Send at least one field to change.");
 export type GoalUpdate = z.infer<typeof GoalUpdateSchema>;
 
+// A month, written "YYYY-MM" (India months), such as a KPI value's month.
+export const MonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Write the month as YYYY-MM, for example 2026-12.");
+export type Month = z.infer<typeof MonthSchema>;
+
+// A KPI's unit (F34): Count, Dollars, Percent, Score (1 decimal), Multiple (x), Days.
+const KpiUnitSchema = z.enum(["#", "$", "%", "dec", "x", "d"]);
+
+// Who a KPI measures: the company, one brand or one person.
+const KpiLevelSchema = z.enum(["company", "brand", "employee"]);
+
+// The Marketing Desk number an automatic KPI shows, computed by the server (legacy autoKpi).
+const KpiAutoSchema = z.enum(["ontime", "turnaround", "checkin", "routines", "published", "requests"]);
+
+// A KPI as the API returns it (spec section 5, F34). group is free text, since imported KPIs may have a group that is
+// not in the form's list. auto is null for a KPI whose values are typed. Not set is null.
+export const KpiSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  group: z.string(),
+  unit: KpiUnitSchema,
+  target: z.number().nullable(),
+  dir: MetricDirectionSchema,
+  source: z.string().nullable(),
+  headline: z.boolean(),
+  level: KpiLevelSchema,
+  brand: z.string().nullable(),
+  member: z.number().int().nullable(),
+  auto: KpiAutoSchema.nullable(),
+  freq: z.literal("monthly"),
+  archived: z.boolean(),
+  demo: z.boolean(),
+  order: z.number(),
+});
+export type Kpi = z.infer<typeof KpiSchema>;
+
+// A KPI name: required, at most 200 characters. The empty message is the artifact's toast.
+const KpiNameSchema = z.string({ error: "Name the KPI." }).trim().min(1, "Name the KPI.").max(200, describeTooLong(200));
+
+// The groups a KPI can be put in with the form (legacy KGROUPS, L:2995).
+const KpiGroupSchema = z.enum(
+  ["Google Ads", "Leads & pipeline", "Website & SEO", "Local & reviews", "Social & video", "Email", "Team delivery"],
+  { error: "Pick a group from the list." },
+);
+
+// A KPI target or value: a number of at most a trillion either way (slice 9 brief, decision 6).
+const KpiNumberSchema = z
+  .number({ error: "Send a number." })
+  .min(-1e12, "Keep the number within a trillion either way.")
+  .max(1e12, "Keep the number within a trillion either way.");
+
+// The body of POST /api/kpis (F34, admin only): the "New KPI" form. The server sets auto (none), freq (monthly),
+// demo (false) and the order (last). A brand-level KPI needs a brand and an employee-level KPI a person; the server
+// checks it and clears the brand or person the level does not use.
+export const KpiCreateSchema = z.strictObject({
+  name: KpiNameSchema,
+  group: KpiGroupSchema,
+  unit: KpiUnitSchema,
+  target: KpiNumberSchema.nullable(),
+  dir: MetricDirectionSchema,
+  source: ShortTextSchema.nullable(),
+  headline: z.boolean(),
+  level: KpiLevelSchema,
+  brand: CodeSchema.nullable(),
+  member: RecordIdSchema.nullable(),
+  archived: z.boolean(),
+});
+export type KpiCreate = z.infer<typeof KpiCreateSchema>;
+
+// A KPI field only the import sets: sending it in PATCH /api/kpis/:id answers 400.
+const ImportOnlyKpiFieldSchema = z.never({ error: "This field cannot be changed." }).optional();
+
+// The body of PATCH /api/kpis/:id (F34, admin only): only the sent fields change, and at least one must be sent.
+// auto, freq and demo are refused (slice 9 brief, section 4).
+export const KpiUpdateSchema = z
+  .strictObject({
+    name: KpiNameSchema.optional(),
+    group: KpiGroupSchema.optional(),
+    unit: KpiUnitSchema.optional(),
+    target: KpiNumberSchema.nullable().optional(),
+    dir: MetricDirectionSchema.optional(),
+    source: ShortTextSchema.nullable().optional(),
+    headline: z.boolean().optional(),
+    level: KpiLevelSchema.optional(),
+    brand: CodeSchema.nullable().optional(),
+    member: RecordIdSchema.nullable().optional(),
+    archived: z.boolean().optional(),
+    order: z.number().int().optional(),
+    auto: ImportOnlyKpiFieldSchema,
+    freq: ImportOnlyKpiFieldSchema,
+    demo: ImportOnlyKpiFieldSchema,
+  })
+  .refine((body) => Object.keys(body).length > 0, "Send at least one field to change.");
+export type KpiUpdate = z.infer<typeof KpiUpdateSchema>;
+
+// One KPI's value for one month (spec section 5). A typed value has auto false and who typed it and when; a value
+// the server computes has auto true, by null and at null, and v null when there is no data for that month.
+export const KpiValueSchema = z.object({
+  kpiId: z.number().int(),
+  month: MonthSchema,
+  v: z.number().nullable(),
+  auto: z.boolean(),
+  by: z.number().int().nullable(),
+  at: TimestampSchema.nullable(),
+});
+export type KpiValue = z.infer<typeof KpiValueSchema>;
+
+// The body of PUT /api/kpi-values/:kpiId/:month (F34, `numbers`): the month's new value, or null to clear it.
+export const KpiValueUpdateSchema = z.strictObject({ v: KpiNumberSchema.nullable() });
+export type KpiValueUpdate = z.infer<typeof KpiValueUpdateSchema>;
+
+// The longest range GET /api/kpi-values answers, in months, both ends included.
+const maximumKpiValueMonths = 36;
+
+// The query of GET /api/kpi-values: the values from one month to another, both included, at most 36 months.
+export const KpiValueListQuerySchema = z
+  .object({ from: MonthSchema, to: MonthSchema })
+  .refine((query) => query.from <= query.to, "from must be on or before to.")
+  .refine(
+    (query) => countMonthsBetween(query.from, query.to) < maximumKpiValueMonths,
+    `from and to must be at most ${maximumKpiValueMonths} months, both included.`,
+  );
+export type KpiValueListQuery = z.infer<typeof KpiValueListQuerySchema>;
+
+// The number of months from one "YYYY-MM" month to another (0 for the same month).
+function countMonthsBetween(from: string, to: string): number {
+  return (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7));
+}
+
 // A record a history line, comment or notification is about.
 const RecordRefSchema = z.object({
   type: z.enum(["items", "goals", "requests", "updates"]),
@@ -1246,8 +1374,7 @@ export type LegacyLookup = { type: z.infer<typeof LegacyLookupParamsSchema>["typ
 // The answer of GET /api/export.json (F46, slice 8 brief decision 10), downloaded as marketing-desk-<India day>.json.
 // exportedBy is the caller's member id. dictionary says, per collection, what it holds and what each field means
 // (legacy DICT). collections hold the records that are not deleted, in their API shapes: every member (removed ones
-// too), only the caller's own notifications, the KPIs as the minimal table holds them until slice 9 (Q39), and the
-// GET /api/trash entries.
+// too), only the caller's own notifications, the GET /api/kpis list, and the GET /api/trash entries.
 export type DataExport = {
   app: "Marketing Desk";
   schemaVersion: 1;
@@ -1265,7 +1392,7 @@ export type DataExport = {
     notifs: Notification[];
     checkins: Checkin[];
     updates: Update[];
-    kpis: { id: number; name: string; archived: boolean; order: number | null }[];
+    kpis: Kpi[];
     trash: TrashEntry[];
   };
 };
