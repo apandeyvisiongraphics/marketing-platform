@@ -104,6 +104,7 @@ export async function readItemHistoryFeed(db: Db, query: HistoryQuery): Promise<
 const notDeletedIdsOfType = {
   items: "SELECT id FROM items WHERE deleted_at IS NULL",
   goals: "SELECT id FROM goals WHERE deleted_at IS NULL",
+  requests: "SELECT id FROM requests WHERE deleted_at IS NULL",
 } as const;
 
 // Reads the history rows of one record type written since a moment, newest first, leaving out the lines of deleted
