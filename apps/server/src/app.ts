@@ -25,6 +25,8 @@ import {
   MemberUpdateSchema,
   MilestoneCreateSchema,
   MilestoneUpdateSchema,
+  NotificationListQuerySchema,
+  NotificationReadSchema,
   PrefsSchema,
   QuarterSchema,
   QuarterUpdateSchema,
@@ -78,6 +80,7 @@ import {
 } from "./items";
 import { resolveMe } from "./me";
 import { listMembers, updateMember } from "./members";
+import { listNotifications, markAllNotificationsRead, markNotificationRead } from "./notifications";
 import { readPrefs, savePrefs } from "./prefs";
 import { convertRequest } from "./request-convert";
 import {
@@ -878,6 +881,41 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         return reply.code(400).send({ error: "The comment id must be a whole number." });
       }
       return sendItemResult(reply, await deleteComment(options.db, id, toActor(request.me!)), 200);
+    },
+  );
+
+  // Lists the caller's own notifications, newest first (F18). `?unread=true` keeps unread ones, `?kind=` one kind.
+  app.get("/api/notifications", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const query = NotificationListQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      return reply.code(400).send({ error: describeInvalidInput(query.error.issues) });
+    }
+    return listNotifications(options.db, request.me!.memberId!, query.data);
+  });
+
+  // Marks all the caller's unread notifications read and deletes their read ones older than 30 days (F18, Q33).
+  app.post("/api/notifications/read-all", { preHandler: requireUser(options.db, options.devAuth) }, async (request, reply) => {
+    const body = NotificationReadSchema.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+    }
+    return markAllNotificationsRead(options.db, request.me!.memberId!);
+  });
+
+  // Marks one notification read (F18). Only its recipient may; anyone else gets the same 404 as an unknown id.
+  app.post<{ Params: { id: string } }>(
+    "/api/notifications/:id/read",
+    { preHandler: requireUser(options.db, options.devAuth) },
+    async (request, reply) => {
+      const id = readRecordId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({ error: "The notification id must be a whole number." });
+      }
+      const body = NotificationReadSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: describeInvalidInput(body.error.issues) });
+      }
+      return sendItemResult(reply, await markNotificationRead(options.db, id, request.me!.memberId!), 200);
     },
   );
 
