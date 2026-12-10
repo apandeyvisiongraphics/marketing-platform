@@ -225,17 +225,12 @@ async function openOutput(page: Page, userName: string) {
   await page.getByRole("navigation", { name: labels.mainMenu }).getByRole("link", { name: labels.outputLink }).click();
 }
 
-// The panel whose heading starts with the given text, such as "People · " or "Output by activity type · ".
-function panel(page: Page, headingStart: string) {
-  return page.locator("section").filter({ has: page.getByRole("heading", { name: new RegExp(`^${escapeForRegex(headingStart)}`) }) });
+// The people table of the "People · …" panel, the only table with a "Person" column.
+function peopleTable(page: Page) {
+  return page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "Person", exact: true }) });
 }
 
-// Escapes text for use inside a regular expression.
-function escapeForRegex(text: string) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-// One cell of a table in a panel: the row that mentions rowText, under the column headed columnHeader.
+// One cell of a table: the row that mentions rowText, under the column headed columnHeader.
 async function tableCell(table: Locator, rowText: string, columnHeader: string) {
   const headers = (await table.getByRole("columnheader").allTextContents()).map((text) => text.trim());
   const column = headers.indexOf(columnHeader);
@@ -245,7 +240,7 @@ async function tableCell(table: Locator, rowText: string, columnHeader: string) 
 
 // The cell of a person's row in the "People · …" panel under the given column.
 async function peopleCell(page: Page, memberName: string, column: string) {
-  const people = panel(page, "People · ");
+  const people = peopleTable(page);
   await expect(people.getByRole("row").filter({ hasText: memberName })).toBeVisible();
   return tableCell(people, memberName, column);
 }
@@ -526,7 +521,7 @@ test.describe("Output dashboard page (F31)", () => {
     await openOutput(page, mira.userName);
 
     await expect(page.getByRole("heading", { name: "Output dashboard", exact: true })).toBeVisible();
-    await expect(panel(page, "People · ").getByRole("row").filter({ hasText: mira.memberName })).toBeVisible();
+    await expect(peopleTable(page).getByRole("row").filter({ hasText: mira.memberName })).toBeVisible();
   });
 });
 
