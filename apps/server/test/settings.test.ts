@@ -1,8 +1,9 @@
 import type pg from "pg";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
 import { createPool, type Db, type DbWithTransactions } from "../src/db";
 import { defaultAppSettings } from "../src/defaults";
+import { scheduleDailyJob } from "../src/job-schedule";
 import { createTestStorage } from "./test-storage";
 
 // The file storage of the app under test: a new empty temporary folder. These tests upload no files.
@@ -51,8 +52,8 @@ async function addLogin(name: string): Promise<number> {
   return Number(user.rows[0].id);
 }
 
-// Sends one PUT or GET as the given login (or nobody, when null) to a fresh app on the test database.
-function requestAs(userId: number | null, method: "GET" | "PUT", url: string, payload?: object) {
+// Sends one GET, PUT or PATCH as the given login (or nobody, when null) to a fresh app on the test database.
+function requestAs(userId: number | null, method: "GET" | "PUT" | "PATCH", url: string, payload?: object) {
   const headers = userId === null ? {} : { "x-dev-user-id": String(userId) };
   return buildApp({ db, devAuth: true, storage: testStorage }).inject({ method, url, payload, headers });
 }
@@ -345,5 +346,186 @@ describe("PUT /api/settings/templates/:code", () => {
     expect(unlinked.statusCode).toBe(403);
     expect(unlinked.json()).toEqual({ error: "No team member is linked to this email." });
     expect((await readSettings()).templates).toEqual([]);
+  });
+});
+
+// The refusals every admin-only settings write gives: Operations and members 403, nobody signed in 401,
+// an unlinked login 403. `isUnchanged` checks afterwards that the setting was not changed.
+async function expectOnlyAdmin(method: "PUT" | "PATCH", url: string, body: object, isUnchanged: () => Promise<void>) {
+  for (const person of [people.ops, people.member]) {
+    const response = await requestAs(person, method, url, body);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: "Only Amit can change settings." });
+  }
+  expect((await requestAs(null, method, url, body)).statusCode).toBe(401);
+  const unlinked = await requestAs(people.unlinked, method, url, body);
+  expect(unlinked.statusCode).toBe(403);
+  expect(unlinked.json()).toEqual({ error: "No team member is linked to this email." });
+  await isUnchanged();
+}
+
+describe("PATCH /api/settings/checkin", () => {
+  // The due time and the days change; the days are stored sorted, and GET /api/settings shows the change.
+  it("changes the due time and the check-in days", async () => {
+    const response = await requestAs(people.admin, "PATCH", "/api/settings/checkin", { due: "17:30", days: [6, 1, 3] });
+    expect(response.statusCode).toBe(200);
+    const checkin = { due: "17:30", tz: "Asia/Kolkata", days: [1, 3, 6] };
+    expect(response.json()).toEqual(checkin);
+    expect((await readSettings()).checkin).toEqual(checkin);
+  });
+
+  // Only the sent field changes.
+  it("changes only the sent field", async () => {
+    const days = await requestAs(people.admin, "PATCH", "/api/settings/checkin", { days: [0] });
+    expect(days.json()).toEqual({ due: "18:00", tz: "Asia/Kolkata", days: [0] });
+    const due = await requestAs(people.admin, "PATCH", "/api/settings/checkin", { due: "09:05" });
+    expect(due.json()).toEqual({ due: "09:05", tz: "Asia/Kolkata", days: [0] });
+  });
+
+  // A time that is not HH:MM, a day outside 0-6 or not whole, a repeated day, or another field changes nothing.
+  it("refuses a bad body", async () => {
+    const bodies = [
+      { body: { due: "6pm" }, error: "due: Write the time as HH:MM, for example 18:00." },
+      { body: { due: "24:00" }, error: "due: Write the time as HH:MM, for example 18:00." },
+      { body: { days: [7] }, error: "days.0: Days are whole numbers from 0 (Sunday) to 6 (Saturday)." },
+      { body: { days: [-1] }, error: "days.0: Days are whole numbers from 0 (Sunday) to 6 (Saturday)." },
+      { body: { days: [1.5] }, error: "days.0: Days are whole numbers from 0 (Sunday) to 6 (Saturday)." },
+      { body: { days: [1, 1] }, error: "days: Pick each day once." },
+    ];
+    for (const { body, error } of bodies) {
+      const response = await requestAs(people.admin, "PATCH", "/api/settings/checkin", body);
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error });
+    }
+    for (const body of [{ tz: "UTC" }, { days: "1" }, { days: [0, 1, 2, 3, 4, 5, 6, 0] }]) {
+      expect((await requestAs(people.admin, "PATCH", "/api/settings/checkin", body)).statusCode).toBe(400);
+    }
+    expect((await readSettings()).checkin).toEqual(defaultAppSettings.checkin);
+  });
+
+  // Only an admin may change the check-in settings.
+  it("refuses everyone but an admin", async () => {
+    await expectOnlyAdmin("PATCH", "/api/settings/checkin", { due: "10:00" }, async () => {
+      expect((await readSettings()).checkin).toEqual(defaultAppSettings.checkin);
+    });
+  });
+});
+
+describe("PATCH /api/settings/reminders", () => {
+  // escDays changes and the other reminder settings stay.
+  it("changes the escalation days", async () => {
+    const response = await requestAs(people.admin, "PATCH", "/api/settings/reminders", { escDays: 5 });
+    expect(response.statusCode).toBe(200);
+    const reminders = { ...defaultAppSettings.reminders, escDays: 5 };
+    expect(response.json()).toEqual(reminders);
+    expect((await readSettings()).reminders).toEqual(reminders);
+  });
+
+  // Any other reminder field waits for Wave 2 (Q46), even next to escDays.
+  it("refuses every other reminder field", async () => {
+    for (const body of [{ popup: false }, { soonDays: 3 }, { escDays: 4, show: { overdue: 0 } }]) {
+      const response = await requestAs(people.admin, "PATCH", "/api/settings/reminders", body);
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "Only escDays can change before Wave 2." });
+    }
+    expect((await readSettings()).reminders).toEqual(defaultAppSettings.reminders);
+  });
+
+  // escDays must be a whole number from 1 to 30.
+  it("refuses bad escalation days", async () => {
+    const bodies = [
+      { body: { escDays: 0 }, error: "escDays: Escalate after 1 to 30 days." },
+      { body: { escDays: 31 }, error: "escDays: Escalate after 1 to 30 days." },
+      { body: { escDays: 2.5 }, error: "escDays: Escalation days are a whole number." },
+    ];
+    for (const { body, error } of bodies) {
+      const response = await requestAs(people.admin, "PATCH", "/api/settings/reminders", body);
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error });
+    }
+    expect((await requestAs(people.admin, "PATCH", "/api/settings/reminders", { escDays: "3" })).statusCode).toBe(400);
+    expect((await readSettings()).reminders).toEqual(defaultAppSettings.reminders);
+  });
+
+  // Only an admin may change the reminder settings.
+  it("refuses everyone but an admin", async () => {
+    await expectOnlyAdmin("PATCH", "/api/settings/reminders", { escDays: 9 }, async () => {
+      expect((await readSettings()).reminders).toEqual(defaultAppSettings.reminders);
+    });
+  });
+});
+
+describe("PUT /api/settings/jobs/:job", () => {
+  // The time and days of one job change, sorted; the other jobs stay. GET /api/settings shows the change.
+  it("changes when one job runs", async () => {
+    const response = await requestAs(people.admin, "PUT", "/api/settings/jobs/trashPurge", { time: "03:15", days: [6, 0] });
+    expect(response.statusCode).toBe(200);
+    const jobs = { ...defaultAppSettings.jobs, trashPurge: { time: "03:15", days: [0, 6] } };
+    expect(response.json()).toEqual(jobs);
+    expect((await readSettings()).jobs).toEqual(jobs);
+    const timeOnly = await requestAs(people.admin, "PUT", "/api/settings/jobs/escalation", { time: "19:00" });
+    expect(timeOnly.json().escalation).toEqual({ time: "19:00", days: [1, 2, 3, 4, 5] });
+  });
+
+  // An unknown job answers 404.
+  it("answers 404 for an unknown job", async () => {
+    const response = await requestAs(people.admin, "PUT", "/api/settings/jobs/backup", { time: "01:00" });
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toEqual({ error: "No such job." });
+  });
+
+  // A bad time, bad days or another field changes nothing.
+  it("refuses a bad body", async () => {
+    const bodies = [
+      { body: { time: "2:00" }, error: "time: Write the time as HH:MM, for example 18:00." },
+      { body: { days: [8] }, error: "days.0: Days are whole numbers from 0 (Sunday) to 6 (Saturday)." },
+      { body: { days: [2, 2] }, error: "days: Pick each day once." },
+    ];
+    for (const { body, error } of bodies) {
+      const response = await requestAs(people.admin, "PUT", "/api/settings/jobs/escalation", body);
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error });
+    }
+    expect((await requestAs(people.admin, "PUT", "/api/settings/jobs/escalation", { at: "02:00" })).statusCode).toBe(400);
+    expect((await readSettings()).jobs).toEqual(defaultAppSettings.jobs);
+  });
+
+  // Only an admin may change job times.
+  it("refuses everyone but an admin", async () => {
+    await expectOnlyAdmin("PUT", "/api/settings/jobs/escalation", { time: "01:00" }, async () => {
+      expect((await readSettings()).jobs).toEqual(defaultAppSettings.jobs);
+    });
+  });
+
+  // The running scheduler reads the run time every minute: on Monday 13:00 India the escalation (default 18:30)
+  // does not run, and after an admin moves it to 12:00 it runs at the next minute, without a restart.
+  it("makes the running scheduler use the new time", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-07T07:30:00Z"));
+      const jobReads: Promise<unknown>[] = [];
+      // Passes every statement to the test database and keeps each read of the job times, to wait for it.
+      const countingDb: Db = {
+        query: (sql, values) => {
+          const result = db.query(sql, values);
+          if (sql.includes("key = 'jobs'")) jobReads.push(result);
+          return result;
+        },
+      };
+      const run = vi.fn(async () => {});
+      scheduleDailyJob(countingDb, "escalation", run, { error: (error) => expect.fail(String(error)) });
+      await vi.advanceTimersByTimeAsync(60 * 1000);
+      await vi.waitFor(() => expect(jobReads).toHaveLength(1));
+      await jobReads[0];
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(run).not.toHaveBeenCalled();
+      const response = await requestAs(people.admin, "PUT", "/api/settings/jobs/escalation", { time: "12:00" });
+      expect(response.statusCode).toBe(200);
+      await vi.advanceTimersByTimeAsync(60 * 1000);
+      await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
   });
 });
