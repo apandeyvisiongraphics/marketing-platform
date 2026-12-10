@@ -219,6 +219,7 @@ async function waitForSave(page: Page, method: string, addressPart: string, step
   return (await answered).status();
 }
 
+// After each test: closes the page, then archives the quarters the test created so the Goals board does not keep growing.
 test.afterEach(async ({ page, request }) => {
   await page.close();
   const headers = await headersFor(request, asha.userName);
