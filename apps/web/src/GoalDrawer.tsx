@@ -5,6 +5,7 @@ import { CreateItemModal } from "./CreateItemModal";
 import { formatMoment } from "./dates";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
 import { DiscussionSection } from "./DiscussionSection";
+import { GoalKpiSection } from "./GoalKpiSection";
 import { GoalLinkedWorkSection } from "./GoalLinkedWorkSection";
 import { goalStatusLabels } from "./goalLabels";
 import { findGoalProgress } from "./goalProgress";
@@ -39,7 +40,7 @@ function describeProgressSource(metric: Goal["metric"]): string {
 // The legacy goal drawer (F16, legacy goalForm, lines 1959-1974, with the shared header, line 1772): every field saves
 // on its own when it changes, with "Saves as you go" / "✓ Saved"; the Status buttons; Quarter, Owner and Brand (Strategy
 // waits for the Plan, slice 10); "What success looks like"; the Measure fields, each saving only its own metric field,
-// with the progress bar and its help text; linked work with "+ Project / + Routine / + One-off task" and "Link existing
+// with the progress bar and its help text; the linked KPIs (link and unlink with `goals`); linked work with "+ Project / + Routine / + One-off task" and "Link existing
 // work…"; the goal's history; and the ⋯ menu with Copy link, Archive and Delete. The goal comes from the Goals page's
 // list, which the drawer updates after each save. Everyone may edit; the server decides and a refusal shows its message
 // as a toast, after which the fields show the saved values again.
@@ -456,6 +457,7 @@ export function GoalDrawer({
             </div>
             <p className="muted">{describeProgressSource(metric)}</p>
           </section>
+          <GoalKpiSection userId={userId} goal={goal} canEdit={me.can.goals} onChangeKpiIds={(kpiIds) => save({ kpiIds })} />
           <GoalLinkedWorkSection goal={goal} items={items} members={members} onNewItem={setNewItemKind} onLinkItem={(itemId) => linkItem(goal, itemId)} />
           <DiscussionSection userId={userId} me={me} members={members} recordRef={{ type: "goals", id: goalId }} showToast={showToast} />
           <details className="history">

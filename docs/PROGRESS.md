@@ -74,3 +74,13 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 
 Slice 8 end check on main (2026-12-10): full `scripts/e2e-fresh.sh` on an empty database, 440 passed, 1 skipped (the non-work-day check-in test skips on a work day).
 | 8-5 View preferences | F50 | feat/view-prefs | #44 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. Collapsed menu, last page and reminder pop-up flag not built (no control yet / not named for F50 / Wave 2). |
+
+## Slice 9: dashboards and reports
+
+| Part | Features | Branch | PR | Status | Notes |
+|---|---|---|---|---|---|
+| 9-0 Report libraries | F36 | chore/report-libraries | #49 | WAITING FOR PERSON | package.json, pnpm-lock.yaml (exceljs, pdfmake). |
+| 9-1 KPIs | F34 | feat/kpis | #52 | WAITING FOR PERSON | apps/server/migrations/019_kpis.sql. e2e 137 passed locally. Also kpis.csv and the goal KPI picker. |
+| 9-2 Output dashboard | F31 | feat/output | #51 | MERGED | e2e 98 passed locally; CI green. |
+| 9-3 Home dashboard | F22 | feat/home-dashboard | #50 | MERGED | e2e 59 passed locally; CI green. |
+| 9-4 Reports | F36 | feat/reports | | TODO | After 9-1 and 9-2; on chore/report-libraries. Waits until #49 and the 9-1 PR are merged (at most two stacked PRs may wait for the person). |

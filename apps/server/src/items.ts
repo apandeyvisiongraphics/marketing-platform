@@ -73,7 +73,7 @@ export const refusals = {
 export const indiaTodaySql = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
 
 // The check-in work days (0 = Sunday … 6 = Saturday) from app_settings.checkin.days, as an SQL integer array.
-const checkinWorkDaysSql = `(SELECT ARRAY(SELECT jsonb_array_elements_text(value->'days')::int)
+export const checkinWorkDaysSql = `(SELECT ARRAY(SELECT jsonb_array_elements_text(value->'days')::int)
   FROM app_settings WHERE key = 'checkin')`;
 
 // The SQL for the work day before a day (legacy prevWork): the latest of the 7 days before it that is a check-in

@@ -4,6 +4,7 @@ import { listAllComments } from "./comments";
 import type { Db } from "./db";
 import { listGoals } from "./goals";
 import { listItems } from "./items";
+import { listKpis } from "./kpis";
 import { listMembers } from "./members";
 import { listNotifications } from "./notifications";
 import { listRequests } from "./requests";
@@ -205,8 +206,25 @@ const dictionary: DataExport["dictionary"] = {
     fields: { id: "update id", text: "text with @{memberId}", by: "member id", pinned: "bool", at: "ISO 8601 time" },
   },
   kpis: {
-    desc: "KPI definitions. Only the name, archived and order until the KPIs page is built.",
-    fields: { id: "KPI id", name: "", archived: "bool", order: "sort" },
+    desc: "KPI definitions (the KPIs page). Monthly values are in kpis.csv; automatic KPIs are calculated from Marketing Desk.",
+    fields: {
+      id: "KPI id",
+      name: "",
+      group: "Google Ads | Leads & pipeline | Website & SEO | Local & reviews | Social & video | Email | Team delivery (imported KPIs may have another group)",
+      unit: "# (count) | $ (dollars) | % (percent) | dec (score, 1 decimal) | x (multiple) | d (days)",
+      target: "monthly target, null when not set",
+      dir: "up (higher is better) | down (lower is better)",
+      source: "where the number comes from, e.g. Google Ads, GA4, Semrush",
+      headline: "bool, shown as a tile at the top",
+      level: "company | brand | employee",
+      brand: "brand id (brand level)",
+      member: "member id (employee level)",
+      auto: "ontime | turnaround | checkin | routines | published | requests: calculated from Marketing Desk; null = values typed by hand",
+      freq: "monthly",
+      archived: "bool",
+      demo: "bool, DEMO / placeholder",
+      order: "sort",
+    },
   },
   trash: {
     desc: "Records deleted in the last 30 days. They can be restored until then.",
@@ -241,15 +259,4 @@ export async function buildDataExport(db: Db, memberId: number): Promise<DataExp
     },
   };
   return { fileName: `marketing-desk-${indiaDay(exportedAt)}.json`, data };
-}
-
-// Lists the KPIs as the minimal kpis table holds them until slice 9 (Q39), in their saved order.
-async function listKpis(db: Db): Promise<DataExport["collections"]["kpis"]> {
-  const result = await db.query("SELECT id, name, archived, sort_order FROM kpis ORDER BY sort_order NULLS LAST, id");
-  return result.rows.map((row) => ({
-    id: Number(row.id),
-    name: String(row.name),
-    archived: row.archived === true,
-    order: row.sort_order === null ? null : Number(row.sort_order),
-  }));
 }

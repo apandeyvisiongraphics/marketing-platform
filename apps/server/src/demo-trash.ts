@@ -6,7 +6,7 @@ import { writeRequestHistory } from "./requests";
 
 // Moves every DEMO item, goal and request that is not deleted to the trash (F46, legacy demodel), in one transaction,
 // as their own deletes do: deletedAt and deletedBy set, marked changed, and a "deleted" history line each. The route
-// checks the caller is an admin. KPIs are not moved: the minimal kpis table has no DEMO label or trash yet (Q39).
+// checks the caller is an admin. KPIs are not moved: they have no trash (slice 9 builds no KPI delete).
 // Returns how many records were moved.
 export async function trashAllDemoRecords(db: DbWithTransactions, memberId: number): Promise<DemoTrashAllResult> {
   return runInTransaction(db, async (transaction) => {

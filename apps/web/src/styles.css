@@ -675,6 +675,53 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .settings-row-text a { color: inherit; font-weight: 700; text-decoration: none; }
 .settings-row-text a:hover { text-decoration: underline; }
 
+/* KPIs: headline tiles, group tables, value inputs and the trend line (legacy .kgrid, .kt, .prog, .tbl, .kv-in,
+   .spark and .kpi-src, lines 377-379, 416-425 and 654-664), and the dark "Done entering" button (line 300). */
+.btn.dark { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.kpi-month { min-width: 130px; text-align: center; }
+.kpi-note { margin: 0 0 10px; font-size: 12.5px; }
+.kpi-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.kpi-tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 6px; box-shadow: var(--shadow); }
+.kpi-tile-name { font-size: 12.5px; color: var(--ink-2); font-weight: 600; }
+.kpi-tile:has(.kpi-tile-open) { position: relative; cursor: pointer; }
+.kpi-tile:has(.kpi-tile-open):hover { border-color: var(--ink-3); }
+.kpi-tile-open { border: 0; background: none; padding: 0; text-align: left; font-family: inherit; cursor: pointer; }
+.kpi-tile-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+.kpi-tile-value { font: 700 24px/1.1 var(--font-body); font-variant-numeric: tabular-nums; }
+.kpi-tile-value.none { color: var(--ink-3); }
+.kpi-tile-foot { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.kpi-change.up { color: var(--accent); }
+.kpi-change.down { color: var(--bad); }
+.kpi-bar { height: 8px; background: var(--col); border-radius: 4px; overflow: hidden; }
+.kpi-bar i { display: block; height: 100%; background: var(--ok-bar); border-radius: 4px; }
+.kpi-bar.risk i { background: var(--warning-bar); }
+.kpi-bar.off i { background: var(--bad-bar); }
+.kpi-bar.none i { background: var(--none-bar); }
+.kpi-tile-value.ok, .kpi-cell.ok { color: var(--accent); }
+.kpi-tile-value.risk, .kpi-cell.risk { color: var(--risk); }
+.kpi-tile-value.off, .kpi-cell.off { color: var(--bad); }
+.kpi-group { margin-top: 14px; }
+.kpi-group-heading { margin: 0 0 6px; font-size: 15px; }
+.kpi-group-heading small { font-size: 12px; font-weight: 400; }
+.kpi-table-wrap { overflow-x: auto; }
+.kpi-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.kpi-table th { text-align: left; font: 400 8.5px/1.4 var(--font-brand); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); padding: 9px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.kpi-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.kpi-table tr:last-child td { border-bottom: 0; }
+.kpi-table .number { text-align: right; font-variant-numeric: tabular-nums; }
+.kpi-cell { font-weight: 500; }
+.kpi-cell.shown { font-weight: 700; }
+.kpi-name-cell { min-width: 200px; font-weight: 700; overflow-wrap: anywhere; }
+.kpi-name-cell .link-button { font-size: 13px; font-weight: 700; text-align: left; color: inherit; }
+.kpi-source { font-size: 11px; font-weight: 400; color: var(--ink-3); }
+.kpi-input { width: 86px; text-align: right; padding: 4px 6px; font-size: 12.5px; }
+.kpi-spark { display: block; }
+.kpi-manage-list { max-height: 50vh; overflow-y: auto; }
+.kpi-manage-list .link-button { text-align: left; font-size: 13px; font-weight: 700; color: inherit; }
+.check-label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+@media (max-width: 1150px) { .kpi-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .kpi-tiles { grid-template-columns: minmax(0, 1fr); } }
+
 /* Output dashboard (legacy .tb-label, .tb-sep, button.stat, .o-tbl, .o-q and .o-note, lines 291, 312, 318 and 742-755):
    the toolbar's labels and separator, the clickable stat, the People table and matrix with area, total and untagged
    rows, the count buttons and the drill-down entries. */
