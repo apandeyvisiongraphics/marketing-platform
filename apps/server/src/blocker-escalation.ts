@@ -27,7 +27,7 @@ export async function escalateBlockers(db: DbWithTransactions): Promise<number[]
       const reason = row.fix_date_passed ? `Fix date passed (${row.block_eta})` : `Blocked ${row.days_blocked} days`;
       await transaction.query("UPDATE items SET escalated_at = now(), updated_at = now(), updated_by = NULL WHERE id = $1", [itemId]);
       await writeHistory(transaction, itemId, null, "escalated", "escalatedAt", null, { reason });
-      await notify(transaction, adminIds, null, "review", itemId, `blocker escalated (${reason}): ${row.title}`);
+      await notify(transaction, adminIds, null, "review", "items", itemId, `blocker escalated (${reason}): ${row.title}`);
     }
     return due.rows.map((row) => Number(row.id));
   });

@@ -15,6 +15,7 @@ import {
   findMentionedMemberIds,
   indiaTodaySql,
   isListCode,
+  notify,
   refusals as itemRefusals,
   toAttachment,
   toTimestamp,
@@ -109,9 +110,9 @@ export async function createRequest(db: DbWithTransactions, body: RequestCreate,
     await writeRequestHistory(transaction, id, actor.memberId, "created", null, null, null);
     const admins = await transaction.query("SELECT id FROM team_members WHERE role = 'admin' AND active");
     const told = [...admins.rows.map((row) => Number(row.id)), ...(body.assignee ? [body.assignee] : [])];
-    await notifyAboutRequest(transaction, told, actor.memberId, "request", id, `new request: ${body.title}`);
+    await notify(transaction, told, actor.memberId, "request", "requests", id, `new request: ${body.title}`);
     const details = body.details ?? "";
-    await notifyAboutRequest(transaction, findMentionedMemberIds(details), actor.memberId, "mention", id, details);
+    await notify(transaction, findMentionedMemberIds(details), actor.memberId, "mention", "requests", id, details);
     return (await findRequest(transaction, id)) as Request;
   });
 }
@@ -281,14 +282,14 @@ async function notifyAboutRequestChanges(
 ) {
   if (changed.includes("assignee") && changes.assignee != null) {
     const title = changes.title ?? before.title;
-    await notifyAboutRequest(db, [changes.assignee], from, "assigned", before.id, `assigned you the request: ${title}`);
+    await notify(db, [changes.assignee], from, "assigned", "requests", before.id, `assigned you the request: ${title}`);
   }
   for (const field of ["purpose", "details"] as const) {
     if (!changed.includes(field)) continue;
     const text = changes[field] ?? "";
     const alreadyMentioned = findMentionedMemberIds(before[field]);
     const added = findMentionedMemberIds(text).filter((memberId) => !alreadyMentioned.includes(memberId));
-    await notifyAboutRequest(db, added, from, "mention", before.id, text);
+    await notify(db, added, from, "mention", "requests", before.id, text);
   }
 }
 
@@ -322,24 +323,6 @@ export async function writeRequestHistory(
     `INSERT INTO record_history (record_type, record_id, at, "by", action, field, old_value, new_value)
      VALUES ('requests', $1, now(), $2, $3, $4, $5, $6)`,
     [requestId, by, action, field, field === null ? null : JSON.stringify(oldValue), field === null ? null : JSON.stringify(newValue)],
-  );
-}
-
-// Writes one notification about a request to each listed member, leaving out the sender and anyone who is not an
-// active team member, as the artifact's `notify` does. The text is cut to 600 characters like the artifact's.
-async function notifyAboutRequest(
-  db: Db,
-  to: number[],
-  from: number,
-  kind: "request" | "assigned" | "mention",
-  requestId: number,
-  text: string,
-) {
-  await db.query(
-    `INSERT INTO notifications (to_member, from_member, kind, ref_type, ref_id, text, at)
-     SELECT id, $2::int, $3, 'requests', $4, $5, now() FROM team_members
-     WHERE id = ANY($1::int[]) AND id <> $2::int AND active`,
-    [to, from, kind, requestId, text.slice(0, 600)],
   );
 }
 

@@ -88,7 +88,7 @@ export async function updateSubtask(
     }
     if (changed.includes("owner") && after.owner !== null) {
       const text = `assigned you a sub-task: ${after.text} (${item.title})`;
-      await notify(transaction, [after.owner], actor.memberId, "assigned", itemId, text);
+      await notify(transaction, [after.owner], actor.memberId, "assigned", "items", itemId, text);
     }
     await markItemChanged(transaction, itemId, actor.memberId);
     return withoutDeleted(after);

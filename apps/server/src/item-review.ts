@@ -78,7 +78,7 @@ export async function approveItem(
     await updateReviewedItem(transaction, id, actor.memberId, assignments, note || null, stageMove);
     await writeHistory(transaction, id, actor.memberId, "approved", "reviewNote", before.reviewNote || null, note || null);
     const toldPeople = [before.owner, before.reviewBy].filter((memberId) => memberId !== null);
-    await notify(transaction, toldPeople, actor.memberId, "review", id, withNote(`approved: ${before.title}`, note));
+    await notify(transaction, toldPeople, actor.memberId, "review", "items", id, withNote(`approved: ${before.title}`, note));
     if (before.requestId !== null) await deliverLinkedRequest(transaction, before.requestId, actor.memberId);
     return (await findItemDetail(transaction, id)) as ItemDetail;
   });
@@ -146,7 +146,7 @@ async function addReviewComment(db: Db, itemId: number, text: string, toldPeople
      VALUES ('items', $1, $2, $3, $4, 'comment', now())`,
     [itemId, by, text, mentioned],
   );
-  await notify(db, mentioned, by, "mention", itemId, text);
+  await notify(db, mentioned, by, "mention", "items", itemId, text);
   const others = toldPeople.filter((memberId) => !mentioned.includes(memberId));
-  await notify(db, others, by, "comment", itemId, text);
+  await notify(db, others, by, "comment", "items", itemId, text);
 }
