@@ -6,7 +6,7 @@ export function readCode(value: string): string | null {
 }
 
 // The activity type areas in the legacy order (legacy line 4227). A type without a known area goes under Other.
-const activityAreas = [
+export const activityAreas = [
   { code: "content", label: "Content" },
   { code: "creative", label: "Creative" },
   { code: "website", label: "Website" },

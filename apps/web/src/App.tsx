@@ -11,6 +11,7 @@ import { MyWorkPage } from "./MyWorkPage";
 import { PageHeader } from "./PageHeader";
 import { PipelinePage } from "./PipelinePage";
 import { ReviewQueuePage } from "./ReviewQueuePage";
+import { SettingsPage } from "./SettingsPage";
 import { findOpenPage, homeOpenPage, SideMenu, type OpenPage } from "./SideMenu";
 import { TeamPage } from "./TeamPage";
 import { ThemeSwitch } from "./ThemeSwitch";
@@ -251,6 +252,7 @@ export function App() {
     const shownPage = openPage.page.adminOnly && !isAdmin ? homeOpenPage : openPage;
     if (shownPage.page.id === "perms") return <TeamPage userId={me.user.id} ownMemberId={me.memberId!} />;
     if (shownPage.page.id === "home") return <HomePage key={me.user.id} me={me} />;
+    if (shownPage.page.id === "setup") return <SettingsPage key={me.user.id} me={me} />;
     if (shownPage.page.id === "check-in") {
       return <CheckinPage key={me.user.id} me={me} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
     }
