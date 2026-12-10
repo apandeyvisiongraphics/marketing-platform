@@ -462,6 +462,18 @@ export async function downloadFile(userId: number, fileUrl: string): Promise<{ c
   return { content: await response.blob(), fileName: readFileName(response.headers.get("content-disposition")) };
 }
 
+// Saves a downloaded file through a temporary link, under the name the server gave or else the fallback name.
+// A failed download is passed on to the caller, which shows why.
+export async function saveDownloadedFile(download: Promise<{ content: Blob; fileName: string | null }>, fallbackName: string): Promise<void> {
+  const { content, fileName } = await download;
+  const objectUrl = URL.createObjectURL(content);
+  const saveLink = document.createElement("a");
+  saveLink.href = objectUrl;
+  saveLink.download = fileName ?? fallbackName;
+  saveLink.click();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 // Reads the file name from a Content-Disposition header: the UTF-8 percent-encoded filename* first, else the plain filename.
 function readFileName(disposition: string | null): string | null {
   if (!disposition) return null;

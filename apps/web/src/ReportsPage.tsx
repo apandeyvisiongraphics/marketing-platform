@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Me, Report, ReportPeriod } from "@platform/shared";
-import { downloadReportFile, fetchReport } from "./api";
+import { downloadReportFile, fetchReport, saveDownloadedFile } from "./api";
 import { PageHeader } from "./PageHeader";
 import { describeReportPeriod, moveReportDate } from "./reportPeriod";
 import { ReportSectionPanel } from "./ReportSectionPanel";
@@ -50,20 +50,12 @@ export function ReportsPage({ me }: { me: Me }) {
 
   const report = loadedReport?.queryKey === queryKey ? loadedReport.report : null;
 
-  // Saves the Excel or PDF file of the shown period through a temporary link, under the name the server gave, or
-  // shows the legacy toast "Excel export failed: <error>" / "PDF export failed: <error>".
-  async function saveReportFile(fileType: keyof typeof fileTypes) {
-    try {
-      const { content, fileName } = await downloadReportFile(userId, period, report?.from ?? date, fileType);
-      const objectUrl = URL.createObjectURL(content);
-      const saveLink = document.createElement("a");
-      saveLink.href = objectUrl;
-      saveLink.download = fileName ?? `Marketing-Desk-report.${fileType}`;
-      saveLink.click();
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-    } catch (error) {
-      setToast({ message: `${fileTypes[fileType]} export failed: ${(error as Error).message}` });
-    }
+  // Saves the Excel or PDF file of the shown period, or shows the legacy toast "Excel export failed: <error>" /
+  // "PDF export failed: <error>".
+  function saveReportFile(fileType: keyof typeof fileTypes) {
+    saveDownloadedFile(downloadReportFile(userId, period, report?.from ?? date, fileType), `Marketing-Desk-report.${fileType}`).catch((error: Error) =>
+      setToast({ message: `${fileTypes[fileType]} export failed: ${error.message}` }),
+    );
   }
 
   // Draws the summary tiles, the content pipeline and the other sections in the server's order.
