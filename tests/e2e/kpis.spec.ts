@@ -103,14 +103,18 @@ function indiaMonth() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7);
 }
 
-// A month as legacy fmtM writes it: short "Dec 26" or long "December 2026".
+// A month as the browser shows legacy fmtM: short "Dec 26" or long "December 2026". Built by hand, because Node's
+// own date text writes the short form as "Dec ’26".
 function monthLabel(month: string, long: boolean) {
   const [year, monthNumber] = month.split("-").map(Number);
-  return new Date(Date.UTC(year, monthNumber - 1, 1)).toLocaleDateString("en-US", {
-    timeZone: "UTC",
-    month: long ? "long" : "short",
-    year: long ? "numeric" : "2-digit",
-  });
+  const monthName = new Date(Date.UTC(year, monthNumber - 1, 1)).toLocaleDateString("en-US", { timeZone: "UTC", month: long ? "long" : "short" });
+  return long ? `${monthName} ${year}` : `${monthName} ${String(year).slice(2)}`;
+}
+
+// A select of the KPI form. Its name starts with the label and goes on with the chosen option ("Group Google Ads"),
+// since the select sits inside its label.
+function formSelect(form: Locator, label: string) {
+  return form.getByRole("combobox", { name: new RegExp(`^${escapeForPattern(label)}\\b`) });
 }
 
 // The three months (YYYY-MM) of the quarter that holds the given month.
@@ -295,8 +299,8 @@ test.describe("Managing KPI definitions (admin)", () => {
     await page.getByRole("dialog", { name: labels.manageDialog }).getByRole("button", { name: labels.addKpi, exact: true }).click();
     const form = page.getByRole("dialog", { name: labels.newKpiDialog });
     await form.getByLabel(labels.name, { exact: true }).fill(name);
-    await form.getByLabel(labels.group, { exact: true }).selectOption({ label: "Email" });
-    await form.getByLabel(labels.unit, { exact: true }).selectOption({ label: "Count" });
+    await formSelect(form, labels.group).selectOption({ label: "Email" });
+    await formSelect(form, labels.unit).selectOption({ label: "Count" });
     await form.getByLabel(labels.target, { exact: true }).fill("120");
     await form.getByLabel(labels.source, { exact: true }).fill("GA4");
     await form.getByRole("button", { name: labels.save, exact: true }).click();
@@ -313,7 +317,7 @@ test.describe("Managing KPI definitions (admin)", () => {
     await page.getByRole("dialog", { name: labels.manageDialog }).getByRole("button", { name: labels.addKpi, exact: true }).click();
     const form = page.getByRole("dialog", { name: labels.newKpiDialog });
     await form.getByLabel(labels.name, { exact: true }).fill(name);
-    await form.getByLabel(labels.level, { exact: true }).selectOption({ label: "Brand" });
+    await formSelect(form, labels.level).selectOption({ label: "Brand" });
     await form.getByRole("button", { name: labels.save, exact: true }).click();
 
     await expect(toast(page, messages.brandMissing)).toBeVisible();
