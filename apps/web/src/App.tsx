@@ -3,6 +3,7 @@ import type { Item, ListValue, Me, Notification, Prefs, Settings, User } from "@
 import { fetchDevUsers, fetchItems, fetchMe, fetchNotifications, fetchRequests, fetchSettings, findIdByLegacyId } from "./api";
 import { CheckinPage } from "./CheckinPage";
 import { GoalsPage } from "./GoalsPage";
+import { InboxPage } from "./InboxPage";
 import { listOptions } from "./options";
 import { ItemListPage } from "./ItemListPage";
 import { MyWorkPage } from "./MyWorkPage";
@@ -23,8 +24,9 @@ const workPlanPage = findOpenPage("work-plan")!;
 const pipelinePage = findOpenPage("pipeline")!;
 const goalsPage = findOpenPage("goals")!;
 
-// The pages that show an item's drawer over themselves without listing items: work made from a request or a goal opens there.
-const itemDrawerPageIds = ["pipeline", "goals"];
+// The pages that show an item's drawer over themselves without listing items: work made from a request or a goal opens
+// there, and work opened from the Inbox.
+const itemDrawerPageIds = ["pipeline", "goals", "inbox"];
 
 // The record type of each record address, as the legacy lookup route names it.
 const legacyLookupTypes = { item: "items", goal: "goals", request: "requests" } as const;
@@ -43,7 +45,7 @@ function readAddress(): string {
 }
 
 // Chooses the page for an address (F49): #<page> is that page; #item-… stays on the open page when it lists items or is
-// the Pipeline or Goals (work made by "Convert to work" or opened from a goal shows over it), otherwise it opens the
+// the Pipeline, Goals or Inbox (work made by "Convert to work" or opened from a goal or the Inbox shows over it), otherwise it opens the
 // Work plan; #request-… opens the Pipeline; #goal-… opens Goals; anything else keeps the open page.
 function choosePage(address: string, current: OpenPage): OpenPage {
   const page = findOpenPage(address);
@@ -73,6 +75,8 @@ export function App() {
   const [brands, setBrands] = useState<ListValue[]>([]);
   const [notifications, setNotifications] = useState<Notification[] | null>(null);
   const [notificationsError, setNotificationsError] = useState("");
+  // Counts the times the Inbox read notifications, so they are fetched again at once for the badge.
+  const [notificationReadCount, setNotificationReadCount] = useState(0);
   const { prefs: prefsState, prefsError, setPref } = usePrefs(me?.status === "linked" ? me.user.id : null);
 
   // Loads the test users once when the page opens.
@@ -163,8 +167,8 @@ export function App() {
   }, [me]);
 
   // Fetches my notifications for the Inbox and its menu badge (F18, F58) while a linked account is signed in: now,
-  // every 15 seconds and whenever the address changes. An answer for an earlier user is ignored; a failed fetch keeps
-  // the last list and its error.
+  // every 15 seconds, whenever the address changes and after the Inbox reads some. An answer for an earlier user is
+  // ignored; a failed fetch keeps the last list and shows its error on the Inbox.
   useEffect(() => {
     if (me?.status !== "linked") return;
     let stopped = false;
@@ -188,7 +192,7 @@ export function App() {
       stopped = true;
       clearInterval(refreshTimer);
     };
-  }, [me, address]);
+  }, [me, address, notificationReadCount]);
 
   // Fetches the check-in due time and work days for the menu's check-in badge and countdown, and the brands for the
   // top-bar Brand select, once a linked account signs in. An answer for an earlier user is ignored; while it is missing
@@ -249,6 +253,22 @@ export function App() {
     }
     if (shownPage.page.id === "my-work") {
       return <MyWorkPage key={me.user.id} me={me} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} prefs={prefs} setPref={setPref} />;
+    }
+    if (shownPage.page.id === "inbox") {
+      return (
+        <InboxPage
+          key={me.user.id}
+          me={me}
+          notifications={notifications}
+          notificationsError={notificationsError}
+          onNotificationsRead={() => setNotificationReadCount((count) => count + 1)}
+          openItemId={openItemId}
+          onOpenItem={openItem}
+          onCloseItem={closeItem}
+          prefs={prefs}
+          setPref={setPref}
+        />
+      );
     }
     if (shownPage.page.id === "review") {
       return <ReviewQueuePage key={me.user.id} me={me} brand={brand} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
