@@ -492,7 +492,7 @@ describe("GET /api/history?type=goals", () => {
 
   // Record types without a history feed are refused, and nobody signed in gets 401.
   it("refuses a bad type with 400 and a signed-out caller with 401", async () => {
-    for (const type of ["requests", "updates", "goal"]) {
+    for (const type of ["request", "updates", "goal"]) {
       expect((await requestAs(team.member.user, "GET", `/api/history?since=${since()}&type=${type}`)).statusCode).toBe(400);
     }
     const signedOut = await buildApp({ db, devAuth: true, storage: testStorage }).inject({
