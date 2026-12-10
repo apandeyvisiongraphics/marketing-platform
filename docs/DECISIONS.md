@@ -239,3 +239,5 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-10 | Which updates GET /api/updates returns. | All of them, pinned first then newest; the Home panel keeps pinned or posted since the Monday before this week's, first 12. | Spec route has no query; legacy filters in the page (L:2116). |
 | 2026-12-10 | Home before slice 9. | Header plus the "Key updates this week" panel only. | F22 (the rest of Home) is slice 9. |
 | 2026-12-10 | Inbox record title for a deleted record. | "(removed)"; clicking only marks it read. | Legacy refTitle; nothing to open. |
+| 2026-12-10 | Reading or deleting comments of a deleted record. | GET answers the record's 404; DELETE answers 404 "Comment not found.". | Removed records are never readable (security checklist). |
+| 2026-12-10 | Imported comments without an author. | Comment.by stays a required member id (SPEC:439); the import must give every comment an author. | The column allows NULL, but the contract does not; noted for the data-migrator (Q18). |
