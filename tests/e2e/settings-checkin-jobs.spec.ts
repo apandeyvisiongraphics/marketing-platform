@@ -153,6 +153,16 @@ async function waitForSave(page: Page, method: string, addressPart: string, step
   return (await answered).status();
 }
 
+// Starts listing the addresses of the requests the page sends from now on with the given method to an address containing
+// the given part, so a test can show that a step sent none. The returned list fills as requests go out.
+function recordRequests(page: Page, method: string, addressPart: string) {
+  const sent: string[] = [];
+  page.on("request", (sentRequest) => {
+    if (sentRequest.method() === method && sentRequest.url().includes(addressPart)) sent.push(sentRequest.url());
+  });
+  return sent;
+}
+
 // Before each test: remembers the stored check-in, reminder and job settings.
 test.beforeEach(async ({ request }) => {
   settingsBefore = await readSettings(request);
@@ -228,6 +238,21 @@ test.describe("Server jobs panel (Q16)", () => {
     expect((await readSettings(request)).jobs.trashPurge).toEqual({ time: "03:15", days: [0, 1, 2, 3, 4, 5, 6] });
   });
 
+  test("an emptied job time is not sent and the stored time shows again", async ({ page, request }) => {
+    await setJob(request, "trashPurge", { time: "02:00", days: [0, 1, 2, 3, 4, 5, 6] });
+    await openSettingsTabAs(page, asha.userName, labels.checkinTab);
+    const timeField = jobRow(page, "trashPurge").getByLabel(labels.jobTimeField);
+    const jobSaves = recordRequests(page, "PUT", "/api/settings/jobs/");
+
+    await timeField.fill("");
+    await timeField.blur();
+
+    await expect(timeField).toHaveValue("02:00");
+    await page.waitForTimeout(1000);
+    expect(jobSaves).toHaveLength(0);
+    expect((await readSettings(request)).jobs.trashPurge).toEqual({ time: "02:00", days: [0, 1, 2, 3, 4, 5, 6] });
+  });
+
   test("the admin unticks a server job day and it is saved", async ({ page, request }) => {
     await setJob(request, "notificationCleanup", { time: "02:00", days: [0, 1, 2, 3, 4, 5, 6] });
     await openSettingsTabAs(page, asha.userName, labels.checkinTab);
@@ -268,6 +293,7 @@ test.describe("Reminders tab (F44, Q46)", () => {
     expect(status).toBe(400);
     await expect(toast(page, "Escalate after 1 to 30 days.")).toBeVisible();
     expect((await readSettings(request)).reminders.escDays).toBe(3);
+    await expect(daysField).toHaveValue("3");
   });
 
   test("the only reminder setting shown is the blocker escalation days", async ({ page }) => {
