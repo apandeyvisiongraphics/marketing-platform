@@ -30,7 +30,9 @@ export function DiscussionSection({
 }) {
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [loadError, setLoadError] = useState("");
+  // posting disables the button; postingNow stops a second Ctrl/Cmd+Enter before the screen has redrawn.
   const [posting, setPosting] = useState(false);
+  const postingNow = useRef(false);
   const [commentToDelete, setCommentToDelete] = useState<Comment | null>(null);
   // Counts posted comments. The comment box is keyed by it, so a posted comment leaves an empty box.
   const [postedCount, setPostedCount] = useState(0);
@@ -71,7 +73,8 @@ export function DiscussionSection({
   async function postComment() {
     const field = composerRef.current!.querySelector("textarea")!;
     const text = storeMentionsAsIds(field.value, members);
-    if (!text.trim() || posting) return;
+    if (!text.trim() || postingNow.current) return;
+    postingNow.current = true;
     setPosting(true);
     try {
       await createComment(userId, { ref: { type, id }, text });
@@ -81,6 +84,7 @@ export function DiscussionSection({
     } catch (error) {
       showToast((error as Error).message);
     }
+    postingNow.current = false;
     setPosting(false);
   }
 
@@ -110,9 +114,11 @@ export function DiscussionSection({
     setCommentToDelete(null);
   }
 
-  // Finds a member's first name, or the given fallback like the legacy mname().
-  function findName(memberId: number, fallback: string): string {
-    return members.find((member) => member.id === memberId)?.name ?? fallback;
+  // Names who wrote a comment: the member's name, or "Someone" when unknown. An AI draft says "AI draft · asked by
+  // <name>", or just "AI draft" when the asker is unknown, as legacy does when there is no asker (line 5304).
+  function describeAuthor(comment: Comment, author: Member | undefined): string {
+    if (comment.kind !== "ai") return author?.name ?? "Someone";
+    return author ? `AI draft · asked by ${author.name}` : "AI draft";
   }
 
   // Draws one comment: avatar (✦ for an AI draft), author, time, the Check-in tag, Delete for its author or an admin,
@@ -134,7 +140,7 @@ export function DiscussionSection({
         )}
         <div className="comment-body">
           <div className="comment-head">
-            <b>{isAiDraft ? `AI draft · asked by ${findName(comment.by, "")}` : findName(comment.by, "Someone")}</b>
+            <b>{describeAuthor(comment, author)}</b>
             <span className="muted">{formatMoment(comment.at)}</span>
             {comment.kind === "checkin" && <span className="tag line">Check-in</span>}
             {canDelete && (
