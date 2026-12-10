@@ -223,16 +223,18 @@ describe("POST /api/notifications/read-all", () => {
 
 describe("notification cleanup job", () => {
   // Deletes every member's read notifications older than 30 days and keeps unread old ones and newer read ones;
-  // a second run deletes nothing more.
+  // a second run deletes nothing more. Old read rows already in the local database are cleared first (rolled back
+  // at the end), so the counts are only this test's.
   it("deletes old read notifications only, and is safe to run twice", async () => {
+    await client.query("DELETE FROM notifications WHERE read AND at < now() - interval '30 days'");
     const myOldRead = await addNotification({ to: team.me.member, read: true, ageDays: 31 });
     const theirOldRead = await addNotification({ to: team.other.member, read: true, ageDays: 40 });
     const oldUnread = await addNotification({ to: team.me.member, ageDays: 31 });
     const newerRead = await addNotification({ to: team.other.member, read: true, ageDays: 29 });
     const all = [myOldRead, theirOldRead, oldUnread, newerRead];
-    await cleanUpNotifications(db);
+    expect(await cleanUpNotifications(db)).toBe(2);
     expect(await findRemainingIds(all)).toEqual([oldUnread, newerRead]);
-    await cleanUpNotifications(db);
+    expect(await cleanUpNotifications(db)).toBe(0);
     expect(await findRemainingIds(all)).toEqual([oldUnread, newerRead]);
   });
 });
