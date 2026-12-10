@@ -197,7 +197,7 @@ export function InboxPage({
   const isReady = notifications !== null && members !== null && settings !== null && records !== null;
 
   return (
-    <section>
+    <div>
       <PageHeader
         kicker="Inbox"
         title="Notifications"
@@ -260,6 +260,6 @@ export function InboxPage({
         />
       )}
       <Toast toast={toast} setToast={setToast} />
-    </section>
+    </div>
   );
 }
