@@ -784,6 +784,38 @@ export const OutputSchema = z.object({
 });
 export type Output = z.infer<typeof OutputSchema>;
 
+// The period of a report (F36): a week (Monday to Sunday), a calendar month or a calendar year.
+export const ReportPeriodSchema = z.enum(["week", "month", "year"]);
+export type ReportPeriod = z.infer<typeof ReportPeriodSchema>;
+
+// The query of GET /api/reports/:period and its .xlsx and .pdf files: any India day of the period, year 1900 to 9998.
+// Without it the server picks the period as the artifact does (slice 9 brief, decision 13).
+export const ReportQuerySchema = z.object({
+  date: DaySchema.refine(
+    (day) => day >= "1900-01-01" && day <= "9998-12-31",
+    "Pick a day from 1900 to 9998 (YYYY-MM-DD).",
+  ).optional(),
+});
+
+// The answer of GET /api/reports/:period (F36, spec section 5), computed on the server (Q31): the period's first and
+// last India day and its sections in the artifact's order. `available: false` is shown as "not available yet" (Q38);
+// a null cell is shown as "no data" (Q42). The Excel and PDF files are built from the same sections.
+export const ReportSchema = z.object({
+  period: ReportPeriodSchema,
+  from: DaySchema,
+  to: DaySchema,
+  sections: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      available: z.boolean(),
+      columns: z.array(z.string()),
+      rows: z.array(z.array(z.union([z.string(), z.number(), z.null()]))),
+    }),
+  ),
+});
+export type Report = z.infer<typeof ReportSchema>;
+
 // One item's light in POST /api/checkins. A note is required unless the light is On track, and Blocked uses the
 // blocker or else the note; the server checks both, with the artifact's message naming the light.
 const CheckinEntryInputSchema = z.strictObject({
