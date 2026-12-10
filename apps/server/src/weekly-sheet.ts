@@ -290,7 +290,7 @@ export function indiaDay(timestamp: string): string {
 }
 
 // A day as "Dec 7", with the year when asked or when it is not today's year (legacy fmtD).
-function formatDay(day: string, today: string, withYear = false): string {
+export function formatDay(day: string, today: string, withYear = false): string {
   const showYear = withYear || day.slice(0, 4) !== today.slice(0, 4);
   return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", ...(showYear ? { year: "numeric" } : {}), timeZone: "UTC" })
     .format(new Date(`${day}T00:00:00Z`));

@@ -12,14 +12,14 @@ function findMonthEnd(day: string): string {
   return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
 }
 
-// Shows a day with its year, "Dec 7, 2026" (legacy fmtD with the year, line 1204).
-function formatDayWithYear(day: string): string {
+// Shows a day with its year, "Dec 7, 2026" (legacy fmtD with the year, line 1204). Reports use it too.
+export function formatDayWithYear(day: string): string {
   const [year, month, date] = day.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, date)).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
 }
 
-// Shows a month in full, "December 2026" (legacy fmtM with long, line 1205).
-function formatLongMonth(day: string): string {
+// Shows a month in full, "December 2026" (legacy fmtM with long, line 1205). Reports use it too.
+export function formatLongMonth(day: string): string {
   const [year, month] = day.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString("en-US", { timeZone: "UTC", month: "long", year: "numeric" });
 }

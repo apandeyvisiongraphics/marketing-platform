@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { DataExport, Me, TrashEntry } from "@platform/shared";
-import { downloadCsvExport, downloadDataExport, fetchDataExport, fetchTrash, moveDemoRecordsToTrash, restoreTrashedRecord } from "./api";
+import { downloadCsvExport, downloadDataExport, fetchDataExport, fetchTrash, moveDemoRecordsToTrash, restoreTrashedRecord, saveDownloadedFile } from "./api";
 import { DemoDataPanel } from "./DemoDataPanel";
 import { TrashPanel } from "./TrashPanel";
 
@@ -35,19 +35,9 @@ export function SettingsDataTab({ me, showToast }: { me: Me; showToast: (message
     loadData();
   }, []);
 
-  // Saves a downloaded file through a temporary link, under the name the server gave, or shows why it failed.
-  async function saveDownload(download: Promise<{ content: Blob; fileName: string | null }>, fallbackName: string) {
-    try {
-      const { content, fileName } = await download;
-      const objectUrl = URL.createObjectURL(content);
-      const saveLink = document.createElement("a");
-      saveLink.href = objectUrl;
-      saveLink.download = fileName ?? fallbackName;
-      saveLink.click();
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-    } catch (error) {
-      showToast((error as Error).message);
-    }
+  // Saves a downloaded file, or shows why it failed.
+  function saveDownload(download: Promise<{ content: Blob; fileName: string | null }>, fallbackName: string) {
+    saveDownloadedFile(download, fallbackName).catch((error: Error) => showToast(error.message));
   }
 
   // Takes a record out of the trash with the legacy toast "Restored <title>", or shows the server's refusal, then

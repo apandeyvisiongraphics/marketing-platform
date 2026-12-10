@@ -55,6 +55,8 @@ import type {
   QuarterSetting,
   QuarterUpdate,
   RemindersUpdate,
+  Report,
+  ReportPeriod,
   Request as PipelineRequest,
   RequestConvert,
   RequestConvertResult,
@@ -460,6 +462,18 @@ export async function downloadFile(userId: number, fileUrl: string): Promise<{ c
   return { content: await response.blob(), fileName: readFileName(response.headers.get("content-disposition")) };
 }
 
+// Saves a downloaded file through a temporary link, under the name the server gave or else the fallback name.
+// A failed download is passed on to the caller, which shows why.
+export async function saveDownloadedFile(download: Promise<{ content: Blob; fileName: string | null }>, fallbackName: string): Promise<void> {
+  const { content, fileName } = await download;
+  const objectUrl = URL.createObjectURL(content);
+  const saveLink = document.createElement("a");
+  saveLink.href = objectUrl;
+  saveLink.download = fileName ?? fallbackName;
+  saveLink.click();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 // Reads the file name from a Content-Disposition header: the UTF-8 percent-encoded filename* first, else the plain filename.
 function readFileName(disposition: string | null): string | null {
   if (!disposition) return null;
@@ -494,6 +508,23 @@ export async function fetchCheckins(userId: number, from: string, to: string): P
 export async function fetchOutput(userId: number, query: OutputQuery): Promise<Output> {
   const response = await fetch(`/api/output?from=${query.from}&to=${query.to}&by=${query.by}`, { headers: devUserHeaders(userId) });
   return readResponse(response);
+}
+
+// Gets the report of a week, month or year (F36), built on the server. With a date the server reports the period that
+// day is in; without one it picks the default period (slice 9 brief, decision 13).
+export async function fetchReport(userId: number, period: ReportPeriod, date: string | null): Promise<Report> {
+  const response = await fetch(`/api/reports/${period}${date ? `?date=${date}` : ""}`, { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Downloads the Excel or PDF file of a report (F36), fetched so the dev login header goes with it.
+export async function downloadReportFile(
+  userId: number,
+  period: ReportPeriod,
+  date: string | null,
+  fileType: "xlsx" | "pdf",
+): Promise<{ content: Blob; fileName: string | null }> {
+  return downloadFile(userId, `/api/reports/${period}.${fileType}${date ? `?date=${date}` : ""}`);
 }
 
 // Copies the previous work day's light and note to each of my items not checked in today ("Same as yesterday").
