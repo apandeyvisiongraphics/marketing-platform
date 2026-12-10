@@ -1197,11 +1197,8 @@ export const KpiCreateSchema = z.strictObject({
 });
 export type KpiCreate = z.infer<typeof KpiCreateSchema>;
 
-// A KPI field only the import sets: sending it in PATCH /api/kpis/:id answers 400.
-const ImportOnlyKpiFieldSchema = z.never({ error: "This field cannot be changed." }).optional();
-
-// The body of PATCH /api/kpis/:id (F34, admin only): only the sent fields change, and at least one must be sent.
-// auto, freq and demo are refused (slice 9 brief, section 4).
+// The body of PATCH /api/kpis/:id (F34, admin only, SPEC:536): only the sent fields change, and at least one must be
+// sent. Setting auto makes the KPI automatic (its typed values are then ignored); null makes it typed by hand again.
 export const KpiUpdateSchema = z
   .strictObject({
     name: KpiNameSchema.optional(),
@@ -1216,9 +1213,9 @@ export const KpiUpdateSchema = z
     member: RecordIdSchema.nullable().optional(),
     archived: z.boolean().optional(),
     order: z.number().int().optional(),
-    auto: ImportOnlyKpiFieldSchema,
-    freq: ImportOnlyKpiFieldSchema,
-    demo: ImportOnlyKpiFieldSchema,
+    auto: KpiAutoSchema.nullable().optional(),
+    freq: z.literal("monthly").optional(),
+    demo: z.boolean().optional(),
   })
   .refine((body) => Object.keys(body).length > 0, "Send at least one field to change.");
 export type KpiUpdate = z.infer<typeof KpiUpdateSchema>;

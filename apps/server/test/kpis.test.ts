@@ -310,13 +310,36 @@ describe("PATCH /api/kpis/:id", () => {
     expect(await readHistory(created.id)).toHaveLength(1);
   });
 
-  // auto, freq and demo are refused, as are an empty body, bad ids, and a missing brand for a brand level.
-  it("refuses bad input and import-only fields", async () => {
+  // Setting auto makes a KPI automatic (SPEC:536): its typed values are ignored, GET answers computed values, and
+  // typing a value is refused. demo changes with a history line; freq "monthly" is no change.
+  it("makes a KPI automatic and changes demo", async () => {
     const created = await createKpiAsAdmin();
-    for (const field of ["auto", "freq", "demo"]) {
-      const refused = await requestAs(team.admin.user, "PATCH", `/api/kpis/${created.id}`, { [field]: field === "demo" ? true : "monthly" });
-      expect(refused.statusCode).toBe(400);
-      expect(refused.json()).toEqual({ error: `${field}: This field cannot be changed.` });
+    await requestAs(team.member.user, "PUT", `/api/kpi-values/${created.id}/2001-07`, { v: 50 });
+    await addRequest({ created_at: "2001-07-03T10:00:00+05:30" });
+    const changed = await requestAs(team.admin.user, "PATCH", `/api/kpis/${created.id}`, { auto: "requests", demo: true, freq: "monthly" });
+    expect(changed.statusCode).toBe(200);
+    expect(changed.json()).toMatchObject({ auto: "requests", demo: true, freq: "monthly" });
+    const response = await requestAs(team.member.user, "GET", "/api/kpi-values?from=2001-07&to=2001-08");
+    const values = response.json().filter((value: { kpiId: number }) => value.kpiId === created.id);
+    expect(values).toEqual([
+      { kpiId: created.id, month: "2001-07", v: 1, auto: true, by: null, at: null },
+      { kpiId: created.id, month: "2001-08", v: 0, auto: true, by: null, at: null },
+    ]);
+    const refused = await requestAs(team.member.user, "PUT", `/api/kpi-values/${created.id}/2001-07`, { v: 5 });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toEqual({ error: "This KPI is calculated from Marketing Desk." });
+    const history = await readHistory(created.id);
+    expect(history.slice(1).map((line) => [line.field, line.old_value, line.new_value])).toEqual([
+      ["auto", null, "requests"],
+      ["demo", false, true],
+    ]);
+  });
+
+  // Bad values of auto, freq and demo, an empty body, bad ids, and a missing brand for a brand level are refused.
+  it("refuses bad input", async () => {
+    const created = await createKpiAsAdmin();
+    for (const body of [{ auto: "leads" }, { freq: "weekly" }, { demo: "yes" }]) {
+      expect((await requestAs(team.admin.user, "PATCH", `/api/kpis/${created.id}`, body)).statusCode).toBe(400);
     }
     const empty = await requestAs(team.admin.user, "PATCH", `/api/kpis/${created.id}`, {});
     expect(empty.json()).toEqual({ error: "Send at least one field to change." });

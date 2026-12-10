@@ -17,8 +17,8 @@ export const kpiRefusals = {
 const kpiColumns = `id, name, kpi_group, unit, target, dir, source, headline, level, brand, member_id, auto, freq,
   archived, demo, sort_order`;
 
-// A KPI field an admin changes with the form (auto, freq and demo are set by the import only).
-type KpiField = Exclude<keyof KpiUpdate, "auto" | "freq" | "demo">;
+// A KPI field an admin changes (SPEC:536: every field but the id).
+type KpiField = keyof KpiUpdate;
 
 // The kpis column of each field an admin changes.
 const columnOfField: Record<KpiField, string> = {
@@ -34,6 +34,9 @@ const columnOfField: Record<KpiField, string> = {
   member: "member_id",
   archived: "archived",
   order: "sort_order",
+  auto: "auto",
+  freq: "freq",
+  demo: "demo",
 };
 
 // The fields an admin changes, in the order their history lines are written.
