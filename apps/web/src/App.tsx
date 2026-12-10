@@ -5,6 +5,7 @@ import { CheckinPage } from "./CheckinPage";
 import { GoalsPage } from "./GoalsPage";
 import { HomePage } from "./HomePage";
 import { InboxPage } from "./InboxPage";
+import { emptyFilters, type ItemFilters } from "./itemFilters";
 import { listOptions } from "./options";
 import { ItemListPage } from "./ItemListPage";
 import { MyWorkPage } from "./MyWorkPage";
@@ -79,7 +80,14 @@ export function App() {
   const [notificationsError, setNotificationsError] = useState("");
   // Counts the times the Inbox read notifications, so they are fetched again at once for the badge.
   const [notificationReadCount, setNotificationReadCount] = useState(0);
+  // The filters the Work plan starts with: Kind "One-off task" after Home's "Open tasks", else none.
+  const [workPlanStartFilters, setWorkPlanStartFilters] = useState<ItemFilters>(emptyFilters);
   const { prefs: prefsState, prefsError, setPref } = usePrefs(me?.status === "linked" ? me.user.id : null);
+
+  // Forgets the "Open tasks" filter once another page opens, so the Work plan opened later from the menu starts with none.
+  useEffect(() => {
+    if (openPage.page.id !== "work-plan") setWorkPlanStartFilters(emptyFilters);
+  }, [openPage]);
 
   // Loads the test users once when the page opens.
   useEffect(() => {
@@ -237,6 +245,12 @@ export function App() {
     location.hash = `request-${requestId}`;
   }
 
+  // Opens the Work plan showing one-off tasks only, for Home's "Open tasks" (legacy goTo with kind=task, line 2103).
+  function openWorkPlanTasks() {
+    setWorkPlanStartFilters({ ...emptyFilters, kind: "task" });
+    location.hash = "work-plan";
+  }
+
   // Closes the item, goal or request drawer by putting the open page back in the address.
   function closeItem() {
     location.hash = openPage.page.id;
@@ -246,10 +260,9 @@ export function App() {
   const brand = brands.some((value) => value.id === chosenBrand) ? chosenBrand : "";
 
   // Draws the open page for a linked account. Team & permissions is read-only for non-admins (slice 8, decision 16).
-  // Home shows only its Key updates panel for now (slice 7, decision 9).
   function renderPage(me: Me, prefs: Prefs["prefs"]) {
     if (openPage.page.id === "perms") return <TeamPage userId={me.user.id} ownMemberId={me.memberId!} isAdmin={me.role === "admin"} />;
-    if (openPage.page.id === "home") return <HomePage key={me.user.id} me={me} />;
+    if (openPage.page.id === "home") return <HomePage key={me.user.id} me={me} setPref={setPref} onOpenOpenTasks={openWorkPlanTasks} />;
     if (openPage.page.id === "setup") return <SettingsPage key={me.user.id} me={me} />;
     if (openPage.page.id === "check-in") {
       return <CheckinPage key={me.user.id} me={me} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
@@ -313,6 +326,7 @@ export function App() {
           key={`${me.user.id}-${openPage.page.id}`}
           me={me}
           isProjects={openPage.page.id === "projects"}
+          startFilters={openPage.page.id === "work-plan" ? workPlanStartFilters : emptyFilters}
           openItemId={openItemId}
           onOpenItem={openItem}
           onCloseItem={closeItem}
