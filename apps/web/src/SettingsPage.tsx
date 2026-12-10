@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { Me, Settings } from "@platform/shared";
 import { fetchSettings } from "./api";
+import { CheckinSettingsPanel } from "./CheckinSettingsPanel";
 import { PageHeader } from "./PageHeader";
+import { ServerJobsPanel } from "./ServerJobsPanel";
 import { SettingsListsTab } from "./SettingsListsTab";
 import { SettingsQuartersTab } from "./SettingsQuartersTab";
+import { SettingsRemindersTab } from "./SettingsRemindersTab";
 import { SettingsTemplatesTab } from "./SettingsTemplatesTab";
 import { Toast, type ToastMessage } from "./Toast";
 
@@ -19,8 +22,10 @@ const settingsTabs = [
 
 // The Settings page (F44, legacy VIEWR.setup, lines 3077-3083): the header with the help for admins or for everyone else,
 // the tabs (Lists first) and the open tab. Every save shows its toast or the server's refusal, then the settings are
-// fetched again. Check-in, Reminders and Data & backups come in later parts and show "Coming soon" for now.
+// fetched again; a saved panel starts again from the saved values. Data & backups comes in a later part and shows
+// "Coming soon" for now.
 export function SettingsPage({ me }: { me: Me }) {
+  const isAdmin = me.role === "admin";
   const [tab, setTab] = useState("lists");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -62,6 +67,18 @@ export function SettingsPage({ me }: { me: Me }) {
     if (tab === "lists") return <SettingsListsTab me={me} settings={loaded} onSave={runSave} />;
     if (tab === "quarters") return <SettingsQuartersTab me={me} quarters={loaded.quarters} onSave={runSave} />;
     if (tab === "templates") return <SettingsTemplatesTab me={me} settings={loaded} onSave={runSave} />;
+    if (tab === "checkin") {
+      return (
+        <>
+          <CheckinSettingsPanel key={JSON.stringify(loaded.checkin)} userId={me.user.id} checkin={loaded.checkin} canEdit={isAdmin} onSave={runSave} />
+          <ServerJobsPanel key={JSON.stringify(loaded.jobs)} userId={me.user.id} jobs={loaded.jobs} canEdit={isAdmin} onSave={runSave} />
+        </>
+      );
+    }
+    if (tab === "reminders") {
+      const escalationDays = loaded.reminders.escDays;
+      return <SettingsRemindersTab key={escalationDays} userId={me.user.id} escalationDays={escalationDays} canEdit={isAdmin} onSave={runSave} />;
+    }
     return <p className="empty-state">Coming soon</p>;
   }
 
@@ -71,7 +88,7 @@ export function SettingsPage({ me }: { me: Me }) {
         kicker="Admin"
         title="Settings"
         subtitle={
-          me.role === "admin"
+          isAdmin
             ? "Changes here apply to everyone. Team members and permissions are on Team & permissions."
             : "Only Amit (admin) can change these settings. You can read them and export data."
         }

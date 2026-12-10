@@ -5,6 +5,7 @@ import type {
   Checkin,
   CheckinCreate,
   CheckinResult,
+  CheckinSettingsUpdate,
   Comment,
   CommentCreate,
   DateChange,
@@ -20,6 +21,8 @@ import type {
   ItemCreate,
   ItemDetail,
   ItemUpdate,
+  JobName,
+  JobScheduleUpdate,
   LegacyLookup,
   LinkCreate,
   ListName,
@@ -40,6 +43,7 @@ import type {
   Prefs,
   QuarterSetting,
   QuarterUpdate,
+  RemindersUpdate,
   Request as PipelineRequest,
   RequestConvert,
   RequestConvertResult,
@@ -147,6 +151,36 @@ export async function saveListValue(userId: number, list: ListName, code: string
 // Creates or changes a project template with all its milestones (F44). Admin only.
 export async function saveTemplate(userId: number, code: string, changes: TemplateUpdate): Promise<Template> {
   const response = await fetch(`/api/settings/templates/${encodeURIComponent(code)}`, {
+    method: "PUT",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  return readResponse(response);
+}
+
+// Changes the check-in due time (India) and weekdays (F44). Admin only.
+export async function saveCheckinSettings(userId: number, changes: CheckinSettingsUpdate): Promise<Settings["checkin"]> {
+  const response = await fetch("/api/settings/checkin", {
+    method: "PATCH",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  return readResponse(response);
+}
+
+// Changes the reminder settings; only escDays until Wave 2 (F44, Q46). Admin only.
+export async function saveReminders(userId: number, changes: RemindersUpdate): Promise<Settings["reminders"]> {
+  const response = await fetch("/api/settings/reminders", {
+    method: "PATCH",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  return readResponse(response);
+}
+
+// Changes when one server job runs, in India time (Q16). Admin only.
+export async function saveJobSchedule(userId: number, job: JobName, changes: JobScheduleUpdate): Promise<Settings["jobs"]> {
+  const response = await fetch(`/api/settings/jobs/${job}`, {
     method: "PUT",
     headers: { ...devUserHeaders(userId), "content-type": "application/json" },
     body: JSON.stringify(changes),
