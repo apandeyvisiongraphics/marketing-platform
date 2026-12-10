@@ -266,3 +266,14 @@ One line per choice made without asking the person: date, question, choice, reas
 | 2026-12-10 | Trash for goals and requests. | Listed, restorable (items: delete, goals: goals, requests: pipeline) and purged after 30 days in slice 8-4; purge clears links to purged records with a history line by no one. | Promised by the 2026-12-09 lines; SPEC:545. |
 | 2026-12-10 | Restore route check order. | Input (400) first, then permission (403), then "not in trash" (404). | The 403 never reveals whether a record exists; validation now sits in one route. |
 | 2026-12-10 | Theme with no valid saved value. | Auto; a failed prefs load keeps the theme on screen. | Legacy P('theme','auto'); one person's theme must not carry over to the next. |
+| 2026-12-10 | KPI refusals and form rules. | Definitions: 403 "Only Amit can change KPI definitions."; values: 403 "Your role cannot enter numbers. Ask Priyanka or Amit."; automatic KPI value PUT: 400 "This KPI is calculated from Marketing Desk."; brand/person required by level as legacy. | Legacy texts L:3632, L:3638, L:3059-3071. |
+| 2026-12-10 | KPI status for "lower is better". | ok ≤ target, risk ≤ 1.2 × target, else off. | Legacy kStatus L:2976; the spec only says "reversed". |
+| 2026-12-10 | Quarterly KPI view. | Legacy kSum/qTarget rules, computed in the web from GET /api/kpi-values. | No quarterly route in the spec. |
+| 2026-12-10 | Output area grouping, totals and drill-down. | Built in the web from the counts route, GET /api/items and the routine log; "Set activity type…" uses PATCH /api/items. | The spec route returns counts only (DEC pattern of 2026-12-07). |
+| 2026-12-10 | App-wide brand filter on Home, Output, KPIs, Reports. | Not applied. | The spec routes have no brand query; never invent a field. |
+| 2026-12-10 | Home "Checked in today". | Counts items needing a daily check-in, as legacy. | Legacy L:2291. |
+| 2026-12-10 | Home Recent activity. | GET /api/history with type items, goals or requests, newest 14; comments not mixed in. | No route lists recent comments across records. |
+| 2026-12-10 | Home header. | Legacy: date kicker "· India time", title "Marketing Desk", greeting, "+ Request", "+ Task", "+ Project". | Copy legacy L:2095-2106. |
+| 2026-12-10 | Report titles and default periods. | Legacy titles ("Sales requests by salesperson", "Decisions needed from Amit") and legacy default periods; summary and pipeline are sections "summary" and "pipeline". | Copy legacy L:3561-3589; Excel and PDF built from the same sections. |
+| 2026-12-10 | Excel and PDF libraries. | exceljs 4.4.0 and pdfmake 0.3.16 (PR #49); not SheetJS xlsx 0.18.5. | Q12; the last SheetJS on npm has known advisories. |
+| 2026-12-10 | PDF font. | pdfmake standard Helvetica; Michroma not embedded at launch. | Keeps the report build simple; Michroma stays the web brand font. |
