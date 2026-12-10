@@ -63,6 +63,7 @@ const fieldLabels: Record<string, string> = {
   blockDept: "Blocker department",
   blockEta: "Expected fix date",
   archived: "Archive",
+  requestId: "Pipeline request",
 };
 
 // The settings list that names the codes of each list-coded field.

@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
 import { createPool, type Db, type DbWithTransactions } from "../src/db";
 import { defaultAppSettings } from "../src/defaults";
+import { purgeTrash } from "../src/trash-purge";
 import { createTestStorage } from "./test-storage";
 
 // The file storage of the app under test: a new empty temporary folder. These tests upload no files.
@@ -291,6 +292,130 @@ describe("GET /api/export/:collection.csv", () => {
   it("refuses callers who are not linked team members", async () => {
     expect((await requestAs(0, "GET", "/api/export/items.csv")).statusCode).toBe(401);
     expect((await requestAs(unlinkedUserId, "GET", "/api/export/items.csv")).statusCode).toBe(403);
+  });
+});
+
+describe("trash of goals and requests", () => {
+  // GET /api/trash lists deleted goals and requests next to items, with who deleted them.
+  it("lists deleted items, goals and requests", async () => {
+    const trash = (await requestAs(team.member.user, "GET", "/api/trash")).json();
+    expect(trash).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "items", id: records.deletedItem, title: "Deleted backup item", by: team.member.member }),
+        expect.objectContaining({ type: "goals", id: records.deletedGoal, title: "Deleted backup goal", by: team.member.member }),
+        expect.objectContaining({ type: "requests", id: records.deletedRequest, title: "Deleted backup request", by: team.member.member }),
+      ]),
+    );
+  });
+
+  // Ops has `goals`: the goal is back, marked changed by ops, with "Restored from trash" in its history.
+  it("restores a goal with the goals permission", async () => {
+    const since = new Date(Date.now() - 60 * 1000).toISOString();
+    const response = await requestAs(team.ops.user, "POST", `/api/trash/goals/${records.deletedGoal}/restore`, {});
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ok: true });
+    const goals = (await requestAs(team.member.user, "GET", "/api/goals")).json();
+    expect(goals).toContainEqual(expect.objectContaining({ id: records.deletedGoal, updatedBy: team.ops.member }));
+    const history = (await requestAs(team.member.user, "GET", `/api/history?type=goals&since=${since}`)).json();
+    expect(history).toContainEqual(
+      expect.objectContaining({ ref: { type: "goals", id: records.deletedGoal }, t: "Restored from trash", by: team.ops.member }),
+    );
+  });
+
+  // A member without `goals` gets the goals refusal, and the goal stays in the trash.
+  it("refuses to restore a goal without the goals permission", async () => {
+    const response = await requestAs(team.member.user, "POST", `/api/trash/goals/${records.deletedGoal}/restore`, {});
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: "Your role can view goals but not change them. Ask Priyanka or Amit." });
+    const row = await client.query("SELECT deleted_at FROM goals WHERE id = $1", [records.deletedGoal]);
+    expect(row.rows[0].deleted_at).not.toBeNull();
+  });
+
+  // A member with `pipeline` restores a request; its history says so.
+  it("restores a request with the pipeline permission", async () => {
+    const response = await requestAs(team.member.user, "POST", `/api/trash/requests/${records.deletedRequest}/restore`, {});
+    expect(response.statusCode).toBe(200);
+    const request = (await requestAs(team.member.user, "GET", `/api/requests/${records.deletedRequest}`)).json();
+    expect(request.history[0]).toMatchObject({ t: "Restored from trash", by: team.member.member });
+  });
+
+  // Without `pipeline` the request delete refusal answers, and the request stays in the trash.
+  it("refuses to restore a request without the pipeline permission", async () => {
+    await client.query("UPDATE app_settings SET value = jsonb_set(value, '{pipeline,member}', '0') WHERE key = 'perms'");
+    const response = await requestAs(team.member.user, "POST", `/api/trash/requests/${records.deletedRequest}/restore`, {});
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: "Your role cannot delete requests. Ask Priyanka or Amit." });
+    expect((await requestAs(team.member.user, "GET", `/api/requests/${records.deletedRequest}`)).statusCode).toBe(404);
+  });
+
+  // A live goal, an unknown request and a goal deleted more than 30 days ago are not in the trash.
+  it("answers 404 for what is not in the trash", async () => {
+    await client.query("UPDATE goals SET deleted_at = now() - interval '31 days' WHERE id = $1", [records.deletedGoal]);
+    for (const url of [`/api/trash/goals/${records.goal}/restore`, "/api/trash/requests/999999999/restore", `/api/trash/goals/${records.deletedGoal}/restore`]) {
+      const response = await requestAs(team.admin.user, "POST", url, {});
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "This is not in the trash." });
+    }
+  });
+});
+
+describe("trash purge of goals and requests", () => {
+  // A goal and a request deleted more than 30 days ago go with their comments, history, KPI links and links. Records
+  // that stay lose the link to them, with a history line by no one. A recent deletion stays; a second run purges nothing.
+  it("purges old deleted goals and requests and clears the links to them", async () => {
+    await client.query("UPDATE goals SET deleted_at = now() - interval '31 days' WHERE id = $1", [records.deletedGoal]);
+    await client.query("UPDATE goals SET deleted_at = now() - interval '29 days', deleted_by = $2 WHERE id = $1", [
+      records.demoGoal,
+      team.member.member,
+    ]);
+    await client.query("UPDATE requests SET deleted_at = now() - interval '31 days', goal_id = $2 WHERE id = $1", [
+      records.deletedRequest,
+      records.deletedGoal,
+    ]);
+    await client.query("UPDATE items SET goal_id = $2, request_id = $3 WHERE id = $1", [records.item, records.deletedGoal, records.deletedRequest]);
+    await client.query("UPDATE requests SET goal_id = $2 WHERE id = $1", [records.request, records.deletedGoal]);
+    const kpi = await insertReturningId("INSERT INTO kpis (name) VALUES ('Backup KPI') RETURNING id", []);
+    await client.query("INSERT INTO goal_kpis (goal_id, kpi_id) VALUES ($1, $2)", [records.deletedGoal, kpi]);
+    await client.query(
+      `INSERT INTO comments (record_type, record_id, "by", text, mentions, kind, at)
+       VALUES ('goals', $1, $3, 'Old goal note', '{}', 'comment', now()), ('requests', $2, $3, 'Old request note', '{}', 'comment', now())`,
+      [records.deletedGoal, records.deletedRequest, team.member.member],
+    );
+    await client.query(
+      "INSERT INTO attachments (record_type, record_id, kind, url, created_by) VALUES ('requests', $1, 'link', 'https://example.com', $2)",
+      [records.deletedRequest, team.member.member],
+    );
+    const purged = await purgeTrash(db, testStorage, { error: () => {} });
+    expect(purged.goals).toContain(records.deletedGoal);
+    expect(purged.requests).toContain(records.deletedRequest);
+    expect(purged.goals).not.toContain(records.goal);
+    for (const [table, column, id] of [
+      ["goals", "id", records.deletedGoal],
+      ["requests", "id", records.deletedRequest],
+      ["goal_kpis", "goal_id", records.deletedGoal],
+      ["comments", "record_id", records.deletedGoal],
+      ["comments", "record_id", records.deletedRequest],
+      ["attachments", "record_id", records.deletedRequest],
+      ["record_history", "record_id", records.deletedGoal],
+    ] as const) {
+      const rows = await client.query(`SELECT count(*)::int AS total FROM ${table} WHERE ${column} = $1`, [id]);
+      expect(rows.rows[0].total, `${table} ${id}`).toBe(0);
+    }
+    const item = (await requestAs(team.member.user, "GET", `/api/items/${records.item}`)).json();
+    expect(item).toMatchObject({ goalId: null, requestId: null });
+    expect(item.history.slice(0, 2).map((line: { t: string; by: number | null }) => [line.t, line.by])).toEqual(
+      expect.arrayContaining([
+        [`Goal: Goal ${records.deletedGoal} → No goal`, null],
+        [`Pipeline request: ${records.deletedRequest} → —`, null],
+      ]),
+    );
+    const request = (await requestAs(team.member.user, "GET", `/api/requests/${records.request}`)).json();
+    expect(request.goalId).toBeNull();
+    expect(request.history[0]).toMatchObject({ t: `Goal: Goal ${records.deletedGoal} → No goal`, by: null });
+    expect(purged.goals).not.toContain(records.demoGoal);
+    const trash = (await requestAs(team.member.user, "GET", "/api/trash")).json();
+    expect(trash).toContainEqual(expect.objectContaining({ type: "goals", id: records.demoGoal }));
+    expect(await purgeTrash(db, testStorage, { error: () => {} })).toEqual({ items: [], goals: [], requests: [] });
   });
 });
 
