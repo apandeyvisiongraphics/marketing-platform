@@ -133,6 +133,7 @@ select, input[type="email"], input[type="url"], input[type="text"], input[type="
 .link-button { border: 0; background: none; font-weight: 600; font-size: 12.5px; padding: 2px 0; }
 .link-button:hover { text-decoration: underline; }
 .link-button.danger { color: var(--bad); }
+.link-button:disabled { opacity: 0.35; cursor: default; text-decoration: none; }
 
 /* Buttons, chips and tags (lines 296-303, 319-321, 336 and 777). */
 .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 13px; min-height: 36px; font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

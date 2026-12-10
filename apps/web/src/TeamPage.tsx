@@ -12,8 +12,8 @@ import { Toast, type ToastMessage } from "./Toast";
 // The Team & permissions page (F21, legacy lines 3086-3101 and 4089-4104): every member, removed ones included,
 // with first name, full name, role, colour and email to change, ↑ / ↓ to reorder, and a button to remove them from
 // the team or bring them back. The signed-in admin's own row has no remove button.
-// Everyone may open it; for non-admins every field is disabled and the admin buttons are not drawn (legacy ro()).
-// The server refuses their writes anyway.
+// Everyone may open it; for non-admins every field and ↑ / ↓ are disabled, and Remove from team, Reactivate and the
+// add row are not drawn (legacy ro()). The server refuses their writes anyway.
 export function TeamPage({ userId, ownMemberId, isAdmin }: { userId: number; ownMemberId: number; isAdmin: boolean }) {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -213,26 +213,28 @@ export function TeamPage({ userId, ownMemberId, isAdmin }: { userId: number; own
                     </span>
                   </td>
                   <td className="team-member-actions">
-                    {isAdmin && (
-                      <>
-                        <button
-                          type="button"
-                          className="link-button"
-                          aria-label={`Move up ${member.name}`}
-                          disabled={memberIndex === 0}
-                          onClick={() => moveMember(memberIndex, -1)}
-                        >
-                          ↑
-                        </button>{" "}
-                        <button type="button" className="link-button" aria-label={`Move down ${member.name}`} onClick={() => moveMember(memberIndex, 1)}>
-                          ↓
-                        </button>{" "}
-                        {member.id !== ownMemberId && (
-                          <button type="button" className={member.active ? "link-button danger" : "link-button"} onClick={() => toggleActive(member)}>
-                            {member.active ? "Remove from team" : "Reactivate"}
-                          </button>
-                        )}
-                      </>
+                    <button
+                      type="button"
+                      className="link-button"
+                      aria-label={`Move up ${member.name}`}
+                      disabled={!isAdmin || memberIndex === 0}
+                      onClick={() => moveMember(memberIndex, -1)}
+                    >
+                      ↑
+                    </button>{" "}
+                    <button
+                      type="button"
+                      className="link-button"
+                      aria-label={`Move down ${member.name}`}
+                      disabled={!isAdmin}
+                      onClick={() => moveMember(memberIndex, 1)}
+                    >
+                      ↓
+                    </button>{" "}
+                    {isAdmin && member.id !== ownMemberId && (
+                      <button type="button" className={member.active ? "link-button danger" : "link-button"} onClick={() => toggleActive(member)}>
+                        {member.active ? "Remove from team" : "Reactivate"}
+                      </button>
                     )}
                   </td>
                 </tr>
