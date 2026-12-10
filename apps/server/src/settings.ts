@@ -3,6 +3,8 @@ import {
   QuarterSettingSchema,
   SettingsSchema,
   type ListValue,
+  type MatrixRole,
+  type Permission,
   type QuarterSetting,
   type QuarterUpdate,
   type Settings,
@@ -21,6 +23,22 @@ export async function saveQuarter(db: Db, id: string, changes: QuarterUpdate): P
     [id, changes.hidden ?? null, changes.archived ?? null, changes.order ?? null],
   );
   return QuarterSettingSchema.parse(result.rows[0]);
+}
+
+// Sets one cell of the permission matrix (F21, PUT /api/settings/perms/:permission/:role) and returns the whole matrix.
+// One statement changes only that cell, so two admins ticking different cells at once both keep their change.
+// The matrix is read again on every request, so the change applies to everyone's next request.
+export async function savePermission(
+  db: Db,
+  permission: Permission,
+  role: MatrixRole,
+  allowed: boolean,
+): Promise<Settings["perms"]> {
+  const result = await db.query(
+    "UPDATE app_settings SET value = jsonb_set(value, ARRAY[$1, $2], to_jsonb($3::int)) WHERE key = 'perms' RETURNING value",
+    [permission, role, allowed ? 1 : 0],
+  );
+  return SettingsSchema.shape.perms.parse(result.rows[0]?.value);
 }
 
 // Reads every setting the app needs, in the shape of the Settings contract (spec section 5).

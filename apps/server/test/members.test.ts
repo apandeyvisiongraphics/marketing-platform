@@ -166,12 +166,12 @@ describe("PATCH /api/members/:id as admin", () => {
     },
   );
 
-  // Fields other than email and active are not built yet, so they are refused.
+  // A field the contract does not name, such as the artifact's login `uid`, is refused.
   it("refuses an unknown field with 400", async () => {
     const fake = createFakeTeamDb();
-    const response = await patchManuAsAsha(fake.db, { name: "Manoj" });
+    const response = await patchManuAsAsha(fake.db, { uid: "u1" });
     expect(response.statusCode).toBe(400);
-    expect(response.json()).toEqual({ error: 'Unrecognized key: "name"' });
+    expect(response.json()).toEqual({ error: 'Unrecognized key: "uid"' });
     expect(fake.history).toEqual([]);
   });
 

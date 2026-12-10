@@ -1,9 +1,25 @@
-import { MemberSchema, type Member, type MemberUpdate } from "@platform/shared";
+import { MemberSchema, type Member, type MemberCreate, type MemberUpdate } from "@platform/shared";
 import { runInTransaction, type Db, type DbWithTransactions } from "./db";
 
 // The team_members columns that make up a Member.
 const memberColumns =
   "id, name, full_name, email, role, color, active, is_manager, sort_order, user_id, linked_at, linked_by";
+
+// The colours a new member gets in turn, by the number of members already on the team (legacy `madd`).
+const newMemberColors = ["#3f6b00", "#2f6f9f", "#8f5600", "#7b3fa0", "#b42318", "#0f766e", "#c2185b", "#475569"];
+
+// The member fields a PATCH sets directly, each with its team_members column. Email is changed apart,
+// because a new email also unlinks the login.
+const columnsByField = {
+  name: "name",
+  fullName: "full_name",
+  role: "role",
+  color: "color",
+  active: "active",
+  mgr: "is_manager",
+  order: "sort_order",
+} as const;
+type DirectField = keyof typeof columnsByField;
 
 // Lists the team in the artifact's order: by order, then by name (legacy `members()`).
 // Members removed from the team are left out unless includeInactive is true.
@@ -15,7 +31,35 @@ export async function listMembers(db: Db, includeInactive: boolean): Promise<Mem
   return result.rows.map(toMember);
 }
 
-// Changes a member's email and active flag in one transaction, writing each real change to history.
+// Adds a member to the team (F21, legacy `madd`) with its "created" history line, in one transaction.
+// The first name is the first word typed; the full name is the full-name field or the whole typed name.
+// The member is active with role member, the next palette colour by team size, and goes last in the order.
+export async function createMember(db: DbWithTransactions, body: MemberCreate, createdBy: number): Promise<Member> {
+  return runInTransaction(db, async (transaction) => {
+    const team = await transaction.query(
+      "SELECT count(*)::int AS size, COALESCE(max(sort_order), 0) AS last_order FROM team_members",
+    );
+    const { size, last_order: lastOrder } = team.rows[0] as { size: number; last_order: number };
+    const result = await transaction.query(
+      `INSERT INTO team_members (name, full_name, email, role, color, active, sort_order, created_by, updated_by)
+       VALUES ($1, $2, $3, 'member', $4, true, $5, $6, $6)
+       RETURNING ${memberColumns}`,
+      [
+        body.name.split(/\s+/)[0],
+        body.fullName || body.name,
+        body.email ?? null,
+        newMemberColors[size % newMemberColors.length],
+        lastOrder + 1,
+        createdBy,
+      ],
+    );
+    const member = toMember(result.rows[0]);
+    await writeMemberCreatedHistory(transaction, member.id, createdBy);
+    return member;
+  });
+}
+
+// Changes the sent fields of a member in one transaction, writing each real change to history.
 // Answers "not found" when no member has this id, and "last admin" when the change would leave
 // the team without an admin who can sign in.
 export async function updateMember(
@@ -31,8 +75,11 @@ export async function updateMember(
     if (changes.email !== undefined && changes.email !== before.email) {
       await changeEmail(transaction, before, changes.email, changedBy);
     }
-    if (changes.active !== undefined && changes.active !== before.active) {
-      await changeActive(transaction, before, changes.active, changedBy);
+    for (const field of Object.keys(columnsByField) as DirectField[]) {
+      const value = changes[field];
+      if (value !== undefined && value !== before[field]) {
+        await changeField(transaction, before, field, value, changedBy);
+      }
     }
     return (await lockMemberById(transaction, id)) ?? "not found";
   });
@@ -44,7 +91,8 @@ async function countUsableAdminsAfterChange(db: Db, memberId: number, changes: M
   const result = await db.query(
     "SELECT id FROM team_members WHERE role = 'admin' AND active AND email IS NOT NULL ORDER BY id FOR UPDATE",
   );
-  const changeRemovesAdmin = changes.active === false || changes.email === null;
+  const changeRemovesAdmin =
+    changes.active === false || changes.email === null || (changes.role !== undefined && changes.role !== "admin");
   return result.rows.filter((row) => !(row.id === memberId && changeRemovesAdmin)).length;
 }
 
@@ -74,14 +122,28 @@ async function unlinkLogin(db: Db, memberId: number) {
   await db.query("UPDATE team_members SET user_id = NULL, linked_at = NULL, linked_by = NULL WHERE id = $1", [memberId]);
 }
 
-// Removes the member from the team (false) or reactivates them (true), as the artifact's `ACT.mactive` does.
-async function changeActive(db: Db, member: Member, active: boolean, changedBy: number) {
-  await db.query("UPDATE team_members SET active = $2, updated_at = now(), updated_by = $3 WHERE id = $1", [
-    member.id,
-    active,
-    changedBy,
-  ]);
-  await writeMemberHistory(db, member.id, changedBy, "active", member.active, active);
+// Sets one field of a member and writes the change to history. `active` false is Remove from team and true is
+// Reactivate, as the artifact's `ACT.mactive`; members are never deleted.
+async function changeField(
+  db: Db,
+  member: Member,
+  field: DirectField,
+  value: string | number | boolean | null,
+  changedBy: number,
+) {
+  await db.query(
+    `UPDATE team_members SET ${columnsByField[field]} = $2, updated_at = now(), updated_by = $3 WHERE id = $1`,
+    [member.id, value, changedBy],
+  );
+  await writeMemberHistory(db, member.id, changedBy, field, member[field], value);
+}
+
+// Records that a member was added to the team in record_history, with who added them.
+async function writeMemberCreatedHistory(db: Db, memberId: number, createdBy: number) {
+  await db.query(
+    `INSERT INTO record_history (record_type, record_id, at, "by", action) VALUES ('members', $1, now(), $2, 'created')`,
+    [memberId, createdBy],
+  );
 }
 
 // Records one changed field of a member in record_history: who, old value and new value.
@@ -89,9 +151,9 @@ async function writeMemberHistory(
   db: Db,
   memberId: number,
   changedBy: number,
-  field: "email" | "active",
-  oldValue: string | boolean | null,
-  newValue: string | boolean | null,
+  field: DirectField | "email",
+  oldValue: string | number | boolean | null,
+  newValue: string | number | boolean | null,
 ) {
   await db.query(
     `INSERT INTO record_history (record_type, record_id, at, "by", action, field, old_value, new_value)
