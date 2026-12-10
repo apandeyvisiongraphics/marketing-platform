@@ -16,8 +16,7 @@ export async function trashAllDemoRecords(db: DbWithTransactions, memberId: numb
     for (const id of goalIds) await writeGoalHistory(transaction, id, memberId, "deleted", null, null, null);
     const requestIds = await trashDemoRows(transaction, "requests", memberId);
     for (const id of requestIds) await writeRequestHistory(transaction, id, memberId, "deleted", null, null, null);
-    const result: DemoTrashAllResult = { trashed: itemIds.length + goalIds.length + requestIds.length };
-    return result;
+    return { trashed: itemIds.length + goalIds.length + requestIds.length } as const;
   });
 }
 

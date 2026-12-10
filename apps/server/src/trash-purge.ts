@@ -8,7 +8,7 @@ type PurgedRecords = { items: number[]; goals: number[]; requests: number[] };
 
 // Purges the items, requests and goals deleted more than 30 days ago (F28, F46, spec section 5 server jobs), in one
 // transaction: items first, then requests, then goals, each with every row that belongs to it (see the delete
-// functions below). Links to a purged request or goal from records that stay are cleared first, each with a history
+// functions below). Links to a purged item, request or goal from records that stay are cleared first, each with a history
 // line by no one (a server job), so no foreign key points at a purged row (DECISIONS 2026-12-09). Rows locked by a
 // restore or by another server running the purge are skipped, so two servers never purge the same record. After the
 // commit each stored file of a purged item or request is removed, unless another attachment row still uses its key;
@@ -58,7 +58,17 @@ async function removeUnusedFile(db: Db, storage: FileStorage, storageKey: string
 }
 
 // Deletes the items and every row that belongs to them, children first so no foreign key is left pointing at them.
+// Requests converted into them, deleted or not, first lose the link, with the history line "Converted to: <id> → —".
 async function deleteItemsAndParts(db: Db, itemIds: number[]) {
+  const unlinked = await db.query(
+    `UPDATE requests SET converted_item_id = NULL, updated_at = now(), updated_by = NULL
+     FROM (SELECT id, converted_item_id FROM requests WHERE converted_item_id = ANY($1::int[]) FOR UPDATE) AS before
+     WHERE requests.id = before.id RETURNING requests.id, before.converted_item_id`,
+    [itemIds],
+  );
+  for (const row of unlinked.rows) {
+    await writeRequestHistory(db, Number(row.id), null, "updated", "convertedTo", Number(row.converted_item_id), null);
+  }
   const statements = [
     "DELETE FROM subtasks WHERE item_id = ANY($1::int[])",
     "DELETE FROM milestones WHERE item_id = ANY($1::int[])",

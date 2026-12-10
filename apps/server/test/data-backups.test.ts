@@ -1,13 +1,18 @@
+import { existsSync, mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type pg from "pg";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
 import { createPool, type Db, type DbWithTransactions } from "../src/db";
 import { defaultAppSettings } from "../src/defaults";
+import { createLocalFileStorage } from "../src/file-storage";
 import { purgeTrash } from "../src/trash-purge";
-import { createTestStorage } from "./test-storage";
 
-// The file storage of the app under test: a new empty temporary folder. These tests upload no files.
-const testStorage = createTestStorage();
+// The file storage of the app under test, in a new empty temporary folder the purge test can look into.
+const storageFolder = mkdtempSync(join(tmpdir(), "marketing-backups-files-"));
+const testStorage = createLocalFileStorage(storageFolder);
 
 // These tests need the local PostgreSQL with the migrations applied (`pnpm migrate`), like comments.test.ts.
 // Each test runs in a transaction that is rolled back, so the local data is not changed.
@@ -155,9 +160,10 @@ afterEach(async () => {
   client.release();
 });
 
-// Closes the connections when all tests are done.
+// Closes the connections and removes the temporary file folder when all tests are done.
 afterAll(async () => {
   await pool.end();
+  await rm(storageFolder, { recursive: true, force: true });
 });
 
 describe("GET /api/export.json", () => {
@@ -276,6 +282,18 @@ describe("GET /api/export/:collection.csv", () => {
     expect(checkins).toContain("2026-12-01,Backupmember,Backup item,risk,'@Backupadmin +1 late\r\n");
   });
 
+  // Text starting with a tab or a carriage return is prefixed too; a negative number stays a number.
+  it("prefixes tab and carriage return starts, and leaves negative numbers alone", async () => {
+    await client.query("UPDATE requests SET title = $2 WHERE id = $1", [records.request, "\tTabbed"]);
+    await client.query("UPDATE requests SET title = $2 WHERE id = $1", [records.demoRequest, "\r=1+1"]);
+    await client.query("UPDATE goals SET metric_name = 'Leads', metric_target = -5, metric_current = -2 WHERE id = $1", [records.goal]);
+    const requests = (await requestAs(team.member.user, "GET", "/api/export/requests.csv")).body;
+    expect(requests).toContain(`${records.request},'\tTabbed,`);
+    expect(requests).toContain(`${records.demoRequest},"'\r=1+1",`);
+    const goals = (await requestAs(team.member.user, "GET", "/api/export/goals.csv")).body;
+    expect(goals).toContain(",Leads,-5,-2,");
+  });
+
   // kpis.csv waits for KPIs in slice 9; any other name is no export.
   it("answers 404 for kpis.csv and unknown exports", async () => {
     const kpis = await requestAs(team.member.user, "GET", "/api/export/kpis.csv");
@@ -348,6 +366,14 @@ describe("trash of goals and requests", () => {
     expect((await requestAs(team.member.user, "GET", `/api/requests/${records.deletedRequest}`)).statusCode).toBe(404);
   });
 
+  // The permission is checked first: a caller who may not restore a type gets 403 even for an id not in the trash.
+  it("answers 403 before 404 for a caller without the permission", async () => {
+    for (const url of ["/api/trash/goals/999999999/restore", "/api/trash/items/999999999/restore", `/api/trash/goals/${records.goal}/restore`]) {
+      const response = await requestAs(team.member.user, "POST", url, {});
+      expect(response.statusCode, url).toBe(403);
+    }
+  });
+
   // A live goal, an unknown request and a goal deleted more than 30 days ago are not in the trash.
   it("answers 404 for what is not in the trash", async () => {
     await client.query("UPDATE goals SET deleted_at = now() - interval '31 days' WHERE id = $1", [records.deletedGoal]);
@@ -385,22 +411,37 @@ describe("trash purge of goals and requests", () => {
       "INSERT INTO attachments (record_type, record_id, kind, url, created_by) VALUES ('requests', $1, 'link', 'https://example.com', $2)",
       [records.deletedRequest, team.member.member],
     );
+    const storageKey = `backups-request-${records.deletedRequest}-brief.txt`;
+    await testStorage.save(storageKey, Buffer.from("the brief"));
+    await client.query(
+      `INSERT INTO attachments (record_type, record_id, kind, name, storage_key, size_bytes, content_type, created_by)
+       VALUES ('requests', $1, 'file', 'brief.txt', $2, 9, 'text/plain', $3)`,
+      [records.deletedRequest, storageKey, team.member.member],
+    );
+    for (const [type, id] of [["goals", records.deletedGoal], ["requests", records.deletedRequest]] as const) {
+      await client.query(
+        `INSERT INTO record_history (record_type, record_id, at, "by", action) VALUES ($1, $2, now(), $3, 'created')`,
+        [type, id, team.member.member],
+      );
+    }
     const purged = await purgeTrash(db, testStorage, { error: () => {} });
     expect(purged.goals).toContain(records.deletedGoal);
     expect(purged.requests).toContain(records.deletedRequest);
     expect(purged.goals).not.toContain(records.goal);
-    for (const [table, column, id] of [
-      ["goals", "id", records.deletedGoal],
-      ["requests", "id", records.deletedRequest],
-      ["goal_kpis", "goal_id", records.deletedGoal],
-      ["comments", "record_id", records.deletedGoal],
-      ["comments", "record_id", records.deletedRequest],
-      ["attachments", "record_id", records.deletedRequest],
-      ["record_history", "record_id", records.deletedGoal],
+    for (const [sql, id] of [
+      ["SELECT count(*)::int AS total FROM goals WHERE id = $1", records.deletedGoal],
+      ["SELECT count(*)::int AS total FROM requests WHERE id = $1", records.deletedRequest],
+      ["SELECT count(*)::int AS total FROM goal_kpis WHERE goal_id = $1", records.deletedGoal],
+      ["SELECT count(*)::int AS total FROM comments WHERE record_type = 'goals' AND record_id = $1", records.deletedGoal],
+      ["SELECT count(*)::int AS total FROM comments WHERE record_type = 'requests' AND record_id = $1", records.deletedRequest],
+      ["SELECT count(*)::int AS total FROM attachments WHERE record_type = 'requests' AND record_id = $1", records.deletedRequest],
+      ["SELECT count(*)::int AS total FROM record_history WHERE record_type = 'goals' AND record_id = $1", records.deletedGoal],
+      ["SELECT count(*)::int AS total FROM record_history WHERE record_type = 'requests' AND record_id = $1", records.deletedRequest],
     ] as const) {
-      const rows = await client.query(`SELECT count(*)::int AS total FROM ${table} WHERE ${column} = $1`, [id]);
-      expect(rows.rows[0].total, `${table} ${id}`).toBe(0);
+      const rows = await client.query(sql, [id]);
+      expect(rows.rows[0].total, sql).toBe(0);
     }
+    expect(existsSync(join(storageFolder, storageKey))).toBe(false);
     const item = (await requestAs(team.member.user, "GET", `/api/items/${records.item}`)).json();
     expect(item).toMatchObject({ goalId: null, requestId: null });
     expect(item.history.slice(0, 2).map((line: { t: string; by: number | null }) => [line.t, line.by])).toEqual(
@@ -416,6 +457,17 @@ describe("trash purge of goals and requests", () => {
     const trash = (await requestAs(team.member.user, "GET", "/api/trash")).json();
     expect(trash).toContainEqual(expect.objectContaining({ type: "goals", id: records.demoGoal }));
     expect(await purgeTrash(db, testStorage, { error: () => {} })).toEqual({ items: [], goals: [], requests: [] });
+  });
+
+  // A request converted into an item that is purged loses the link, with a history line by no one.
+  it("clears the convertedTo of a request whose item is purged", async () => {
+    await client.query("UPDATE items SET deleted_at = now() - interval '31 days' WHERE id = $1", [records.deletedItem]);
+    await client.query("UPDATE requests SET converted_item_id = $2, stage = 'converted' WHERE id = $1", [records.request, records.deletedItem]);
+    const purged = await purgeTrash(db, testStorage, { error: () => {} });
+    expect(purged.items).toContain(records.deletedItem);
+    const request = (await requestAs(team.member.user, "GET", `/api/requests/${records.request}`)).json();
+    expect(request.convertedTo).toBeNull();
+    expect(request.history[0]).toMatchObject({ t: `Converted to: ${records.deletedItem} → —`, by: null });
   });
 });
 

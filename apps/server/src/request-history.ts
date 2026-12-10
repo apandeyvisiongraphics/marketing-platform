@@ -20,6 +20,7 @@ const fieldLabels: Record<string, string> = {
   brief: "Creative brief",
   deliverableUrl: "Deliverable link",
   completedOn: "Completed on",
+  convertedTo: "Converted to",
 };
 
 // The artifact's labels of the request stages (legacy RSTAGE).

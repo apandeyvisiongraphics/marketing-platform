@@ -48,8 +48,7 @@ export async function restoreFromTrash(db: DbWithTransactions, type: TrashType, 
       [id, actor.memberId],
     );
     await writeRestoredHistory(transaction, type, id, actor.memberId);
-    const result: OkResult = { ok: true };
-    return result;
+    return { ok: true } as const;
   });
 }
 
