@@ -13,6 +13,7 @@ import { MyWorkPage } from "./MyWorkPage";
 import { OutputPage } from "./OutputPage";
 import { PageHeader } from "./PageHeader";
 import { PipelinePage } from "./PipelinePage";
+import { ReportsPage } from "./ReportsPage";
 import { ReviewQueuePage } from "./ReviewQueuePage";
 import { SettingsPage } from "./SettingsPage";
 import { findOpenPage, homeOpenPage, SideMenu, type OpenPage } from "./SideMenu";
@@ -37,8 +38,8 @@ const itemDrawerPageIds = ["pipeline", "goals", "inbox"];
 const legacyLookupTypes = { item: "items", goal: "goals", request: "requests" } as const;
 
 // The pages the top-bar brand does not filter, which say so while a brand is chosen (legacy gBar, line 3905).
-// KPIs and the Output dashboard are among them because their routes have no brand (slice 9 brief, decision 9).
-const everyBrandPageIds = ["check-in", "inbox", "setup", "perms", "kpis", "output"];
+// KPIs, the Output dashboard and Reports are among them because their routes have no brand (slice 9 brief, decision 9).
+const everyBrandPageIds = ["check-in", "inbox", "setup", "perms", "kpis", "output", "reports"];
 
 // Reads the address after "#", for example "work-plan", "item-12" or "item-it-abc".
 // A malformed address such as "#%E0" cannot be decoded, so it is read as empty: an unknown address.
@@ -269,6 +270,7 @@ export function App() {
     if (openPage.page.id === "setup") return <SettingsPage key={me.user.id} me={me} />;
     if (openPage.page.id === "kpis") return <KpisPage key={me.user.id} me={me} prefs={prefs} setPref={setPref} />;
     if (openPage.page.id === "output") return <OutputPage key={me.user.id} me={me} />;
+    if (openPage.page.id === "reports") return <ReportsPage key={me.user.id} me={me} />;
     if (openPage.page.id === "check-in") {
       return <CheckinPage key={me.user.id} me={me} openItemId={openItemId} onOpenItem={openItem} onCloseItem={closeItem} />;
     }
