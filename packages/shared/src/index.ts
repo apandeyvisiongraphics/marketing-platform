@@ -1031,6 +1031,36 @@ export const CommentCreateSchema = z.strictObject({
 });
 export type CommentCreate = z.infer<typeof CommentCreateSchema>;
 
+// The kinds of notification (F18): the tabs of the Inbox after "All".
+const NotificationKindSchema = z.enum(["mention", "assigned", "comment", "review", "request"]);
+
+// One notification of the signed-in member (F18, spec section 5). from is null when a server job sent it with no
+// sender (blocker escalation); the Inbox then shows "Someone".
+export const NotificationSchema = z.object({
+  id: z.number().int(),
+  to: z.number().int(),
+  from: z.number().int().nullable(),
+  kind: NotificationKindSchema,
+  ref: RecordRefSchema,
+  text: z.string(),
+  read: z.boolean(),
+  at: TimestampSchema,
+});
+export type Notification = z.infer<typeof NotificationSchema>;
+
+// The query of GET /api/notifications: `unread=true` keeps unread ones only; `kind` keeps one kind. Both optional.
+export const NotificationListQuerySchema = z.strictObject({
+  unread: z.literal("true").optional(),
+  kind: NotificationKindSchema.optional(),
+});
+export type NotificationListQuery = z.infer<typeof NotificationListQuerySchema>;
+
+// The body of POST /api/notifications/:id/read and POST /api/notifications/read-all: nothing to send.
+export const NotificationReadSchema = z.strictObject({});
+
+// The answer of POST /api/notifications/read-all: how many unread notifications were marked read.
+export type NotificationReadAllResult = { marked: number };
+
 // One key update on Home (F23, spec section 5). People are @named as `@{memberId}` in the text.
 export const UpdateSchema = z.object({
   id: z.number().int(),
