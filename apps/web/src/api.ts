@@ -26,6 +26,11 @@ import type {
   ItemUpdate,
   JobName,
   JobScheduleUpdate,
+  Kpi,
+  KpiCreate,
+  KpiUpdate,
+  KpiValue,
+  Month,
   LegacyLookup,
   LinkCreate,
   ListName,
@@ -664,6 +669,48 @@ export async function updateGoal(userId: number, goalId: number, changes: GoalUp
 // Moves a goal to the trash for 30 days (F16); its linked work keeps the link. The server needs `goals`.
 export async function deleteGoal(userId: number, goalId: number): Promise<OkResult> {
   const response = await fetch(`/api/goals/${goalId}`, { method: "DELETE", headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Gets every KPI that is not deleted, archived ones too, in their saved order (F34).
+export async function fetchKpis(userId: number): Promise<Kpi[]> {
+  const response = await fetch("/api/kpis", { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Adds a KPI from the "New KPI" form (F34) and returns it as the server saved it. Admin only.
+export async function createKpi(userId: number, kpi: KpiCreate): Promise<Kpi> {
+  const response = await fetch("/api/kpis", {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(kpi),
+  });
+  return readResponse(response);
+}
+
+// Saves only the given fields of a KPI from the "Edit KPI" form (F34) and returns the saved KPI. Admin only.
+export async function updateKpi(userId: number, kpiId: number, changes: KpiUpdate): Promise<Kpi> {
+  const response = await fetch(`/api/kpis/${kpiId}`, {
+    method: "PATCH",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  return readResponse(response);
+}
+
+// Gets the KPI values from one month to another, both included: typed values and the automatic KPIs' values (F34).
+export async function fetchKpiValues(userId: number, from: Month, to: Month): Promise<KpiValue[]> {
+  const response = await fetch(`/api/kpi-values?from=${from}&to=${to}`, { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Saves one month's value of a KPI, or clears it with null (F34). The server needs `numbers`.
+export async function saveKpiValue(userId: number, kpiId: number, month: Month, value: number | null): Promise<KpiValue> {
+  const response = await fetch(`/api/kpi-values/${kpiId}/${month}`, {
+    method: "PUT",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify({ v: value }),
+  });
   return readResponse(response);
 }
 

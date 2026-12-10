@@ -180,6 +180,12 @@ export function formatPeriod(cadence: Cadence, periodKey: string, isShort = fals
   return isShort ? `${formatShortWeekday(periodKey)} ${Number(periodKey.slice(8))}` : formatLongDay(periodKey);
 }
 
+// Moves a "YYYY-MM" month by a number of months, back when negative (legacy addM, line 1203).
+export function addMonths(month: string, months: number): string {
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, monthNumber - 1 + months, 1)).toISOString().slice(0, 7);
+}
+
 // How many periods the checklist and the drawer strip show per cadence (legacy matrixView, line 2701).
 const periodCounts: Record<Cadence, number> = { daily: 10, weekly: 8, monthly: 6, quarterly: 4 };
 
