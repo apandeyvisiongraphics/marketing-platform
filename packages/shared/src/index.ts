@@ -991,6 +991,42 @@ const RecordRefSchema = z.object({
   id: z.number().int(),
 });
 
+// The kinds of record people can comment on (F17): items, goals and requests.
+const CommentRecordTypeSchema = z.enum(["items", "goals", "requests"]);
+
+// One comment on an item, goal or request (F17, spec section 5). mentions are the active members @named in the text;
+// kind is "checkin" for a check-in note and "ai" for an imported AI draft; h is the check-in's light, else null.
+export const CommentSchema = z.object({
+  id: z.number().int(),
+  ref: RecordRefSchema,
+  by: z.number().int(),
+  text: z.string(),
+  mentions: z.array(z.number().int()),
+  kind: z.enum(["comment", "checkin", "ai"]),
+  h: HealthSchema.nullable(),
+  at: TimestampSchema,
+});
+export type Comment = z.infer<typeof CommentSchema>;
+
+// The query of GET /api/comments: the record whose comments to list, both required.
+export const CommentListQuerySchema = z.object({
+  type: CommentRecordTypeSchema,
+  id: z.coerce.number().int().positive().max(2147483647),
+});
+export type CommentListQuery = z.infer<typeof CommentListQuerySchema>;
+
+// The body of POST /api/comments: the record and the comment text, trimmed, 1 to 20000 characters.
+// People are @named as `@{memberId}` in the text.
+export const CommentCreateSchema = z.strictObject({
+  ref: z.strictObject({ type: CommentRecordTypeSchema, id: RecordIdSchema }),
+  text: z
+    .string({ error: "Write a comment first." })
+    .trim()
+    .min(1, "Write a comment first.")
+    .max(20000, describeTooLong(20000)),
+});
+export type CommentCreate = z.infer<typeof CommentCreateSchema>;
+
 // One line of GET /api/history: a history line with the record it belongs to.
 const HistoryFeedEntrySchema = HistoryEntrySchema.extend({ ref: RecordRefSchema });
 export type HistoryFeedEntry = z.infer<typeof HistoryFeedEntrySchema>;
