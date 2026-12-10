@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Me, Settings } from "@platform/shared";
 import { fetchSettings } from "./api";
 import { PageHeader } from "./PageHeader";
+import { SettingsDataTab } from "./SettingsDataTab";
 import { SettingsListsTab } from "./SettingsListsTab";
 import { SettingsQuartersTab } from "./SettingsQuartersTab";
 import { SettingsTemplatesTab } from "./SettingsTemplatesTab";
@@ -19,7 +20,7 @@ const settingsTabs = [
 
 // The Settings page (F44, legacy VIEWR.setup, lines 3077-3083): the header with the help for admins or for everyone else,
 // the tabs (Lists first) and the open tab. Every save shows its toast or the server's refusal, then the settings are
-// fetched again. Check-in, Reminders and Data & backups come in later parts and show "Coming soon" for now.
+// fetched again. Check-in and Reminders come in a later part and show "Coming soon" for now.
 export function SettingsPage({ me }: { me: Me }) {
   const [tab, setTab] = useState("lists");
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -62,6 +63,7 @@ export function SettingsPage({ me }: { me: Me }) {
     if (tab === "lists") return <SettingsListsTab me={me} settings={loaded} onSave={runSave} />;
     if (tab === "quarters") return <SettingsQuartersTab me={me} quarters={loaded.quarters} onSave={runSave} />;
     if (tab === "templates") return <SettingsTemplatesTab me={me} settings={loaded} onSave={runSave} />;
+    if (tab === "data") return <SettingsDataTab me={me} showToast={(message) => setToast({ message })} />;
     return <p className="empty-state">Coming soon</p>;
   }
 

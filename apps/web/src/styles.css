@@ -668,3 +668,8 @@ input.inline-text:hover, input.inline-text:focus { border-color: var(--line); ba
 .settings-group-heading { font: 400 8.5px/1.6 var(--font-brand); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); margin: 10px 0 4px; }
 .settings-add-row { margin-top: 8px; }
 .settings-note { margin: 8px 0 0; font-size: 12.5px; }
+
+/* Data & backups: the text of a trash or DEMO row fills the row; the DEMO title opens its record (legacy lines 3165 and 4115). */
+.settings-row-text { flex: 1; min-width: 0; }
+.settings-row-text a { color: inherit; font-weight: 700; text-decoration: none; }
+.settings-row-text a:hover { text-decoration: underline; }
