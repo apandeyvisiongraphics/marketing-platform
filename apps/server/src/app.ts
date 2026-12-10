@@ -6,6 +6,7 @@ import {
   AttachmentUpdateSchema,
   CheckinCreateSchema,
   CheckinListQuerySchema,
+  CheckinSettingsUpdateSchema,
   CommentCreateSchema,
   CommentListQuerySchema,
   DateChangeSchema,
@@ -21,6 +22,8 @@ import {
   ItemDuplicateSchema,
   ItemListQuerySchema,
   ItemUpdateSchema,
+  JobNameSchema,
+  JobScheduleUpdateSchema,
   LegacyLookupParamsSchema,
   LinkCreateSchema,
   ListNameSchema,
@@ -39,6 +42,7 @@ import {
   PrefsSchema,
   QuarterSchema,
   QuarterUpdateSchema,
+  RemindersUpdateSchema,
   RequestConvertSchema,
   RequestCreateSchema,
   RequestUpdateSchema,
@@ -110,7 +114,18 @@ import {
   updateRequest,
 } from "./requests";
 import { setRoutineState } from "./routine-log";
-import { mayChangeList, readSettings, reorderList, saveListValue, savePermission, saveQuarter, saveTemplate } from "./settings";
+import {
+  mayChangeList,
+  readSettings,
+  reorderList,
+  saveCheckinSettings,
+  saveJobSchedule,
+  saveListValue,
+  savePermission,
+  saveQuarter,
+  saveReminders,
+  saveTemplate,
+} from "./settings";
 import { addUpdate, deleteUpdate, listUpdates, pinUpdate } from "./team-updates";
 import { listTrash, restoreFromTrash } from "./trash";
 import { listUsers } from "./users";
@@ -247,6 +262,51 @@ export function buildApp(options: { db: DbWithTransactions; devAuth: boolean; st
         return reply.code(400).send({ error: "type: This code is not in the workTypes list." });
       }
       return template;
+    },
+  );
+
+  // Admin only: changes the check-in due time (India) or weekdays (F44) and answers the check-in settings.
+  app.patch(
+    "/api/settings/checkin",
+    { preHandler: requireAdmin(options.db, options.devAuth, settingsRefusal) },
+    async (request, reply) => {
+      const changes = CheckinSettingsUpdateSchema.safeParse(request.body);
+      if (!changes.success) {
+        return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
+      }
+      return saveCheckinSettings(options.db, changes.data);
+    },
+  );
+
+  // Admin only: changes after how many days a blocker escalates (F44) and answers the reminder settings.
+  // The other reminder settings come with Wave 2 (Q46), so any other field is refused.
+  app.patch(
+    "/api/settings/reminders",
+    { preHandler: requireAdmin(options.db, options.devAuth, settingsRefusal) },
+    async (request, reply) => {
+      const changes = RemindersUpdateSchema.safeParse(request.body);
+      if (!changes.success) {
+        return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
+      }
+      return saveReminders(options.db, changes.data);
+    },
+  );
+
+  // Admin only: changes when one server job runs (Q16), in India time, and answers every job's run time.
+  // The running server uses the new time from the next minute.
+  app.put<{ Params: { job: string } }>(
+    "/api/settings/jobs/:job",
+    { preHandler: requireAdmin(options.db, options.devAuth, settingsRefusal) },
+    async (request, reply) => {
+      const job = JobNameSchema.safeParse(request.params.job);
+      if (!job.success) {
+        return reply.code(404).send({ error: "No such job." });
+      }
+      const changes = JobScheduleUpdateSchema.safeParse(request.body);
+      if (!changes.success) {
+        return reply.code(400).send({ error: describeInvalidInput(changes.error.issues) });
+      }
+      return saveJobSchedule(options.db, job.data, changes.data);
     },
   );
 

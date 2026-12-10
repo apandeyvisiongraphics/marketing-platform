@@ -2,6 +2,9 @@ import {
   ListNameSchema,
   QuarterSettingSchema,
   SettingsSchema,
+  type CheckinSettingsUpdate,
+  type JobName,
+  type JobScheduleUpdate,
   type ListName,
   type ListValue,
   type ListValueUpdate,
@@ -10,11 +13,13 @@ import {
   type Permission,
   type QuarterSetting,
   type QuarterUpdate,
+  type RemindersUpdate,
   type Settings,
   type Template,
   type TemplateUpdate,
 } from "@platform/shared";
 import { runInTransaction, type Db, type DbWithTransactions } from "./db";
+import { defaultAppSettings } from "./defaults";
 import { isListCode } from "./items";
 
 // Tells whether the caller may change a settings list (SPEC:591-592): admins every list, Operations the activity types.
@@ -115,6 +120,44 @@ export async function savePermission(
     [permission, role, allowed ? 1 : 0],
   );
   return SettingsSchema.shape.perms.parse(result.rows[0]?.value);
+}
+
+// Changes the check-in due time or weekdays (F44, PATCH /api/settings/checkin) and returns the check-in settings.
+export async function saveCheckinSettings(db: Db, changes: CheckinSettingsUpdate): Promise<Settings["checkin"]> {
+  return SettingsSchema.shape.checkin.parse(await mergeAppSetting(db, "checkin", changes));
+}
+
+// Changes the blocker escalation days (F44, PATCH /api/settings/reminders, Q46) and returns the reminder settings.
+export async function saveReminders(db: Db, changes: RemindersUpdate): Promise<Settings["reminders"]> {
+  return SettingsSchema.shape.reminders.parse(await mergeAppSetting(db, "reminders", changes));
+}
+
+// Writes the sent fields over one app_settings key in one statement, so two admins changing different fields at once
+// both keep their change. A key not seeded yet starts from its default. Returns the stored value.
+async function mergeAppSetting(db: Db, key: "checkin" | "reminders", changes: object): Promise<unknown> {
+  const result = await db.query(
+    `INSERT INTO app_settings (key, value) VALUES ($1, $2::jsonb || $3::jsonb)
+     ON CONFLICT (key) DO UPDATE SET value = app_settings.value || $3::jsonb
+     RETURNING value`,
+    [key, JSON.stringify(defaultAppSettings[key]), JSON.stringify(changes)],
+  );
+  return result.rows[0].value;
+}
+
+// Changes when one server job runs (Q16, PUT /api/settings/jobs/:job) in one statement and returns every job's
+// run time. A jobs key or job not seeded yet starts from its default. The running server reads the run time every minute
+// (job-schedule.ts), so the change applies without a restart.
+export async function saveJobSchedule(db: Db, job: JobName, changes: JobScheduleUpdate): Promise<Settings["jobs"]> {
+  const result = await db.query(
+    `INSERT INTO app_settings (key, value)
+       VALUES ('jobs', jsonb_set($1::jsonb, ARRAY[$2::text], ($1::jsonb -> $2::text) || $3::jsonb))
+     ON CONFLICT (key) DO UPDATE
+       SET value = jsonb_set(app_settings.value, ARRAY[$2::text],
+         COALESCE(app_settings.value -> $2::text, $1::jsonb -> $2::text) || $3::jsonb)
+     RETURNING value`,
+    [JSON.stringify(defaultAppSettings.jobs), job, JSON.stringify(changes)],
+  );
+  return SettingsSchema.shape.jobs.parse(result.rows[0].value);
 }
 
 // Reads every setting the app needs, in the shape of the Settings contract (spec section 5).

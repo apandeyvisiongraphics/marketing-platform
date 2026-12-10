@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { Me, Settings } from "@platform/shared";
 import { fetchSettings } from "./api";
+import { CheckinSettingsPanel } from "./CheckinSettingsPanel";
 import { PageHeader } from "./PageHeader";
 import { SettingsDataTab } from "./SettingsDataTab";
+import { ServerJobsPanel } from "./ServerJobsPanel";
 import { SettingsListsTab } from "./SettingsListsTab";
 import { SettingsQuartersTab } from "./SettingsQuartersTab";
+import { SettingsRemindersTab } from "./SettingsRemindersTab";
 import { SettingsTemplatesTab } from "./SettingsTemplatesTab";
 import { Toast, type ToastMessage } from "./Toast";
 
@@ -20,12 +23,14 @@ const settingsTabs = [
 
 // The Settings page (F44, legacy VIEWR.setup, lines 3077-3083): the header with the help for admins or for everyone else,
 // the tabs (Lists first) and the open tab. Every save shows its toast or the server's refusal, then the settings are
-// fetched again. Check-in and Reminders come in a later part and show "Coming soon" for now.
+// fetched again; a saved panel starts again from the saved values.
 export function SettingsPage({ me }: { me: Me }) {
+  const isAdmin = me.role === "admin";
   const [tab, setTab] = useState("lists");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loadError, setLoadError] = useState("");
   const [toast, setToast] = useState<ToastMessage>(null);
+  const [refusedSaveCount, setRefusedSaveCount] = useState(0);
   const newestLoad = useRef(0);
 
   // Fetches the settings and shows them, or the error. Only the newest answer counts, so an older one never wins.
@@ -47,12 +52,14 @@ export function SettingsPage({ me }: { me: Me }) {
   }, []);
 
   // Runs one save, then shows its toast (with Undo when given) or the server's refusal, and fetches the settings again.
+  // A refusal also counts up refusedSaveCount, so the check-in, jobs and reminders panels redraw the stored values.
   async function runSave(save: () => Promise<unknown>, message?: string, undo?: () => void) {
     try {
       await save();
       if (message) setToast({ message, undo });
     } catch (error) {
       setToast({ message: (error as Error).message });
+      setRefusedSaveCount((count) => count + 1);
     } finally {
       await loadSettings();
     }
@@ -63,8 +70,25 @@ export function SettingsPage({ me }: { me: Me }) {
     if (tab === "lists") return <SettingsListsTab me={me} settings={loaded} onSave={runSave} />;
     if (tab === "quarters") return <SettingsQuartersTab me={me} quarters={loaded.quarters} onSave={runSave} />;
     if (tab === "templates") return <SettingsTemplatesTab me={me} settings={loaded} onSave={runSave} />;
-    if (tab === "data") return <SettingsDataTab me={me} showToast={(message) => setToast({ message })} />;
-    return <p className="empty-state">Coming soon</p>;
+    if (tab === "checkin") {
+      return (
+        <>
+          <CheckinSettingsPanel
+            key={`${refusedSaveCount} ${JSON.stringify(loaded.checkin)}`}
+            userId={me.user.id}
+            checkin={loaded.checkin}
+            canEdit={isAdmin}
+            onSave={runSave}
+          />
+          <ServerJobsPanel key={`${refusedSaveCount} ${JSON.stringify(loaded.jobs)}`} userId={me.user.id} jobs={loaded.jobs} canEdit={isAdmin} onSave={runSave} />
+        </>
+      );
+    }
+    if (tab === "reminders") {
+      const escalationDays = loaded.reminders.escDays;
+      return <SettingsRemindersTab key={`${refusedSaveCount} ${escalationDays}`} userId={me.user.id} escalationDays={escalationDays} canEdit={isAdmin} onSave={runSave} />;
+    }
+    return <SettingsDataTab me={me} showToast={(message) => setToast({ message })} />;
   }
 
   return (
@@ -73,7 +97,7 @@ export function SettingsPage({ me }: { me: Me }) {
         kicker="Admin"
         title="Settings"
         subtitle={
-          me.role === "admin"
+          isAdmin
             ? "Changes here apply to everyone. Team members and permissions are on Team & permissions."
             : "Only Amit (admin) can change these settings. You can read them and export data."
         }
