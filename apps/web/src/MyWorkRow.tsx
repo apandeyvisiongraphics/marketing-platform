@@ -1,17 +1,8 @@
 import type { Goal, Item, Member, Settings } from "@platform/shared";
-import { countDaysUntil, findIndiaDay, formatDay, formatDueTime, formatMoment, isCheckedInToday, isOverdue } from "./dates";
+import { describeDistance, findIndiaDay, formatDay, formatDueTime, formatMoment, isCheckedInToday, isOverdue } from "./dates";
 import { findTodayStatus } from "./checkinStatus";
 import { findGoalName } from "./goalOptions";
 import { findHealthClass, kindLabels, statusLabels } from "./itemLabels";
-
-// Says how far a day is from today, like legacy rel (line 1207): "today", "tomorrow", "yesterday", "in 3d" or "3d late".
-function describeDistance(day: string): string {
-  const days = countDaysUntil(day);
-  if (days === 0) return "today";
-  if (days === 1) return "tomorrow";
-  if (days === -1) return "yesterday";
-  return days > 0 ? `in ${days}d` : `${-days}d late`;
-}
 
 // Draws the due text of open work (legacy dueTxt, line 1587): a project's next open milestone, else "Due <day>" with how
 // late it is when overdue, else "No due date". Past dates are red.
