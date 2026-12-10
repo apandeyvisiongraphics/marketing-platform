@@ -83,4 +83,4 @@ Slice 8 end check on main (2026-12-10): full `scripts/e2e-fresh.sh` on an empty 
 | 9-1 KPIs | F34 | feat/kpis | #52 | MERGED | Merged by the person (migration 019). e2e 137 passed locally; CI green. |
 | 9-2 Output dashboard | F31 | feat/output | #51 | MERGED | e2e 98 passed locally; CI green. |
 | 9-3 Home dashboard | F22 | feat/home-dashboard | #50 | MERGED | e2e 59 passed locally; CI green. |
-| 9-4 Reports | F36 | feat/reports | | IN PROGRESS | Branched from main after #49 and #52 merged. |
+| 9-4 Reports | F36 | feat/reports | #53 | IN PROGRESS | e2e 84 passed locally; auto-merge queued, waiting for CI. |
