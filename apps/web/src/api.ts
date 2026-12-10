@@ -28,6 +28,8 @@ import type {
   Milestone,
   MilestoneCreate,
   MilestoneUpdate,
+  Notification,
+  NotificationReadAllResult,
   OkResult,
   Prefs,
   QuarterSetting,
@@ -392,6 +394,32 @@ export async function createComment(userId: number, comment: CommentCreate): Pro
 // Deletes a comment for good (F17). The server allows only its author or an admin.
 export async function deleteComment(userId: number, commentId: number): Promise<OkResult> {
   const response = await fetch(`/api/comments/${commentId}`, { method: "DELETE", headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Gets my notifications, newest first (F18), for the Inbox and its menu badge.
+export async function fetchNotifications(userId: number): Promise<Notification[]> {
+  const response = await fetch("/api/notifications", { headers: devUserHeaders(userId) });
+  return readResponse(response);
+}
+
+// Marks one of my notifications read (F18) and returns it.
+export async function markNotificationRead(userId: number, notificationId: number): Promise<Notification> {
+  const response = await fetch(`/api/notifications/${notificationId}/read`, {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  return readResponse(response);
+}
+
+// Marks all my unread notifications read (F18) and says how many. The server also deletes my read ones older than 30 days.
+export async function markAllNotificationsRead(userId: number): Promise<NotificationReadAllResult> {
+  const response = await fetch("/api/notifications/read-all", {
+    method: "POST",
+    headers: { ...devUserHeaders(userId), "content-type": "application/json" },
+    body: JSON.stringify({}),
+  });
   return readResponse(response);
 }
 

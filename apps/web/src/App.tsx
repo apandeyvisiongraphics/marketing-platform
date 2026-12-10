@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Item, ListValue, Me, Prefs, Settings, User } from "@platform/shared";
-import { fetchDevUsers, fetchItems, fetchMe, fetchRequests, fetchSettings, findIdByLegacyId } from "./api";
+import type { Item, ListValue, Me, Notification, Prefs, Settings, User } from "@platform/shared";
+import { fetchDevUsers, fetchItems, fetchMe, fetchNotifications, fetchRequests, fetchSettings, findIdByLegacyId } from "./api";
 import { CheckinPage } from "./CheckinPage";
 import { GoalsPage } from "./GoalsPage";
 import { listOptions } from "./options";
@@ -71,6 +71,8 @@ export function App() {
   const [newRequestCount, setNewRequestCount] = useState<number | null>(null);
   const [checkinSettings, setCheckinSettings] = useState<Settings["checkin"] | null>(null);
   const [brands, setBrands] = useState<ListValue[]>([]);
+  const [notifications, setNotifications] = useState<Notification[] | null>(null);
+  const [notificationsError, setNotificationsError] = useState("");
   const { prefs: prefsState, prefsError, setPref } = usePrefs(me?.status === "linked" ? me.user.id : null);
 
   // Loads the test users once when the page opens.
@@ -148,6 +150,40 @@ export function App() {
     }
     fetchMenuItems();
     const refreshTimer = setInterval(fetchMenuItems, menuItemsRefreshMilliseconds);
+    return () => {
+      stopped = true;
+      clearInterval(refreshTimer);
+    };
+  }, [me, address]);
+
+  // Forgets the last person's notifications when someone else signs in, so theirs never show for a moment.
+  useEffect(() => {
+    setNotifications(null);
+    setNotificationsError("");
+  }, [me]);
+
+  // Fetches my notifications for the Inbox and its menu badge (F18, F58) while a linked account is signed in: now,
+  // every 15 seconds and whenever the address changes. An answer for an earlier user is ignored; a failed fetch keeps
+  // the last list and its error.
+  useEffect(() => {
+    if (me?.status !== "linked") return;
+    let stopped = false;
+    const userId = me.user.id;
+
+    // Fetches the notifications and clears or keeps the error.
+    function fetchMyNotifications() {
+      fetchNotifications(userId)
+        .then((loaded) => {
+          if (stopped) return;
+          setNotifications(loaded);
+          setNotificationsError("");
+        })
+        .catch((error: Error) => {
+          if (!stopped) setNotificationsError(error.message);
+        });
+    }
+    fetchMyNotifications();
+    const refreshTimer = setInterval(fetchMyNotifications, menuItemsRefreshMilliseconds);
     return () => {
       stopped = true;
       clearInterval(refreshTimer);
@@ -276,6 +312,7 @@ export function App() {
       <SideMenu
         me={me}
         currentPageId={openPage.page.id}
+        unreadCount={notifications && notifications.filter((notification) => !notification.read).length}
         reviewCount={menuItems && menuItems.filter((item) => item.status === "review" && !item.archived).length}
         menuItems={menuItems}
         newRequestCount={newRequestCount}
