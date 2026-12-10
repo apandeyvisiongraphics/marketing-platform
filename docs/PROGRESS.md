@@ -69,6 +69,8 @@ Kept by the main session running the autopilot skill. Status is one of TODO, IN 
 |---|---|---|---|---|---|
 | 8-1 Team admin | F21 | feat/team-admin | #42 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. |
 | 8-2 Settings lists, quarters, templates | F44 | feat/settings-lists | #43 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. |
-| 8-3 Check-in, reminders, job times | F44 | feat/settings-checkin-jobs | | IN PROGRESS | E2E 70 passed; review fixes being tested. |
-| 8-4 Data & backups | F46 | feat/data-backups | | IN PROGRESS | E2E 130 passed; review fixes in progress. kpis.csv BLOCKED until slice 9 (Q39). |
+| 8-3 Check-in, reminders, job times | F44 | feat/settings-checkin-jobs | #46 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. |
+| 8-4 Data & backups | F46 | feat/data-backups | #47 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. kpis.csv BLOCKED until slice 9 (Q39). |
+
+Slice 8 end check on main (2026-12-10): full `scripts/e2e-fresh.sh` on an empty database, 440 passed, 1 skipped (the non-work-day check-in test skips on a work day).
 | 8-5 View preferences | F50 | feat/view-prefs | #44 | MERGED | Auto-merged on 2026-12-10: CI green, no sensitive files. Collapsed menu, last page and reminder pop-up flag not built (no control yet / not named for F50 / Wave 2). |
